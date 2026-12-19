@@ -2,6 +2,7 @@
 
 use crate::builds;
 use crate::idle::{IdleTimer, Signal};
+use base64::Engine as _;
 use pob_engine::{find_pob_root, Error, GemOptions, GemRow, Pool, PoolConfig, PowerMax, PowerNode, PowerOptions, PowerProgress, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -41,6 +42,9 @@ struct Loaded {
 struct Session {
     pool: Pool,
     build: Option<Loaded>,
+    /// The build was edited in PoB's own window ("PoB UI"). The other engines can't repeat such an edit, so until the next build
+    /// is loaded they stay off and engine 0 does node power and gem power alone.
+    pob_edited: bool,
 }
 
 /// A build that was just loaded into every engine.
@@ -208,7 +212,7 @@ impl Shared {
     /// Starts the engines for node power and gem power that aren't running, without waiting for them: they load
     /// the build and join the work as they come up. Engine 0 does the work alone if they can't start.
     fn prepare_power(&self, session: &mut Session) {
-        if session.pool.needs_extra_engines() {
+        if session.pool.needs_extra_engines() && !session.pob_edited {
             if let Err(error) = session.pool.begin_extra_engines() {
                 eprintln!("path-of-slop: the engines for node power couldn't start: {error}");
             }
@@ -310,7 +314,7 @@ impl Shared {
                     pob_root: Some(root.to_string_lossy().into_owned()),
                     pob_version: version,
                 };
-                *lock(&self.session) = Some(Session { pool, build: None });
+                *lock(&self.session) = Some(Session { pool, build: None, pob_edited: false });
                 status
             }
             Err(error) => Status { state: "failed", engines: 0, capacity: 0, growing: false, pinned: false, boot_ms: 0, error: Some(error.to_string()), pob_root: None, pob_version: None },
@@ -337,6 +341,7 @@ impl Shared {
         let power_stats = session.pool.request(0, &json!({ "cmd": "power.stats" }))?["stats"].take();
         let sheet = session.pool.request(0, &json!({ "cmd": "sheet" }))?["sheet"].take();
         session.build = Some(Loaded { name: name.clone(), xml });
+        session.pob_edited = false;
         Ok(Opened { name, path, summary, tree, power_stats, sheet, load_ms })
     }
 
@@ -425,6 +430,33 @@ impl Shared {
         // engines, so the sheet is asked of one engine instead of compared across all
         let mut answer = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
         Ok(Edited { summary: answer["summary"].take(), state: answer["state"].take(), sheet: answer["sheet"].take(), ms: millis(began) })
+    }
+
+    /// One frame of PoB's own window ("PoB UI"), drawn by engine 0 after its input
+    /// (`src/Ext/Engine/Screen.lua`): the frame's details, and its records as bytes. When the input edited the
+    /// build, the other engines stop, since they can't repeat that edit.
+    pub fn screen_frame(&self, mut request: Value) -> Result<(Value, Vec<u8>)> {
+        let mut guard = lock(&self.session);
+        let session = guard.as_mut().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        request["cmd"] = json!("screen.frame");
+        let mut answer = session.pool.request(0, &request)?;
+        let frame = answer.as_object_mut().and_then(|fields| fields.remove("frame"));
+        let records = match frame {
+            Some(Value::String(text)) => base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| Error::new(format!("the PoB frame isn't base64: {e}")))?,
+            _ => return Err(Error::new("engine 0 answered without a frame")),
+        };
+        if answer["edited"] == json!(true) && !session.pob_edited {
+            session.pob_edited = true;
+            session.pool.stop_extra_engines();
+            self.update_status(|status| {
+                status.engines = 1;
+                status.growing = false;
+            });
+        }
+        Ok((answer, records))
     }
 
     /// Runs `work` with the engines while a build is open, holding them for as long as it takes.

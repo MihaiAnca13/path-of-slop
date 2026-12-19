@@ -137,7 +137,18 @@ export class ArtTextures {
   }
 
   private async fromPicture(bytes: ArrayBuffer, type: string): Promise<WebGLTexture> {
-    const bitmap = await createImageBitmap(new Blob([bytes], { type }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const blob = new Blob([bytes], { type });
+    const options: ImageBitmapOptions = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
+    let bitmap = await createImageBitmap(blob, options);
+    // As SimpleGraphic does, a picture whose sides aren't powers of two is stretched to the next ones up, so that each
+    // mip level is the average of 2x2 pixels of the one above. The browser halves an odd size by leaving pixels out,
+    // which turns a thin picture into its middle row from afar: PoB's gold links on the 0.5 tree came out white.
+    const width = 2 ** Math.ceil(Math.log2(bitmap.width));
+    const height = 2 ** Math.ceil(Math.log2(bitmap.height));
+    if (width !== bitmap.width || height !== bitmap.height) {
+      bitmap.close();
+      bitmap = await createImageBitmap(blob, { ...options, resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+    }
     const gl = this.gl;
     const texture = this.newArray();
     const mips = Math.floor(Math.log2(Math.max(bitmap.width, bitmap.height))) + 1;

@@ -1002,7 +1002,22 @@ export const api = {
   gameArt: () => invoke<GameArt>("game_art"),
   /** Closes the window of a pane that was popped out; `id` is the one in the address the window was opened with. */
   closePopout: (id: string) => invoke<void>("close_popout", { id }),
+  /** A picture or font file PoB's own window draws with ("Assets/ring.png", "Fonts/Liberation Sans.tgf"). */
+  pobFile: (name: string) => invoke<ArrayBuffer>("pob_file", { name }),
+  /** One frame of PoB's own window (the top bar's "PoB UI"), after its input (see pob/screen.ts). */
+  pobFrame: (request: PobFrameRequest) => invoke<ArrayBuffer>("pob_frame", { request }),
 };
+
+export interface PobFrameRequest {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  keys: string[];
+  events: { type: "down" | "up" | "char"; key: string; double?: boolean; x?: number; y?: number }[];
+  time: number;
+  paste: string | null;
+}
 
 /** Rust sends errors as plain text. */
 export function errorText(error: unknown): string {

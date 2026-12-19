@@ -16,13 +16,14 @@ import { Sidebar } from "./panels/Sidebar";
 import { SkillsView } from "./panels/SkillsView";
 import { placeHeld, StashPane } from "./panels/StashPane";
 import { START_CHOICES, type HeldItem, type StashChoices } from "./panels/stash/model";
-import { TopBar } from "./panels/TopBar";
+import { TopBar, type Ui } from "./panels/TopBar";
 import { Legend, NodeTooltip, TreeToolbar } from "./panels/TreeOverlays";
 import { PANES, type PaneId } from "./panels/layout";
 import { paneView, snapshot as layoutsNow, subscribe as onLayouts } from "./panels/layouts";
 import { GearList } from "./panels/lists/GearList";
 import { SkillsList } from "./panels/lists/SkillsList";
 import { Workspace, type WorkspaceHandle } from "./panels/Workspace";
+import { PobView } from "./pob/PobView";
 import { buildModel, buildView, pathTo, rank, searchNodes, type TreeModel } from "./tree/model";
 import type { Anchor, Marks } from "./tree/renderer";
 import { TreeCanvas, type TreeCanvasHandle } from "./tree/TreeCanvas";
@@ -43,6 +44,8 @@ interface Build {
 const DEFAULT_PREFS: PowerPrefs = { stat: null, metric: "perPoint", side: "offence", maxDepth: null, kinds: { Normal: true, Notable: true, Keystone: true, Ascendancy: true } };
 const PREFS_KEY = "pob.power";
 const LAST_BUILD_KEY = "pob.lastBuild";
+/** Which window is shown: the new panes, or PoB's own window. */
+const UI_KEY = "slop.ui";
 
 /** Whether two paths name the same file. A Windows path is the same in any case and with either slash: the drive
  *  letter alone comes as "C:" or "c:" depending on how the app was started. */
@@ -87,6 +90,11 @@ export function App() {
   const [done, setDone] = useState<string | null>(null);
   /** The open build has changes its file doesn't have (or it has no file). */
   const [dirty, setDirty] = useState(false);
+  /** The top bar's toggle: the new panes, or PoB's own window in their place. */
+  const [ui, setUi] = useState<Ui>(() => (localStorage.getItem(UI_KEY) === "pob" ? "pob" : "new"));
+  /** PoB's window stays once shown, so switching back to it is instant; hidden, it draws nothing. */
+  const pobShown = useRef(false);
+  if (ui === "pob") pobShown.current = true;
 
   const [prefs, setPrefs] = useState<PowerPrefs>(loadPrefs);
   /** Node power is shown, as with PoB's "Show Node Power": off at every start, and nothing is calculated while it is off. */
@@ -317,6 +325,14 @@ export function App() {
     return result;
   }, []);
 
+  /** PoB's own window edited the build in engine 0: the new panes show the build as it is now. */
+  const pobEdited = useCallback((edited: Edited) => {
+    setSummary(edited.summary);
+    setTreeState(edited.state);
+    setSheet(edited.sheet);
+    setRevision((count) => count + 1);
+  }, []);
+
   const edit = useCallback(async (op: EditOp | "reset", id?: number) => {
     // A click on the tree while it is changing was aimed at the tree as it was
     if (changing) return;
@@ -435,6 +451,7 @@ export function App() {
   // --- node power ---
 
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
+  useEffect(() => localStorage.setItem(UI_KEY, ui), [ui]);
 
   /** While node power is off the last ranking is kept: turned on again with no change in between, it is shown at once. */
   const powerWanted = powerOn && powerSeen;
@@ -559,7 +576,9 @@ export function App() {
         }
         character={summary && build && <CharacterBar summary={summary} busy={changing} ask={manager.ask} change={change} onProblem={setNotice} />}
         onBuilds={setBuildsOpen}
-        layout={build ? { open: openPanes, onToggle: (pane) => workspace.current?.toggle(pane), onReset: () => workspace.current?.reset() } : null}
+        ui={ui}
+        onUi={setUi}
+        layout={build && ui === "new" ? { open: openPanes, onToggle: (pane) => workspace.current?.toggle(pane), onReset: () => workspace.current?.reset() } : null}
         onUndo={() => edit("undo")}
         onRedo={() => edit("redo")}
         onReset={() => edit("reset")}
@@ -567,7 +586,7 @@ export function App() {
         onSaveFile={() => manager.save()}
       />
       {build && summary && treeState && sheet ? (
-        <div className="body">
+        <div className={ui === "pob" ? "body pob-on" : "body"}>
           <Workspace
             ref={workspace}
             // The list of the best nodes is node power: opening it turns power on, as PoB's power report needs it on
@@ -667,6 +686,7 @@ export function App() {
               },
             }}
           />
+          {pobShown.current && <PobView shown={ui === "pob"} revision={revision} onEdited={pobEdited} onBuilds={() => setBuildsOpen(true)} />}
           {loading && <div className="veil"><span className="spinner" />Loading the build into every engine…</div>}
         </div>
       ) : (

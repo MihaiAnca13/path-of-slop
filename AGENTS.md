@@ -58,7 +58,9 @@ How the window works, and what it can't do yet: `app/README.md`. The fork's feat
    screen for it (its inventory, Skills panel, Gemcutting window). No generic dashboard styling. The tree is
    drawn as PoB draws it: don't add labels, markers or other things PoB doesn't show unless the issue asks.
    The list view of Skills and Gear (`app/src/panels/lists/`) copies PoB's own Skills and Items tabs on purpose,
-   and is the only place that follows PoB's look instead of the game's.
+   follows PoB's look.
+   "PoB UI" (`app/src/pob/`, `src/Ext/Engine/Screen.lua`) is the exception: it is PoB's own window, drawn by
+   PoB's Lua, and looks like PoB on purpose. It is a whole-window toggle; don't put PoB's screens in panes.
 7. **Light on the PC.** People run this next to the game. Nothing may use CPU or GPU while the window is idle;
    heavy work runs only when asked for.
 8. **Keep the docs true.** When behaviour changes, update `app/README.md` (window, engines, game art) or

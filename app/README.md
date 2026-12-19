@@ -65,6 +65,12 @@ What it does today:
   the two that come with the app asks first, and the last layout can't be deleted. The Layout menu acts on the
   layout in use. The layouts and the one in use are saved and come back when the app starts. An arrangement
   saved before there were layouts becomes the Workspace layout.
+- **Has PoB's own window too.** "New UI | PoB UI" in the top bar switches between the panes and Path of
+  Building's own window, which then fills everything under the top bar. It is PoB's real window, drawn by
+  PoB's Lua in the first engine, so it looks and works like PoB: its tabs, sidebar, tree, popups and keys
+  (`Ctrl+Z` is PoB's own undo there). An edit made in it reaches the panes, the top bar's Undo and Save as.
+  PoB's "<< Back" opens the window's Builds list, which opens a build in every engine. The panes keep their
+  places while it is shown, and it draws nothing while hidden. The choice is saved.
 - **Shows the game's own pictures.** Item art, skill icons, gem art, the frames of the game's interface and
   its Fontin fonts are read at run time from your own Path of Exile 2 install, on the same PC. None of them is
   in this repository or shipped with the app. It needs the Steam version of the game (the standalone client
@@ -588,6 +594,13 @@ Lua side (`src/Ext/Engine/`, runs inside each engine):
   `skills.part`, `config.set`, the gem edits, the list view's skill group edits), `undo` and `redo`, the `gems.` requests,
   the `items.` requests, the `build.` requests, the `gameart.` requests, `gc`, `mem`. The list is at the top of
   the file.
+- `Screen.lua` draws PoB's own window for "PoB UI". While it draws a frame it stands in for SimpleGraphic's
+  drawing functions (images, quads, text, colour, layers, viewports) and PoB's questions about the screen
+  (size, cursor, keys held, text width, time, clipboard), and runs PoB's input callbacks with the window's
+  mouse and keys. Between frames every function is what it was. `ScreenFonts.lua` measures text with the
+  bitmap fonts PoB's own window uses (`runtime/SimpleGraphic/Fonts`), which the window paints with too
+  (`app/src/pob/`). The engines run PoB in developer mode (for its folders); "PoB UI" hides the two notices
+  that say so.
 - `Tree.lua` gives the passive tree as plain data, with the artwork PoB draws each part with and where, and
   makes the edits, with upstream's `PassiveSpec` doing the allocating, so the rules are PoB's. It also works
   out what a node would change, from PoB's own node tooltip, without touching the build. And it makes every
@@ -721,6 +734,10 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 - Windows is the only platform the window has been used on. On Linux it builds, opens a build and draws the tree
   (Ubuntu 24.04, in a container without a GPU); the rest is issue #2, macOS builds and passes tests in CI, but needs testing on a real Mac.
 - Closing the window does not ask about unsaved changes yet.
+- In "PoB UI", PoB's own Save, Save As, Options, links and imports into a new build still use PoB's folders and
+  the first engine only; the window's Builds list and Save as are the ways in and out. An edit made there stops
+  the extra engines until the next build is opened. Text widths follow SimpleGraphic's rules as read from its
+  font files; they were not compared with PoB's own program.
 - A node power run can't be stopped. An edit made while one is running waits for it to finish.
 - Node power, the gem picker's rankings and sorting the uniques by a stat are split across engines. Item
   comparisons (the tooltips) are not.

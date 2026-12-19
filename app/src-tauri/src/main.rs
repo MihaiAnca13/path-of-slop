@@ -172,6 +172,36 @@ async fn tree_art(shared: State<'_, Arc<Shared>>, version: String, file: String)
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// A picture or font file PoB's own window draws with, for "PoB UI" (see art.rs).
+#[tauri::command]
+async fn pob_file(shared: State<'_, Arc<Shared>>, name: String) -> Result<tauri::ipc::Response, String> {
+    let root = shared.pob_root().ok_or_else(|| "PoB hasn't been found yet".to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || art::read_pob_file(&root, &name))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// One frame of PoB's own window ("PoB UI"), after its input (see session.rs and
+/// `src/Ext/Engine/Screen.lua`). Sent as bytes: the length of the frame's details, the details as JSON padded to
+/// four bytes, then the frame's records.
+#[tauri::command]
+async fn pob_frame(shared: State<'_, Arc<Shared>>, request: serde_json::Value) -> Result<tauri::ipc::Response, String> {
+    blocking(&shared, move |shared| {
+        let (details, records) = shared.screen_frame(request)?;
+        let mut json = serde_json::to_vec(&details).map_err(|e| pob_engine::Error::new(e.to_string()))?;
+        let length = json.len() as u32;
+        json.resize(json.len().div_ceil(4) * 4, b' ');
+        let mut bytes = Vec::with_capacity(4 + json.len() + records.len());
+        bytes.extend_from_slice(&length.to_le_bytes());
+        bytes.extend_from_slice(&json);
+        bytes.extend_from_slice(&records);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
 /// The game's own art for items and gems, read from the player's install: the version key the pictures are served
 /// under, and which picture belongs to each base, unique and rune (see gameart.rs).
 #[tauri::command]
@@ -256,7 +286,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
+        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, pob_file, pob_frame, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
             items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item, items::item_bench, items::keep_item,
             // The build manager (build_files.rs) and the build's class, ascendancy and level (character.rs)
             build_files::make_build_folder, build_files::copy_build, build_files::rename_build, build_files::move_build, build_files::delete_build, build_files::save_build_in,

@@ -305,6 +305,12 @@ textarea:focus {
   margin-left: auto;
 }
 
+/* New UI or PoB UI (panels/TopBar.tsx) */
+.ui-toggle button {
+  height: 24px;
+  flex: none;
+}
+
 /* The layouts: a tab each (panels/LayoutTabs.tsx) */
 .layout-tabs {
   display: flex;
