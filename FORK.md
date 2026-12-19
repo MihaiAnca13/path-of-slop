@@ -137,6 +137,13 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     the attack time 1.0 adds to 23 of these skills (the export leaves it out; the values come from the 1.0.0.1
     client), and map the 1.0 stats PoB didn't read for Rake, Tasalio's Charge, Glacial Cascade, Flicker Strike,
     Twister and a few more. Spec: `spec/System/TestSlopData1_0_Melee_spec.lua`.
+  - Traps (#60): `Tune/Traps.lua` adds the trap weapons (the export's list of them is empty) and sets up the eight
+    trap gems; `src/Ext/Fixes/Traps.lua` works out how they are thrown. A trap gem's damage is the skill its trap
+    triggers, with the trap weapon's base damage. A trap is thrown at the weapon's attack rate, but no faster than
+    the gem's cooldown allows, so damage per second is one trap's damage times the slower of the two. The trap limit
+    is 5, and Shrapnel Trap is the trap weapons' own attack. Upstream code reaches the trap code through
+    `src/Ext/Fixes/Fixes.lua`, from lines marked `-- Path of Slop #60` in `src/Modules/CalcOffence.lua` (three) and
+    `src/Modules/ModParser.lua` (one). Spec: `spec/System/TestSlopData1_0_Traps_spec.lua`.
 
 ## Fork fixes
 

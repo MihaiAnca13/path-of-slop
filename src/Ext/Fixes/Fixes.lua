@@ -11,6 +11,9 @@
 --
 local Fixes = { }
 
+-- Fixes that upstream code calls many times are loaded once, here
+local Traps = LoadModule("Ext/Fixes/Traps") -- #60
+
 -- Classes/PassiveTree.lua, when it has read a tree file and before it builds the tree's nodes. tree.treeVersion
 -- is the tree's version ("1_0"), tree.nodes the nodes as the file has them.
 function Fixes.TreeRead(tree)
@@ -20,6 +23,27 @@ end
 -- Modules/ConfigOptions.lua, with its list of Configuration options, before it returns the list
 function Fixes.ConfigOptions(configSettings)
 	LoadModule("Ext/Fixes/Daggers1_0").ConfigOptions(configSettings) -- #59
+end
+
+-- Modules/ModParser.lua, once, before it sorts specialModList: modifier lines PoB doesn't read yet. mod and flag
+-- are ModParser's own helpers for making modifiers.
+function Fixes.SpecialMods(specialModList, mod, flag)
+	for line, mods in pairs(Traps.modLines(mod, flag)) do -- #60
+		specialModList[line] = mods
+	end
+end
+
+-- Modules/CalcOffence.lua, where PoB works out PoE1's trap throwing time: true leaves it out for the skill
+function Fixes.SkipTrapThrowingTime(activeSkill, skillFlags)
+	return Traps.isThrownByAttack(activeSkill, skillFlags) -- #60
+end
+
+-- Modules/CalcOffence.lua, once the skill's attack or cast rate and its cooldown are known. calcAreaMod,
+-- calcRadius and calcRadiusBreakpoints are CalcOffence's own helpers.
+function Fixes.OffenceSpeedKnown(activeSkill, skillFlags, output, breakdown, calcAreaMod, calcRadius, calcRadiusBreakpoints)
+	if Traps.isThrownByAttack(activeSkill, skillFlags) then -- #60
+		Traps.throwing(activeSkill, output, breakdown, calcAreaMod, calcRadius, calcRadiusBreakpoints)
+	end
 end
 
 return Fixes
