@@ -118,6 +118,13 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     Configuration tab, from `Tune/SupportsConfig.lua`; they show only while a support in the build uses them. The
     hook is one line marked `-- Path of Slop #65` in `src/Modules/ConfigOptions.lua`. Spec:
     `spec/System/TestSlopData1_0_Supports_spec.lua`.
+  - `Tune/Swords.lua` (#61) makes the Duelist's sword skills calculate as their gem text says. Each stat set gets the
+    flags its own stats give it (a strike is melee, its projectiles are not), and the 1.0 stats PoB didn't know get
+    stat maps: hits at an interval of their own, both weapons hitting while dual wielding, Shock and Awe's and
+    Slicing Winds' buffs, Intimidate, Worldcutter's stages and Blade Plunge's primed explosions. It also gives
+    Worldcutter its own attack time, and corrects Shock and Awe's level values, which the export lines up with the
+    wrong stats. Spec:
+    `spec/System/TestSlopData1_0_Swords_spec.lua`, on the Duelist build in `spec/System/fixtures/SlopData1_0/`.
 
 ## Fork fixes
 
