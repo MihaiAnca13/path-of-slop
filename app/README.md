@@ -90,6 +90,9 @@ What it does today:
 - **Draws the passive tree with the game's artwork**, the way PoB draws it: node icons and frames, the
   connections, class and ascendancy art, jewels in their sockets. Drag to move, wheel to zoom, `/` to search
   node names and text.
+- **Switches between saved passive trees.** When a build has more than one, the Tree list in the tree's
+  toolbar selects one by name. Switching updates the tree and every pane, and keeps each tree's edits and
+  jewels. Undo and redo start again when switching. Save As keeps every tree and the selected one.
 - **Puts the build's ascendancy in the middle of the tree.** Once the build has an ascendancy, its nodes are
   drawn in the centre circle and the other ascendancies are hidden.
 - **Ranks nodes by what they would add when asked** (PoB's node power, like its "Show Node Power"). It is off
@@ -735,7 +738,7 @@ is kept for a tree that comes without them.
   the S and A buttons of PoB's gem list (searching by `:tag` works). The Stash has no list view yet. Not there
   yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, importing a character from the game, weapon set passives,
-  a build's other tree specs. The build is calculated with them as saved.
+  creating, renaming or deleting tree specs. The build is calculated with them as saved.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) is calculated, but the paper doll has places
   for sets I and II only: set III's weapons are listed below it, with the tree's jewels.
 - The pictures need Path of Exile 2 installed on the same PC. The standalone (non-Steam) client's files, which

@@ -1,6 +1,6 @@
 // What floats over the tree: the tooltip of the hovered node, the legend, and the toolbar.
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Attribute, NodePreview, PowerRow, TreeNode } from "../api";
 import { PobText, plainText } from "../text/PobText";
 import { heatGradient } from "../tree/colors";
@@ -180,6 +180,7 @@ export function Legend({ ranking, statLabel }: { ranking: Ranking | null; statLa
 }
 
 interface ToolbarProps {
+  treeSelector: ReactNode;
   /** The search field, for the shortcut that jumps to it. */
   searchBox: RefObject<HTMLInputElement | null>;
   search: string;
@@ -202,9 +203,10 @@ interface ToolbarProps {
 
 const ATTRIBUTE_LABEL: Record<Attribute, string> = { Str: "Strength", Dex: "Dexterity", Int: "Intelligence" };
 
-export function TreeToolbar({ searchBox, search, matches, attribute, power, powerBusy, list, onSearch, onAttribute, onPower, onList, onZoom, onFitBuild, onFitTree }: ToolbarProps) {
+export function TreeToolbar({ treeSelector, searchBox, search, matches, attribute, power, powerBusy, list, onSearch, onAttribute, onPower, onList, onZoom, onFitBuild, onFitTree }: ToolbarProps) {
   return (
     <div className="toolbar">
+      {treeSelector}
       <label className="search">
         <input ref={searchBox} type="search" value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search nodes  ( / )" spellCheck={false} />
         {matches !== null && <span className="search-count">{matches} found</span>}

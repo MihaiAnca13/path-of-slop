@@ -23,6 +23,7 @@
 --   config.set   { var, value? }            -> { summary, state }   one option of the Configuration tab
 --   sheet.state                             -> { summary, state, sheet }
 --   tree.state                              -> { state }
+--   tree.spec  { index }                    -> { summary, state }   select a saved tree; starts a new undo history
 --   tree.alloc   { id, attribute? }         -> { summary, state }   allocate a node and the path to it
 --   tree.dealloc { id }                     -> { summary, state }   deallocate a node and what hangs off it
 --   tree.undo, tree.redo                    -> { summary, state }
@@ -121,6 +122,7 @@ local BuildInfo = LoadModule("Ext/Engine/BuildInfo")
 local Links = LoadModule("Ext/Engine/Links")
 local Screen = LoadModule("Ext/Engine/Screen")
 local BuildFile = LoadModule("Ext/Engine/BuildFile")
+local TreeSpecs = LoadModule("Ext/Engine/TreeSpecs")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -314,6 +316,8 @@ end
 local function withHistory(state)
 	state.canUndo = Journal.CanUndo(build)
 	state.canRedo = Journal.CanRedo(build)
+	state.activeSpec = build.treeTab.activeSpec
+	state.specs = jsonArray(TreeSpecs.List(build))
 	return state
 end
 
@@ -334,6 +338,15 @@ local function edited()
 	Journal.Note(build)
 	countGems()
 	return { summary = Engine.Summary(), state = withHistory(Tree.State(build)) }
+end
+
+handlers["tree.spec"] = function(request)
+	requireBuild()
+	if TreeSpecs.Select(build, request.index) then
+		-- The old tree's undo states belong to that tree. Its edits remain in its spec.
+		Journal.Reset(build)
+	end
+	return edited()
 end
 
 handlers["tree.alloc"] = function(request)

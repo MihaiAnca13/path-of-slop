@@ -73,6 +73,9 @@ pub struct Edited {
     pub state: Value,
     /// Skills, items, configuration and calcs as they are after the edit.
     pub sheet: Value,
+    /// A different saved tree can have different nodes, art, class and ascendancy positions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Value>,
     pub ms: u64,
 }
 
@@ -399,7 +402,8 @@ impl Shared {
         let began = Instant::now();
         let summary = session.pool.load_build(&loaded.xml, &loaded.name)?;
         let mut answer = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
-        Ok(Edited { summary, state: answer["state"].take(), sheet: answer["sheet"].take(), ms: millis(began) })
+        let tree = Some(session.pool.request(0, &json!({ "cmd": "tree" }))?);
+        Ok(Edited { summary, state: answer["state"].take(), sheet: answer["sheet"].take(), tree, ms: millis(began) })
     }
 
     /// Writes the open build, with its edits, to a build file that PoB can open. Returns
@@ -443,6 +447,10 @@ impl Shared {
         self.edit_sheet(&json!({ "cmd": "skills.main", "index": index }))
     }
 
+    pub fn set_tree_spec(&self, index: u32) -> Result<Edited> {
+        self.edit_sheet(&json!({ "cmd": "tree.spec", "index": index }))
+    }
+
     /// Chooses the part of the main skill the numbers are for, counted from 1 (the sheet lists the parts).
     pub fn set_skill_part(&self, part: u32) -> Result<Edited> {
         self.edit_sheet(&json!({ "cmd": "skills.part", "part": part }))
@@ -466,7 +474,8 @@ impl Shared {
         // The item texts hold "removing this would give you" numbers, which differ in the last digits between
         // engines, so the sheet is asked of one engine instead of compared across all
         let mut answer = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
-        Ok(Edited { summary: answer["summary"].take(), state: answer["state"].take(), sheet: answer["sheet"].take(), ms: millis(began) })
+        let tree = if request["cmd"] == "tree.spec" { Some(session.pool.request(0, &json!({ "cmd": "tree" }))?) } else { None };
+        Ok(Edited { summary: answer["summary"].take(), state: answer["state"].take(), sheet: answer["sheet"].take(), tree, ms: millis(began) })
     }
 
     /// One frame of PoB's own window ("PoB UI"), drawn by engine 0 after its input

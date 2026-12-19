@@ -1,0 +1,3 @@
+/* The existing game-style select, sized to leave the tree's other controls usable in a narrow pane. */
+.tree-spec-select { width: 280px; max-width: 100%; min-width: 0; }
+.tree-spec-select select { flex: 1; min-width: 0; text-overflow: ellipsis; }
