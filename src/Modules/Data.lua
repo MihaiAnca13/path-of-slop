@@ -1170,6 +1170,7 @@ for name, spectre in pairs(data.spectres) do
 	spectre.limit = "ActiveSpectreLimit"
 	data.minions[name] = spectre
 end
+skillFixes.minions(data.minions) -- Path of Slop: Squire
 for _, minion in pairs(data.minions) do
 	for _, mod in ipairs(minion.modList) do
 		mod.source = "Minion:"..minion.name

@@ -20,6 +20,7 @@ local TUNES = {
 	"Elemental",
 	"Primal",
 	"Supports",
+	"Squire",
 }
 
 local tunes = { }
@@ -49,6 +50,10 @@ end
 
 function fixes.gems(gems)
 	runTunes("gems", gems)
+end
+
+function fixes.minions(minions)
+	runTunes("minions", minions, makeSkillMod, makeFlagMod, makeSkillDataMod)
 end
 
 -- 1.0's gem list has unique items' and ascendancies' own versions of gems, under the gem's name: Herald of Ash, Ice and

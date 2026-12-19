@@ -1395,6 +1395,7 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 	if mainSkillEmpty then
 		self.build.mainSocketGroup = self:GuessMainSocketGroup()
 	end
+	LoadModule("Ext/Fixes/Fixes").ItemsAndSkillsImported(self, charData) -- Path of Slop: Squire
 	self.build.calcsTab:BuildOutput(true)
 	self.build.itemsTab:PopulateSlots()
 	self.build.itemsTab:AddUndoState()
@@ -1410,7 +1411,7 @@ local rarityMap = { [0] = "NORMAL", "MAGIC", "RARE", "UNIQUE", [9] = "RELIC", [1
 local slotMap = { ["Weapon"] = "Weapon 1", ["Offhand"] = "Weapon 2", ["Weapon2"] = "Weapon 1 Swap", ["Offhand2"] = "Weapon 2 Swap", ["Weapon3"] = "Weapon 1 Set 3", ["Offhand3"] = "Weapon 2 Set 3", ["Helm"] = "Helmet", ["BodyArmour"] = "Body Armour", ["Gloves"] = "Gloves", ["Boots"] = "Boots", ["Amulet"] = "Amulet", ["Ring"] = "Ring 1", ["Ring2"] = "Ring 2", ["Ring3"] = "Ring 3", ["Belt"] = "Belt", ["IncursionArmLeft"] = "Arm 2", ["IncursionArmRight"] = "Arm 1", ["IncursionLegLeft"] = "Leg 2", ["IncursionLegRight"] = "Leg 1", ["AssassinCoin1"] = "Prospero's Coin 1", ["AssassinCoin2"] = "Prospero's Coin 2", }
 local weaponSwapInventories = { ["Weapon2"] = true, ["Offhand2"] = true, ["Weapon3"] = true, ["Offhand3"] = true }
 
-function ImportTabClass:ImportItem(itemData, slotName)
+function ImportTabClass:ImportItem(itemData, slotName, itemSetId)
 	if not slotName then
 		if itemData.inventoryId == "Chakra" then
 			slotName = self.build.itemsTab.runeSlotOrder[itemData.x + 1]
@@ -1660,7 +1661,14 @@ function ImportTabClass:ImportItem(itemData, slotName)
 		else
 			self.build.itemsTab:AddItem(item, true)
 		end
-		if self.build.itemsTab.slots[slotName] then
+		local targetSet = itemSetId and self.build.itemsTab.itemSets[itemSetId]
+		if targetSet then
+			if targetSet[slotName] then
+				targetSet[slotName].selItemId = item.id
+			else
+				ConPrintf("Unrecognised slot name in imported item: %s", slotName)
+			end
+		elseif self.build.itemsTab.slots[slotName] then
 			self.build.itemsTab.slots[slotName]:SetSelItemId(item.id)
 		else
 			ConPrintf("Unrecognised slot name in imported item: %s", slotName)

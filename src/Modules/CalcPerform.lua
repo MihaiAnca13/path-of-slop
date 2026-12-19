@@ -1368,6 +1368,7 @@ local function initMinionModDB(env, activeSkill)
 	if modDB:Flag(nil, "DexterityAddedToCompanions") and activeSkill.skillTypes[SkillType.Companion] then
 		minion.modDB:NewMod("Dex", "BASE", round(calcLib.val(modDB, "Dex")), "Tandem Assault")
 	end
+	LoadModule("Ext/Fixes/Fixes").MinionModDB(env, activeSkill, minion) -- Path of Slop: Squire
 end
 
 ---@param modList ModList

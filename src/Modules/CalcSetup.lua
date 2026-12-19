@@ -2496,6 +2496,8 @@ function calcs.initEnv(build, mode, override, specEnv)
 					end
 				end
 
+				LoadModule("Ext/Fixes/Fixes").SocketGroupSkills(group, socketGroupSkillList, env) -- Path of Slop: Squire
+
 				-- Supports with Attack and Spell versions of their skill only grant the versions matching the skills they support,
 				-- or the first version if they support neither
 				local supportedContexts = { }

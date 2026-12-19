@@ -14,8 +14,9 @@ Remove further patches when upstream implements the same behavior; keep the regr
 
 ## What a file looks like
 
-A file returns a table with up to four functions. Each runs once, while PoB starts, after upstream data of its kind
-is in place and before PoB works through that data. Leave out the ones you don't need.
+A file returns a table with up to five functions (`statMap`, `skills`, `gems`, `bases`, `minions`). Each runs once,
+while PoB starts, after upstream data of its kind is in place and before PoB works through that data. Leave out the
+ones you don't need.
 
 ```lua
 -- Path of Slop #59: the Shadow's dagger skills
@@ -43,6 +44,9 @@ return {
 	end,
 	-- bases: data.itemBases, by base id (e.g. "Metadata/Items/Weapons/OneHandWeapons/Daggers/FourDagger1")
 	bases = function(itemBases)
+	end,
+	-- minions: data.minions, by minion id (e.g. "ManifestWeapon")
+	minions = function(minions, mod, flag, skill)
 	end,
 }
 ```

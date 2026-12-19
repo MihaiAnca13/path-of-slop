@@ -1010,6 +1010,7 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 								activeSkill.skillData.minionLevel or data.minionLevelTable[activeSkill.activeEffect.level] or 1
 			-- fix minion level between 1 and 100
 			minion.level = m_min(m_max(minion.level,1),100)
+			LoadModule("Ext/Fixes/Fixes").MinionLevel(env, activeGrantedEffect, minion) -- Path of Slop: Squire
 			minion.itemList = { }
 			minion.uses = activeGrantedEffect.minionUses
 			minion.lifeTable = env.data.monsterAllyLifeTable
@@ -1176,6 +1177,10 @@ function calcs.createMinionSkills(env, activeSkill)
 	local activeEffect = activeSkill.activeEffect
 	local minion = activeSkill.minion
 	local minionData = minion.minionData
+
+	if LoadModule("Ext/Fixes/Fixes").MinionSkills(env, activeSkill, minion, calcs) then -- Path of Slop: Squire
+		return
+	end
 
 	minion.activeSkillList = { }
 	local skillIdList = { }

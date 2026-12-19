@@ -225,8 +225,9 @@ What it does today:
   - **Character** refreshes gear, gems and passives from your Path of Exile 2 character (using the login saved in
     PoB's Settings.xml, or pasted character JSON). The first refresh records the character as the base; later
     refreshes reapply changes you made since (items, passives on the active tree spec, gem shapes and rolls,
-    configuration, level, and the main skill group). The assistant's `pull_character` tool reads the same
-    character through the API without changing the open build.
+    configuration, level, and the main skill group). A Knight's Squire's items from the API's `squire` list go into a
+    `Squire` item set that the Summon Squire companion uses, with the skills socketed into Summon Squire. The
+    assistant's `pull_character` tool reads the same character through the API without changing the open build.
   - **Combat settings** picks one mapping/boss (Pinnacle or Uber) profile and optional Configuration overrides for
     node power, gem rankings and unique comparisons; the Config pane's uptimes are averaged into all three.
   - **Assistant** shows the local-only HTTP/MCP endpoint (`GET /build`, `POST /experiment`, `POST /mcp`) that lets an

@@ -25,6 +25,9 @@ M.SLOT_MAP = {
 	["Helm"] = "Helmet", ["BodyArmour"] = "Body Armour", ["Gloves"] = "Gloves", ["Boots"] = "Boots",
 	["Amulet"] = "Amulet", ["Ring"] = "Ring 1", ["Ring2"] = "Ring 2", ["Ring3"] = "Ring 3", ["Belt"] = "Belt",
 	["IncursionArmLeft"] = "Arm 2", ["IncursionArmRight"] = "Arm 1", ["IncursionLegLeft"] = "Leg 2", ["IncursionLegRight"] = "Leg 1",
+	["MercenaryCompanionWeapon"] = "Squire Weapon", ["MercenaryCompanionOffhand"] = "Squire Offhand",
+	["MercenaryCompanionHelm"] = "Squire Helmet", ["MercenaryCompanionBodyArmour"] = "Squire Body Armour",
+	["MercenaryCompanionGloves"] = "Squire Gloves", ["MercenaryCompanionBoots"] = "Squire Boots",
 }
 
 -- Display order of slots; anything not listed sorts after these, alphabetically.
@@ -415,6 +418,7 @@ function M.Normalize(char)
 	}
 	addItems(model.items, char.equipment)
 	addItems(model.jewels, char.jewels)
+	addItems(model.items, char.squire)
 	return model
 end
 

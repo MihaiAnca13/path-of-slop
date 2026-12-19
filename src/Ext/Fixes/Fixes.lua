@@ -12,6 +12,7 @@ local Fixes = { }
 
 -- Fixes that upstream code calls many times are loaded once, here
 local Traps = LoadModule("Ext/Fixes/Traps") -- #60
+local Squire = LoadModule("Ext/Fixes/Squire")
 
 -- Lines upstream's generated cache doesn't carry yet (most from the 1.0 unique and tree data): parsed once and kept
 -- here so engines don't spend seconds parsing them on every start.
@@ -68,6 +69,30 @@ end
 -- Modules/BuildExportPoE2.lua, for the game's build planner ascendancy name.
 function Fixes.BuildExportAscendancy(asc)
 	return LoadModule("Ext/Fixes/BuildExport1_0").ascendancy(asc) -- #76
+end
+
+-- Classes/ImportTab.lua, after ImportItemsAndSkills has imported the character's player gear and skills.
+function Fixes.ItemsAndSkillsImported(importTab, charData)
+	Squire.Import(importTab, charData)
+end
+
+-- Modules/CalcSetup.lua, after a socket group's active skills are created.
+function Fixes.SocketGroupSkills(group, skills, env)
+	Squire.SocketGroupSkills(group, skills, env)
+end
+
+-- Modules/CalcActiveSkill.lua: the Squire's level and the skills socketed into Summon Squire.
+function Fixes.MinionLevel(env, grantedEffect, minion)
+	Squire.MinionLevel(env, grantedEffect, minion)
+end
+
+function Fixes.MinionSkills(env, activeSkill, minion, calcs)
+	return Squire.MinionSkills(env, activeSkill, minion, calcs)
+end
+
+-- Modules/CalcPerform.lua, in initMinionModDB.
+function Fixes.MinionModDB(env, activeSkill, minion)
+	Squire.MinionModDB(env, activeSkill, minion)
 end
 
 -- Classes/PassiveTree.lua, after the tree file is loaded.
