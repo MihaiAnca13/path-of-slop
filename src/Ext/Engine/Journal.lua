@@ -1,11 +1,11 @@
 -- Path of Building (fork)
 --
 -- Module: Engine / Journal
--- One undo history for the edits the engine makes to the passive tree, the skills and the configuration.
+-- One undo history for the edits the engine makes to the passive tree, the skills, the configuration and the items.
 --
--- PoB keeps an undo stack in each of the three (UndoHandler in build.spec, build.skillsTab and build.configTab), and
--- its window undoes whichever tab is open. Here edits arrive in one order from one interface, so the journal notes
--- which of the three each edit changed, and undo and redo walk it and call that part's own Undo or Redo: what comes
+-- PoB keeps an undo stack in each of the four (UndoHandler in build.spec, build.skillsTab, build.configTab and
+-- build.itemsTab), and its window undoes whichever tab is open. Here edits arrive in one order from one interface, so
+-- the journal notes which of the four each edit changed, and undo and redo walk it and call that part's own Undo or Redo: what comes
 -- back is what PoB brings back.
 --
 -- An edit is recognised by the undo states PoB added for it: Note compares the top of each stack with the one it saw
@@ -28,7 +28,7 @@ local Journal = { }
 
 Journal.LIMIT = 100
 
-local PARTS = { "tree", "skills", "config" }
+local PARTS = { "tree", "skills", "config", "items" }
 
 -- Oldest first; `cursor` is the entry the next undo takes back, 0 when there is none
 local entries, cursor = { }, 0
@@ -40,6 +40,8 @@ local function objectOf(build, part)
 		return build.spec
 	elseif part == "skills" then
 		return build.skillsTab
+	elseif part == "items" then
+		return build.itemsTab
 	end
 	return build.configTab
 end
@@ -105,6 +107,10 @@ end
 -- Starts an empty history for the build as it is: call it after loading a build.
 function Journal.Reset(build)
 	entries, cursor = { }, 0
+	-- PoB's Items tab takes its first undo state while it loads the items (ItemsTab:Load), before the passive tree has
+	-- put the jewels of its sockets into their slots: undone to that state, every jewel in the tree would come out. Its
+	-- history starts with the items as they are.
+	build.itemsTab:ResetUndo()
 	keepGroups(build)
 	look(build)
 end

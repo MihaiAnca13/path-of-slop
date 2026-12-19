@@ -185,10 +185,11 @@ function Sheet.Skills(build)
 	return jsonArray(groups)
 end
 
--- What PoB's tooltip for an item says: { text, size } per line, false for a separator
-local function itemTooltip(itemsTab, item, slot)
+-- What PoB's tooltip for an item says: { text, size } per line, false for a separator. `slot` is the slot it is shown
+-- for (nil: every slot it fits, as PoB's lists show it); `dbMode` as PoB's lists of uniques and templates show it.
+local function itemTooltip(itemsTab, item, slot, dbMode)
 	local lines = tooltipLines(function(tooltip)
-		itemsTab:AddItemTooltip(tooltip, item, slot)
+		itemsTab:AddItemTooltip(tooltip, item, slot, dbMode)
 	end)
 	if not lines then
 		-- The item as its raw text, which is always there
@@ -199,6 +200,7 @@ local function itemTooltip(itemsTab, item, slot)
 	end
 	return jsonArray(lines)
 end
+Sheet.ItemTooltip = itemTooltip
 
 -- How many charms PoB applies, and which: the ticked ones in slot order, up to the limit the belt (and anything
 -- else) gives, at most 3. The same rule as mergeCharms in CalcPerform, on the charms its calculation collected.

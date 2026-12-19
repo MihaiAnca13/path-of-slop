@@ -10,6 +10,7 @@ mod art;
 mod builds;
 mod gameart;
 mod idle;
+mod items;
 mod popout;
 mod session;
 mod updater;
@@ -241,7 +242,9 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes])
+        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes,
+            items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item])
+
         .run(tauri::generate_context!())
         .expect("the window couldn't be opened");
 }

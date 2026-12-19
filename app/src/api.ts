@@ -527,6 +527,99 @@ export function uiArtPath(name: string): string {
   return `Art/Textures/Interface/2D/${bare.replace(/^Art\//i, "")}.dds`;
 }
 
+// --- the Stash: the build's items, PoB's uniques and rare templates, the shared items (src/Ext/Engine/Items.lua) ---
+
+/** An item as a list draws it, without its tooltip: the fields of `ItemSlot` that describe the item itself. */
+export interface StashItem {
+  /** PoB's full name: "Andvarius, Gold Ring"; a unique's or template's name in its list. */
+  name: string;
+  title?: string;
+  base?: string;
+  baseId?: string;
+  type?: string;
+  rarity?: string;
+  quality?: number;
+  corrupted: boolean;
+  sockets: number;
+  runes: (string | false)[];
+}
+
+/** One of the build's items, as PoB's list of them shows it. */
+export interface BuildItem extends StashItem {
+  /** The item's id in the build. */
+  id: number;
+  /** PoB's line for it, with colour codes: its name, then "(Unused)" or "(Used in '…')". */
+  label: string;
+  /** The slot it is in, in the item set in use. */
+  equipped?: string;
+  /** PoB's "Del Unused" would delete it: equipped in no item set and socketed in no tree. */
+  unused: boolean;
+}
+
+export interface BuildItems {
+  items: BuildItem[];
+  /** The choices of the list's loadout filter: "Any Loadout", "Current Loadout", "Unused Items", then the loadouts. */
+  loadouts: string[];
+  /** The one used, from 1. */
+  loadout: number;
+}
+
+/** PoB's two lists to pick items from. */
+export type ItemDb = "unique" | "rare";
+
+/** One drop-down box above a list to pick from: its name ("slot", "type", "league", "requirement", "obtainable",
+ *  "searchMode"), its choices as PoB words them, and the one chosen, from 1. */
+export interface ItemFilter {
+  name: string;
+  choices: string[];
+  selected: number;
+}
+
+/** The names PoB's filters let through, in order by name. The unique list also has the stats it can be sorted by, the
+ *  first being by name (no `stat`). */
+export interface ItemDbList {
+  db: ItemDb;
+  names: string[];
+  filters: ItemFilter[];
+  search: string;
+  sorts?: { label: string; stat?: string }[];
+}
+
+/** The uniques sorted by the build's `stat` with each, best first; `value` is null where PoB has none. */
+export interface ItemPower {
+  ticket: number;
+  stat: string;
+  rows: { name: string; value: number | null }[];
+  ms: number;
+  engines: number;
+}
+
+/** How a request names an item: one of the build's by id, a unique or template by name, or any item by its text. */
+export type ItemRef = { id: number } | { db: ItemDb; name: string } | { raw: string };
+
+/** PoB's tooltip for an item, with what equipping it would change, and the slots it can go in now. */
+export interface ItemTip {
+  lines: ([text: string, size: number] | false)[];
+  slots: string[];
+  item: StashItem;
+}
+
+/** An item shared between builds, in PoB's Settings.xml. */
+export interface SharedItem extends StashItem {
+  /** Its place in the list, from 1. */
+  index: number;
+  /** Its text, which names it in requests. */
+  raw: string;
+  /** PoB knows its base; one it doesn't can only be deleted. */
+  known: boolean;
+}
+
+export interface SharedItems {
+  /** PoB's Settings.xml the list is in. */
+  file: string;
+  items: SharedItem[];
+}
+
 /** The address of one of the game's pictures, for an <img> or a CSS url(), in any window of the app; null when the
  *  game's pictures can't be loaded. `path` is the game's own, in any case: "Art/2DItems/Rings/Basetypes/AmethystRing.dds".
  *  The game's fonts have addresses too, for an @font-face: "Art/2DArt/Fonts/fontin-smallcaps.ttf". */
@@ -582,6 +675,32 @@ export const api = {
     invoke<Edited>("edit_gem", { group, slot, level: change.level ?? null, quality: change.quality ?? null, enabled: change.enabled ?? null }),
   /** Takes a gem out of its group; the gems after it move up. */
   removeGem: (group: number, slot: number) => invoke<Edited>("remove_gem", { group, slot }),
+  /** The build's items for a choice of the list's loadout filter (from 1; null: the first, "Any Loadout"). */
+  itemList: (loadout: number | null = null) => invoke<BuildItems>("item_list", { loadout }),
+  /** Every unique or rare template PoB has: the same for every build. */
+  itemCatalog: (db: ItemDb) => invoke<{ items: StashItem[] }>("item_catalog", { db }),
+  /** The names PoB's filters let through: the choice of each box, from 1, by the box's name, and the search text. */
+  itemDb: (db: ItemDb, filters: Record<string, number | string>) => invoke<ItemDbList>("item_db", { db, filters }),
+  /** The uniques sorted by a stat of the build, as the unique list's "Sort by" does; the engines share the work. Null
+   *  when a newer sort overtook this one while it waited for the engines. */
+  itemPower: (names: string[], stat: string, ticket: number) => invoke<ItemPower | null>("item_power", { names, stat, ticket }),
+  /** PoB's tooltip for an item, with its comparison. Null when another tooltip was asked for while it waited. */
+  itemTooltip: (item: ItemRef) => invoke<ItemTip | null>("item_tooltip", { item }),
+  /** A copy of a unique, template or shared item into the build's items, not equipped. Undo takes it back. */
+  addItem: (item: ItemRef) => invoke<Edited>("add_item", { item }),
+  /** Equips an item into `slot`, or with none where PoB's Ctrl+click puts it (`second`: as with Shift held, the second
+   *  ring slot). An item that isn't the build's goes in as a copy. Undo takes it back. */
+  equipItem: (item: ItemRef, slot: string | null, second = false) => invoke<Edited>("equip_item", { item, slot, second }),
+  /** Deletes one of the build's items, the unused ones, or all, as PoB's list's buttons do. Undo brings them back. */
+  deleteItems: (which: { id: number } | { unused: true } | { all: true }) =>
+    invoke<Edited>("delete_items", { id: "id" in which ? which.id : null, unused: "unused" in which, all: "all" in which }),
+  /** Sorts the build's items as the Sort button of PoB's list does. */
+  sortItems: () => invoke<Edited>("sort_items"),
+  /** The items shared between builds, in PoB's own Settings.xml, so that PoB's window has the same ones. */
+  sharedItems: () => invoke<SharedItems>("shared_items"),
+  shareItem: (item: ItemRef) => invoke<SharedItems>("share_item", { item }),
+  /** Takes a shared item out; `raw` is its text, so that a list changed since it was read isn't cut in the wrong place. */
+  unshareItem: (index: number, raw: string) => invoke<SharedItems>("unshare_item", { index, raw }),
   /** One file of the tree's artwork: a DDS texture, already decompressed, or a PNG. */
   treeArt: (version: string, file: string) => invoke<ArrayBuffer>("tree_art", { version, file }),
   /** The game's pictures of items and gems (see GameArt). The first call after a patch or a PoB update takes a second

@@ -59,8 +59,8 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   what the new window below runs on; PoB's own window doesn't use it. Usage, design and measurements:
   `app/README.md`. Specs: `spec/System/TestEngineNodePower_spec.lua`, and `cargo test --release` in `app/`.
 - **A new window** (`app/src/`, `app/src-tauri/`, `app/gameart/`). A separate program, `path-of-slop.exe`,
-  built with Tauri. One window for the build, made of seven panes (PoB's stats, gear, the passive tree, skills, the best
-  next nodes, calcs and configuration) laid out side by side to fit the window's width. Panes can be dragged
+  built with Tauri. One window for the build, made of eight panes (PoB's stats, gear, the passive tree, skills, the best
+  next nodes, calcs, configuration and a stash of items) laid out side by side to fit the window's width. Panes can be dragged
   into other boxes, share a box as tabs, float, or pop out into windows of their own, and the arrangement is
   saved. The tree is drawn with the game's artwork, with the build's ascendancy in the middle circle. Node
   power (a mark on every node for what it would add, and the best next nodes) is off until asked for with the
@@ -68,13 +68,17 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   asked for (the work starts at once on the first engine, and the others join it as they come up), and stop
   after 5 minutes without either, so the window stays light next to the game. Gear is shown as the game's inventory, and skills as rows in the style of the
   game's Skills panel, with a gem picker in the shape of the game's Gemcutting window that shows what each gem
-  would change in its socket. Item art, skill and gem icons, the game's interface frames and its fonts are read
+  would change in its socket. The Stash holds the build's items, PoB's uniques and rare templates and the items
+  shared between builds (in PoB's own settings), as tabs of the game's stash with PoB's filters; its tooltips
+  show what equipping an item would change, and an item is equipped by dragging it onto the Gear pane, picking
+  it up and clicking a slot, or Ctrl+click. Item art, skill and gem icons, the game's interface frames and its fonts are read
   at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at it by hand); none
-  of it is in the repository, and without the game the panes show text. Tree edits, gem edits and
+  of it is in the repository, and without the game the panes show text. Tree edits, gem edits, item edits and
   configuration changes share one undo history, and the main skill can be changed. How to run it, and what it
   can't do yet: `app/README.md`.
   Specs: `spec/System/TestEngineTree_spec.lua`, `spec/System/TestEngineSheet_spec.lua`,
-  `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`, and
+  `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`,
+  `spec/System/TestEngineItems_spec.lua`, and
   `cargo test --release` in `app/`.
 
 ## Fork fixes

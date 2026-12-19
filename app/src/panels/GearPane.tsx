@@ -2,12 +2,13 @@
 // jewels) with the item under the pointer or pinned shown in full below, in the game's tooltip. The look:
 // look/gear.css and look/shared.css; the design: gear.html, gear-hover.html and gear-noart.html of the Stage 4 kit.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Inventory, ItemSlot } from "../api";
 import { GameImg, useGameArt } from "../gameart";
 import { ItemTooltip, RuneSockets } from "./gear/ItemTooltip";
 import { CHARMS, DOLL, FLASKS, itemName, jewelsOf, placeName, rarityOf, roman, shortName, whyUnused, type Place } from "./gear/model";
+import { DRAG_TYPE } from "./stash/model";
 
 /** What a cell with an item needs from the pane: its state and its handlers. */
 interface Pointing {
@@ -23,11 +24,36 @@ interface Pointing {
     onBlur(): void;
     onClick(): void;
   };
+  /** A slot as a place to put the Stash's held item: lit when it can go there; a click or a drop there puts it in. */
+  target(slot: string): Target;
+}
+
+/** The class and handlers of a slot the held item can go in; none while nothing is held. */
+interface Target {
+  className: string;
+  onDragOver?(event: DragEvent): void;
+  onDrop?(event: DragEvent): void;
+  /** For an empty slot: a click puts the held item in. */
+  onClick?(): void;
+  role?: "button";
 }
 
 /** The state classes every cell with an item has. */
 function states(item: ItemSlot, pointing: Pointing): string {
-  return `${item.active ? "" : " is-off"}${item.slot === pointing.hovered ? " is-hover" : ""}${item.slot === pointing.pinned ? " is-pinned" : ""}`;
+  return `${item.active ? "" : " is-off"}${item.slot === pointing.hovered ? " is-hover" : ""}${item.slot === pointing.pinned ? " is-pinned" : ""}${pointing.target(item.slot).className}`;
+}
+
+const NO_TARGET: Target = { className: "" };
+
+/** A filled slot's drop handlers: its class and click are the cell's own. */
+function drops(target: Target): Pick<Target, "onDragOver" | "onDrop"> {
+  return { onDragOver: target.onDragOver, onDrop: target.onDrop };
+}
+
+/** An empty slot's: it is lit with its class, and a click there puts the held item in. */
+function emptyTarget(target: Target): Omit<Target, "className"> {
+  const { className: _, ...rest } = target;
+  return rest;
 }
 
 /** The name in the item's rarity colour, where there is no picture. */
@@ -59,7 +85,7 @@ function DollSlot({ place, item, inventory, pointing }: { place: Place; item?: I
   if (!item) {
     const name = place.set ? `${place.name}${place.set === 1 ? ", set I" : ""}` : place.name;
     return (
-      <div className={`slot is-empty k-${place.kind}${mini}`} data-area={place.area} role="img" aria-label={`${name}: empty`} title={`${name}: empty`}>
+      <div className={`slot is-empty k-${place.kind}${mini}${pointing.target(place.slot).className}`} data-area={place.area} role="img" aria-label={`${name}: empty`} title={`${name}: empty`} {...emptyTarget(pointing.target(place.slot))}>
         {plaque}
       </div>
     );
@@ -73,6 +99,7 @@ function DollSlot({ place, item, inventory, pointing }: { place: Place; item?: I
       data-area={place.area}
       aria-label={cellLabel(item, inventory)}
       {...pointing.cell(item.slot)}
+      {...drops(pointing.target(item.slot))}
     >
       {plaque}
       <GameImg path={picture?.path} className={picture?.w ? "item" : "item fill"} style={size} fallback={<ItemText item={item} />} />
@@ -83,9 +110,9 @@ function DollSlot({ place, item, inventory, pointing }: { place: Place; item?: I
 
 function Flask({ slot, side, item, inventory, pointing }: { slot: string; side: "life" | "mana"; item?: ItemSlot; inventory: Inventory; pointing: Pointing }) {
   const art = useGameArt();
-  if (!item) return <div className={`holder ${side}`} role="img" aria-label={`${slot}: empty`} title={`${slot}: empty`} />;
+  if (!item) return <div className={`holder ${side}${pointing.target(slot).className}`} role="img" aria-label={`${slot}: empty`} title={`${slot}: empty`} {...emptyTarget(pointing.target(slot))} />;
   return (
-    <button type="button" className={`holder ${side} r-${rarityOf(item)}${states(item, pointing)}`} aria-label={cellLabel(item, inventory)} {...pointing.cell(item.slot)}>
+    <button type="button" className={`holder ${side} r-${rarityOf(item)}${states(item, pointing)}`} aria-label={cellLabel(item, inventory)} {...pointing.cell(item.slot)} {...drops(pointing.target(item.slot))}>
       <GameImg path={art.item(item.baseId, item.title)?.path} fallback={<ItemText item={item} short />} />
       {item.on === false && <span className="g-tag">Off</span>}
     </button>
@@ -97,7 +124,7 @@ function Charm({ index, item, inventory, pointing }: { index: number; item?: Ite
   const locked = index > inventory.charmSlots;
   if (!item) {
     const what = `Charm slot ${index}: ${locked ? "locked, the build has no charm slot for it" : "empty"}`;
-    return <div className={`charm${locked ? " is-locked" : ""}`} role="img" aria-label={what} title={what} />;
+    return <div className={`charm${locked ? " is-locked" : ""}${pointing.target(CHARMS[index - 1]).className}`} role="img" aria-label={what} title={what} {...emptyTarget(pointing.target(CHARMS[index - 1]))} />;
   }
   return (
     <button
@@ -105,6 +132,7 @@ function Charm({ index, item, inventory, pointing }: { index: number; item?: Ite
       className={`charm r-${rarityOf(item)}${locked ? " is-locked" : ""}${states(item, pointing)}`}
       aria-label={cellLabel(item, inventory)}
       {...pointing.cell(item.slot)}
+      {...drops(pointing.target(item.slot))}
     >
       <GameImg path={art.item(item.baseId, item.title)?.path} fallback={<ItemText item={item} short />} />
       {locked ? <span className="warn" aria-hidden="true" /> : item.on === false && <span className="g-tag">Off</span>}
@@ -115,7 +143,7 @@ function Charm({ index, item, inventory, pointing }: { index: number; item?: Ite
 function Jewel({ item, inventory, pointing }: { item: ItemSlot; inventory: Inventory; pointing: Pointing }) {
   const art = useGameArt();
   return (
-    <button type="button" className={`jewel is-filled r-${rarityOf(item)}${states(item, pointing)}`} aria-label={cellLabel(item, inventory)} {...pointing.cell(item.slot)}>
+    <button type="button" className={`jewel is-filled r-${rarityOf(item)}${states(item, pointing)}`} aria-label={cellLabel(item, inventory)} {...pointing.cell(item.slot)} {...drops(pointing.target(item.slot))}>
       <GameImg path={art.item(item.baseId, item.title)?.path} fallback={<ItemText item={item} short />} />
     </button>
   );
@@ -136,7 +164,7 @@ function Section({ label, note, children }: { label: string; note: ReactNode; ch
 /** Where the floating tooltip goes: beside the pane (over its neighbour, as the game puts a tooltip beside the
  *  inventory), or over the details column when they sit beside the doll; failing both, over the pane, under or above
  *  the item. Always inside the window, so that it never changes what scrolls. */
-function placeTip(tip: HTMLElement, anchor: Element, pane: Element, inv: Element | null, win: Window) {
+export function placeTip(tip: HTMLElement, anchor: Element, pane: Element, inv: Element | null, win: Window) {
   const EDGE = 4;
   const GAP = 6;
   const width = tip.offsetWidth;
@@ -196,7 +224,7 @@ function FloatingTip({ item, pane, onGone }: { item: ItemSlot; pane: HTMLElement
  * `jewelSockets`: the passive tree's allocated jewel sockets (node ids), for the empty ones; without it only the
  * sockets with a jewel are drawn.
  */
-export function GearPane({ items, inventory, jewelSockets }: { items: ItemSlot[]; inventory: Inventory; jewelSockets?: number[] }) {
+export function GearPane({ items, inventory, jewelSockets, held, onPlace }: { items: ItemSlot[]; inventory: Inventory; jewelSockets?: number[]; held?: { slots: string[] | null } | null; onPlace?(slot: string): void }) {
   const [pinned, setPinned] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   /** The item last pointed at, which the details keep showing when nothing is pinned, so the pointer can go there. */
@@ -222,6 +250,7 @@ export function GearPane({ items, inventory, jewelSockets }: { items: ItemSlot[]
     setLast(slot);
   };
   const gone = useCallback(() => setHovered(null), []);
+  const canTake = (slot: string) => !!held?.slots?.includes(slot);
 
   const pointing: Pointing = {
     hovered,
@@ -233,8 +262,26 @@ export function GearPane({ items, inventory, jewelSockets }: { items: ItemSlot[]
       onPointerLeave: () => leave(slot),
       onFocus: () => enter(slot),
       onBlur: () => leave(slot),
-      onClick: () => setPinned((now) => (now === slot ? null : slot)),
+      onClick: () => (canTake(slot) ? onPlace?.(slot) : setPinned((now) => (now === slot ? null : slot))),
     }),
+    target: (slot) => {
+      if (!canTake(slot)) return NO_TARGET;
+      return {
+        className: " is-target",
+        role: "button",
+        onDragOver: (event) => {
+          if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        },
+        onDrop: (event) => {
+          if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
+          event.preventDefault();
+          onPlace?.(slot);
+        },
+        onClick: () => onPlace?.(slot),
+      };
+    },
   };
 
   const pinnedItem = pinned === null ? undefined : bySlot.get(pinned);
@@ -288,7 +335,7 @@ export function GearPane({ items, inventory, jewelSockets }: { items: ItemSlot[]
                 <Jewel key={item.slot} item={item} inventory={inventory} pointing={pointing} />
               ))}
               {emptySockets.map((id) => (
-                <div key={id} className="jewel" role="img" aria-label="Jewel socket: allocated, empty" title="Jewel socket: allocated, empty" />
+                <div key={id} className={`jewel${pointing.target(`Jewel ${id}`).className}`} role="img" aria-label="Jewel socket: allocated, empty" title="Jewel socket: allocated, empty" {...emptyTarget(pointing.target(`Jewel ${id}`))} />
               ))}
             </div>
           </Section>

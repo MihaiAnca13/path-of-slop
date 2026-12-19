@@ -2,9 +2,9 @@
 
 import { Orientation, type SerializedDockview, type SerializedFloatingGroup, type SerializedGridObject } from "dockview-react";
 
-export type PaneId = "stats" | "gear" | "tree" | "skills" | "power" | "calcs" | "config";
+export type PaneId = "stats" | "gear" | "tree" | "skills" | "power" | "calcs" | "config" | "stash";
 
-export const PANES: PaneId[] = ["stats", "gear", "tree", "skills", "power", "calcs", "config"];
+export const PANES: PaneId[] = ["stats", "gear", "tree", "skills", "power", "calcs", "config", "stash"];
 
 /**
  * Panes the app starts without, saved arrangements included. The best next nodes are node power, which is off at
@@ -21,6 +21,7 @@ export const PANE_TITLE: Record<PaneId, string> = {
   power: "Best next nodes",
   calcs: "Calcs",
   config: "Config",
+  stash: "Stash",
 };
 
 /** The name panes are registered under with the dock (see Workspace.tsx). */
@@ -50,9 +51,10 @@ export type PresetId = "workspace" | "pob";
 
 /**
  * PoB's own window, rebuilt from our panes: Stats down the left and one big box for the rest, a tab each in PoB's
- * order (its Items is our Gear). Best next nodes is a tab at the end that starts closed, as everywhere (START_CLOSED).
+ * order (its Items is our Gear and the Stash beside it). Best next nodes is a tab at the end that starts closed, as
+ * everywhere (START_CLOSED).
  */
-const POB_CLASSIC: Column[] = [STATS, { width: null, top: ["tree", "skills", "gear", "calcs", "config", "power"] }];
+const POB_CLASSIC: Column[] = [STATS, { width: null, top: ["tree", "skills", "gear", "stash", "calcs", "config", "power"] }];
 
 /**
  * Widest first. On a wide screen every part of the build has its own box; with less room, parts share a box
@@ -65,6 +67,7 @@ const LAYOUTS: Layout[] = [
     columns: [
       STATS,
       { width: 430, top: ["gear"] },
+      { width: 470, top: ["stash"] },
       { width: 380, top: ["skills"] },
       { width: null, top: ["tree"] },
       { width: 360, top: ["power"] },
@@ -77,7 +80,7 @@ const LAYOUTS: Layout[] = [
     from: 2968,
     columns: [
       STATS,
-      { width: 400, top: ["gear"] },
+      { width: 400, top: ["gear"], bottom: ["stash"], bottomHeight: 420 },
       { width: null, top: ["tree"], bottom: ["skills"], bottomHeight: 270 },
       { width: 348, top: ["power"] },
       { width: 430, top: ["calcs"] },
@@ -89,7 +92,7 @@ const LAYOUTS: Layout[] = [
     from: 2268,
     columns: [
       STATS,
-      { width: 390, top: ["gear"] },
+      { width: 390, top: ["gear"], bottom: ["stash"], bottomHeight: 400 },
       { width: null, top: ["tree"], bottom: ["skills"], bottomHeight: 250 },
       { width: 348, top: ["power"] },
       { width: 420, top: ["calcs"], bottom: ["config"], bottomHeight: 520 },
@@ -100,7 +103,7 @@ const LAYOUTS: Layout[] = [
     from: 1768,
     columns: [
       STATS,
-      { width: 360, top: ["gear", "skills"] },
+      { width: 360, top: ["gear", "skills"], bottom: ["stash"], bottomHeight: 360 },
       { width: null, top: ["tree"] },
       { width: 380, top: ["power", "calcs", "config"] },
     ],
@@ -111,7 +114,7 @@ const LAYOUTS: Layout[] = [
     columns: [
       STATS,
       { width: null, top: ["tree"] },
-      { width: 380, top: ["power", "gear", "skills", "calcs", "config"] },
+      { width: 380, top: ["power", "gear", "skills", "calcs", "config"], bottom: ["stash"], bottomHeight: 420 },
     ],
   },
 ];
