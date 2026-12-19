@@ -63,6 +63,11 @@ When there's a release, the zip is on the [Releases](https://github.com/Aleyniko
 unzip it somewhere you can write to and run `path-of-slop.exe`. It isn't signed yet, so Windows may say
 "Windows protected your PC": click **More info**, then **Run anyway**.
 
+On a Mac with Apple silicon, take the `macos-arm64` zip and drag `Path of Slop.app` to Applications. It isn't
+signed with an Apple Developer ID either, so macOS stops it the first time: open **System Settings > Privacy &
+Security**, click **Open Anyway** next to the message about Path of Slop, and confirm. The zip's `README.txt` has
+the details.
+
 ## Licence
 
 The source is MIT, like Path of Building ([LICENSE.md](../LICENSE.md)). The Windows program also contains a

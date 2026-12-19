@@ -1,4 +1,5 @@
-//! Finding the player's Path of Exile 2: the folder named by `POE2_PATH`, else Steam's, else what Windows knows.
+//! Finding the player's Path of Exile 2: the folder named by `POE2_PATH`, else Steam's, else what Windows knows
+//! (on a Mac: the standalone client's folder).
 
 use crate::keyvalues;
 use crate::{Error, Result};
@@ -36,7 +37,7 @@ pub fn find_install() -> Result<Install> {
         return Err(Error::new(format!("POE2_PATH is set to {}, but that folder has no Bundles2 folder with an _.index.bin in it; set it to the folder Path of Exile 2 is installed in", dir.display())));
     }
     let mut seen = Vec::new();
-    for (dirs, found_by) in [(steam_installs(), "Steam"), (registered_installs(), "Windows' list of installed programs")] {
+    for (dirs, found_by) in [(steam_installs(), "Steam"), client_installs()] {
         for dir in dirs {
             if holds_bundles(&dir) {
                 return Ok(Install { dir, found_by });
@@ -127,18 +128,25 @@ fn steam_installs() -> Vec<PathBuf> {
     dedupe(installs)
 }
 
-/// The game's folder as Windows' list of installed programs and the standalone client's own key have it.
-fn registered_installs() -> Vec<PathBuf> {
+/// The game's folder outside Steam, and how it was found. Windows: what its list of installed programs and the
+/// standalone client's own key say. Mac: the folder the standalone client downloads the game to, by analogy with
+/// Path of Exile 1's Mac client (`~/Library/Application Support/Path of Exile`); not checked on a Mac yet.
+fn client_installs() -> (Vec<PathBuf>, &'static str) {
     #[cfg(windows)]
     {
         let mut installs = registry::uninstall_locations();
         if let Some(path) = registry::text(winreg::enums::HKEY_CURRENT_USER, "Software\\GrindingGearGames\\Path of Exile 2", "InstallLocation") {
             installs.push(PathBuf::from(path));
         }
-        dedupe(installs)
+        (dedupe(installs), "Windows' list of installed programs")
     }
-    #[cfg(not(windows))]
-    Vec::new()
+    #[cfg(target_os = "macos")]
+    {
+        let installs = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support/Path of Exile 2"));
+        (installs.into_iter().collect(), "the Mac client's folder")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    (Vec::new(), "")
 }
 
 fn dedupe(paths: Vec<PathBuf>) -> Vec<PathBuf> {

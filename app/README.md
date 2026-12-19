@@ -56,8 +56,9 @@ What it does today:
   its Fontin fonts are read at run time from your own Path of Exile 2 install, on the same PC. None of them is
   in this repository or shipped with the app. It needs the Steam version of the game (the standalone client
   keeps its files in one `Content.ggpk`, which can't be read yet); if the app doesn't find the install, set
-  `POE2_PATH` to the folder the game is in. Without the game every pane falls back to a text look and the app
-  still works.
+  `POE2_PATH` to the folder the game is in. On a Mac it also looks in `~/Library/Application Support/Path of
+  Exile 2`, where the Mac client is expected to keep the game, as Path of Exile 1's does (not checked on a Mac
+  yet). Without the game every pane falls back to a text look and the app still works.
   The tree's own artwork is PoB's, from its `src/TreeData/`, and doesn't need the game.
 - **Draws the passive tree with the game's artwork**, the way PoB draws it: node icons and frames, the
   connections, class and ascendancy art, jewels in their sockets. Drag to move, wheel to zoom, `/` to search
@@ -117,6 +118,11 @@ Needs Rust (`winget install Rustlang.Rustup`), Node.js, and WebView2, which Wind
 `lua-utf8` module are compiled as part of the Rust build (`app/engine/build.rs`), which needs a C compiler:
 the MSVC build tools on Windows, `gcc` and `make` on Linux. Nothing else has to be installed.
 
+On a Mac (Apple silicon): the Xcode Command Line Tools (`xcode-select --install`, for the C compiler and
+`make`), Rust from [rustup.rs](https://rustup.rs) and Node.js. The window uses the system's WebKit. The
+commands are the same; `npm run app:build` makes the bare program, `app/target/release/path-of-slop`. The
+`Path of Slop.app` that testers get is made by the release workflow (see `FORK.md`, Releases).
+
 ```
 cd app
 npm install
@@ -128,13 +134,15 @@ For the game's pictures the game has to be installed on the same PC (see above);
 when it is the Steam version in a Steam library.
 
 The first run compiles for a few minutes. The program has to stay inside this checkout: it finds PoB's `src/`
-and `runtime/` by walking up from its own folder (or set `POB_ROOT`). `POB_ENGINES=4` sets the number of engines
+and `runtime/` by walking up from its own folder (or set `POB_ROOT`). In the macOS app they are inside
+the app, in `Contents/Resources`. `POB_ENGINES=4` sets the number of engines
 node power and gem power use (see "Engines on demand" below).
 
 The window keeps its own data in `%LOCALAPPDATA%\io.github.aleynikovich.pathofslop`: the saved arrangement and
 preferences (in the web view's storage), the cache of the game's pictures (`gameart\`) and the update setting
 (`updates.json`). Builds stay where PoB keeps them. None of this is in the program's folder, so an update
-never touches it.
+never touches it. On a Mac the cache is in
+`~/Library/Caches/io.github.aleynikovich.pathofslop/gameart` and web view storage is under `~/Library/WebKit`.
 
 ### Updating
 
@@ -205,7 +213,8 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   by the app, never by the page: a page's own `window.close()` leaves an empty frame behind. Tauri 2.13 also
   hangs if a window finishes closing while another is being made (both need the same lock, and making a
   window runs Windows' message loop), so `popout.rs` lets a closing pop-out finish before making the next one,
-  and puts off a close that arrives while one is being made.
+  and puts off a close that arrives while one is being made. On macOS making a window runs no message loop of
+  its own, so there is nothing to wait for there; whether the hang can happen on a Mac hasn't been checked.
 - The game's pictures: `gameart.rs` serves them to every window, pop-outs included, over a `gameart` address
   scheme (`http://gameart.localhost/` on Windows), as PNG, and serves the game's fonts as they are. The
   crate in `gameart/` finds the install (the `POE2_PATH` folder, else Steam's library folders, else what the
@@ -532,8 +541,8 @@ Rust side (`app/engine/`):
   differ and both values.
 - `worker.rs` is the engine process. The pool starts its own program again with `engine-worker` as the first
   argument, so a program that uses a pool must call `pob_engine::run_worker_if_requested()` first in `main`.
-- `cores.rs` finds the physical cores (Windows and Linux) and pins threads (Windows only so far), and holds the
-  default number of engines.
+- `cores.rs` finds the physical cores and pins threads (Windows only so far). On a Mac it counts the
+  performance cores: one engine each (see Limits).
 - `main.rs` is the `pob-engine` command line.
 
 The game's pictures (`app/gameart/`): `install.rs` finds the game, `index.rs` reads its bundle index, `bundle.rs`
@@ -558,7 +567,7 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 - `spec/System/TestEngineGems_spec.lua` (same): the rankings equal PoB's own gem list, a gem put in gives the
   number promised, gem edits do what PoB's gem boxes do, and undo and redo work across tree, gems and
   configuration.
-- `cargo test --release` in `app/` (Windows; CI runs it, `.github/workflows/slop-app.yml`): three engine
+- `cargo test --release` in `app/` (Windows, Linux and macOS; CI runs it, `.github/workflows/slop-app.yml`): three engine
   processes give the numbers of one engine, over real pipes, also after an edit; engines started later give
   the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files and the build list; which
   addresses may open a pop-out window, and the bookkeeping that keeps a closing pop-out from hanging the app;
@@ -577,11 +586,12 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 - The pictures need Path of Exile 2 installed on the same PC. The standalone (non-Steam) client's files, which
   are in one `Content.ggpk`, can't be read yet; without the game the panes show text.
 - Windows is the only platform the window has been used on. On Linux it builds, opens a build and draws the tree
-  (Ubuntu 24.04, in a container without a GPU); the rest is issue #2, macOS is issue #4.
+  (Ubuntu 24.04, in a container without a GPU); the rest is issue #2, macOS builds and passes tests in CI, but needs testing on a real Mac.
 - A node power run can't be stopped. An edit made while one is running waits for it to finish.
 - Node power and the gem picker's rankings are split across engines. Item comparisons are not.
 - Pinning is Windows only. LuaJIT and `lua-utf8` are built into the program on every platform, so nothing has
   to be installed.
+- On a Mac one engine starts per performance core. `POB_ENGINES` can override it.
 - If upstream changes how PowerBuilder walks the tree, the slicing may stop matching. The spec catches
   that, and the nightly sync then leaves `main` alone and opens an issue.
 

@@ -63,8 +63,8 @@ How the window works, and what it can't do yet: `app/README.md`. The fork's feat
 
 ## Commands
 
-Windows. Needs Node.js LTS and Rust (stable, MSVC). Linux is in progress (issue #2): what it needs is in
-`app/README.md` under "On Linux". From `app/`:
+Windows, where the window is developed and used. CI also builds and tests it on Linux and on macOS (Apple
+silicon). Needs Node.js LTS and Rust (stable; MSVC on Windows, the Xcode Command Line Tools on a Mac). From `app/`:
 
 ```
 npm install
@@ -84,7 +84,8 @@ Locally, run only the specs your change touches, one container at a time: severa
 runs the whole suite and builds the window on every pull request, whatever its base, so push and read the checks
 (`gh api repos/Aleynikovich/path-of-slop/commits/<sha>/check-runs`) instead of running everything yourself.
 
-Environment: `POE2_PATH` points at the game if it isn't found in Steam; `POB_ENGINES=4` limits the engines.
+Environment: `POE2_PATH` points at the game if it isn't found in Steam; `POB_ENGINES=4` limits the engines (the
+default is one per physical core; on a Mac, one per performance core).
 Without the game, the game-art tests pass without doing anything and the window shows text.
 
 ## Checking the window
@@ -95,6 +96,9 @@ Chrome DevTools Protocol (screenshots, clicks, `Runtime.evaluate`):
 ```
 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" npx tauri dev --release
 ```
+
+That is Windows' WebView2. A Mac's WebKit has no DevTools protocol: there, Safari's Develop menu opens the Web
+Inspector on the window of `npm run app`.
 
 - In development `window.tree` is the tree renderer, for finding nodes and their positions.
 - A window size set with `Emulation.setDeviceMetricsOverride` lasts only while that DevTools connection is

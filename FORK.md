@@ -113,23 +113,30 @@ Leave out the spec path to run the whole suite (slow), or loop over `spec/System
 ## CI
 
 - `fork-tests.yml`: all Lua specs (upstream's and the fork's), on pushes and pull requests to `main`.
-- `slop-app.yml`: the window on Windows and Ubuntu 24.04 (type check, bundle, `cargo test --release`) and `cargo deny check
-  licenses` against `app/deny.toml`, when `app/` or `src/Ext/` changes.
+- `slop-app.yml`: the window on Windows, Ubuntu 24.04 and macOS on Apple silicon (`macos-latest`): type check,
+  bundle, `cargo test --release`. And `cargo deny check licenses` against `app/deny.toml`, for all three. It runs
+  when `app/` or `src/Ext/` changes.
 - Upstream's own workflows are switched off in this repository, except "Run Tests" and "Spell Checker", which
   only run when the nightly sync updates `dev`.
 
 ## Releases
 
-Push a tag `slop-vX.Y.Z` (never `vX.Y.Z`: those are upstream's). `slop-release.yml` builds the program twice and
-puts each build in a folder with `src/`, `runtime/lua/` (PoB's pure-Lua modules; LuaJIT and lua-utf8 are inside
+Push a tag `slop-vX.Y.Z` (never `vX.Y.Z`: those are upstream's). `slop-release.yml` builds the program three times
+and puts each build with `src/`, `runtime/lua/` (PoB's pure-Lua modules; LuaJIT and lua-utf8 are inside
 the program), `manifest.xml`, `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` (from `app/tools/notices.py`, for that
 build's own target) and `GPL-3.0.txt`:
 
 - Windows: `path-of-slop.exe`, zipped as `PathOfSlop-<version>-win64.zip`.
 - Linux (Ubuntu 24.04, x86_64): `path-of-slop`, packed as `PathOfSlop-<version>-linux-x86_64.tar.gz`. It needs the
   system's WebKitGTK 4.1: `sudo apt install libwebkit2gtk-4.1-0`.
+- macOS (Apple silicon): `Path of Slop.app`, made by Tauri's bundler, with `src/`, `runtime/lua/`
+  and `manifest.xml` inside it in `Contents/Resources`, where the program looks for them. The app is in a folder
+  with the licences and a `README.txt`, zipped as `PathOfSlop-<version>-macos-arm64.zip`. It is signed ad hoc only
+  (Apple silicon runs nothing unsigned) and not notarised, because that needs a paid Apple developer account. So
+  macOS stops it on its first start; System Settings > Privacy & Security > Open Anyway lets it run, as the
+  README and the release notes say. The workflow also starts the app once and keeps a screenshot with the run.
 
-Both go into one draft release, signed: the workflow signs each archive with the minisign key in the repository
+All three go into one draft release, signed: the workflow signs each archive with the minisign key in the repository
 secret `UPDATE_SIGNING_KEY` and attaches `update-manifest.json` (version, and per system the archive's name, size,
 SHA-256 and signature). A tag fails without the secret. It becomes public when the draft is published. Run the
 workflow by hand to get the archives as workflow artifacts instead (unsigned).

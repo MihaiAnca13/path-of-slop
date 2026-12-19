@@ -44,7 +44,9 @@ Upstream is merged into `main` every night by `.github/workflows/fork-sync.yml`.
 
 You need Windows 10 or 11, [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (current LTS),
 and Rust (`winget install Rustlang.Rustup`, then the default stable MSVC toolchain). Path of Exile 2 from
-Steam is optional: without it the window shows text instead of the game's pictures.
+Steam is optional: without it the window shows text instead of the game's pictures. On a Mac with Apple silicon
+it builds too: install the Xcode Command Line Tools (`xcode-select --install`), Node.js and Rust from
+[rustup.rs](https://rustup.rs) instead; the rest is the same.
 
 ```
 git clone https://github.com/Aleynikovich/path-of-slop.git

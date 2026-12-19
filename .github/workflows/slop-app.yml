@@ -1,5 +1,5 @@
-# Fork-only: builds and tests the Path of Slop window (app/) on Windows and Linux, and checks the licences of its
-# Rust dependencies against app/deny.toml. The Lua side, src/Ext/ specs included, is tested by fork-tests.yml.
+# Fork-only: builds and tests the Path of Slop window (app/) on Windows, Linux and macOS (Apple silicon), and checks
+# the licences of its Rust dependencies against app/deny.toml. The Lua side, src/Ext/ specs included, is tested by fork-tests.yml.
 name: App
 on:
   push:
@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-latest, ubuntu-24.04 ]
+        # macos-latest runs on Apple silicon (arm64)
+        os: [ windows-latest, ubuntu-24.04, macos-latest ]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -51,7 +52,9 @@ jobs:
       # tsc --noEmit, then vite build: the Rust tests compile the window's dist/ into the program
       - name: Type check and bundle the window
         run: npm run build
-      # LuaJIT is built into the engine crate (needs the MSVC tools on Windows and a C compiler on Linux, which the runners have); the game-art tests skip themselves without a game
+      # LuaJIT is built into the engine crate (needs the MSVC tools on Windows, a C compiler and make on Linux and macOS, which
+      # the runners have; on macOS the engine tests also show that LuaJIT's JIT runs on arm64); the game-art tests skip
+      # themselves without a game
       - name: Rust tests
         run: cargo test --release --locked --workspace
       # Not checked yet: the code isn't rustfmt-formatted. Turn this on after one `cargo fmt` commit.

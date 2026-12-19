@@ -3,8 +3,8 @@
 # listed on purpose: ask in an issue first.
 
 [graph]
-# The program is built for Windows and Linux; crates that only macOS builds pull in don't count (yet: #4)
-targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+# The program is built for Windows, Linux and macOS (Apple silicon); crates that only other systems pull in don't count
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
 
 [licenses]
 confidence-threshold = 0.9
