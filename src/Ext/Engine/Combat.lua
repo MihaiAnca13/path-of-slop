@@ -17,9 +17,9 @@ local Uptime = LoadModule("Ext/Engine/Uptime")
 local Combat = { }
 
 Combat.SECTION = "SlopCombat"
--- The most uptime states a ranking will work out. Higher counts multiply every calculation; the Config pane still
--- averages Stats and Calcs over them.
-Combat.MAX_STATES = 8
+-- The most uptime states a ranking will work out. Kept in step with the uptimes the Config pane accepts, so a
+-- build whose uptimes are valid for Stats and Calcs also gives rankings.
+Combat.MAX_STATES = Uptime.MAX_STATES
 
 local function jsonArray(list)
 	return setmetatable(list, { __jsontype = "array" })

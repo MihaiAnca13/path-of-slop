@@ -232,6 +232,31 @@ describe("Engine planner features", function()
 		local xml = ok({ cmd = "save" }).xml
 		assert.is_truthy(xml:find("<SlopCharacter", 1, true))
 	end)
+
+	it("keeps the chosen main skill group when another group shares its main gem", function()
+		local base = dkjson.decode(readFile(LIVE .. "char_base.json"))
+		ok({ cmd = "character.apply", character = base, preserve = true })
+		local sheet = ok({ cmd = "sheet" }).sheet
+		local main
+		for _, group in ipairs(sheet.skills) do if group.main then main = group end end
+		assert.is_truthy(main and main.gems[1])
+		local gemId = main.gems[1].id
+		local supportId = ok({ cmd = "gems.candidates", group = main.index, slot = 2 }).ids[1]
+		assert.is_truthy(supportId)
+		ok({ cmd = "skills.newGroup" })
+		local added = #ok({ cmd = "sheet" }).sheet.skills
+		ok({ cmd = "skills.setGem", group = added, slot = 1, gemId = gemId })
+		ok({ cmd = "skills.setGem", group = added, slot = 2, gemId = supportId })
+		ok({ cmd = "skills.main", index = added })
+		ok({ cmd = "character.apply", character = base, preserve = true })
+		local final = ok({ cmd = "sheet" }).sheet
+		local chosen
+		for _, group in ipairs(final.skills) do if group.main then chosen = group end end
+		assert.is_truthy(chosen)
+		assert.are.equal(gemId, chosen.gems[1].id)
+		assert.are.equal(supportId, chosen.gems[2] and chosen.gems[2].id)
+	end)
+
 	it("restores a setup's passive tree, items and gems together", function()
 		ok({ cmd = "setups.save", name = "current" })
 		local tree = ok({ cmd = "tree" })

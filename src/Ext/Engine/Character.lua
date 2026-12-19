@@ -140,6 +140,34 @@ local function liveCoreShape(group)
 	return table.concat(parts, "|")
 end
 
+-- The shape of a snapshot's selected main group, or nil when the snapshot has no usable selection.
+local function mainGroupShape(skills, index)
+	local group = index and skills and skills[index]
+	return group and coreShape(group) or nil
+end
+
+-- Finds the live socket group matching a main selection from a snapshot: by its gem shape first, then by main gem.
+local function findMainGroup(groups, selection)
+	if not selection then
+		return nil
+	end
+	if selection.shape then
+		for index, group in ipairs(groups) do
+			if not group.source and not group.explodeSources and liveCoreShape(group) == selection.shape then
+				return index
+			end
+		end
+	end
+	if selection.gem then
+		for index, group in ipairs(groups) do
+			local first = group.gemList and group.gemList[1]
+			if first and first.gemId == selection.gem then
+				return index
+			end
+		end
+	end
+end
+
 local function gemKey(gem)
 	local parts = { }
 	for _, name in ipairs({ "level", "quality", "enabled", "corrupted", "corruptLevel", "count", "skillPart", "skillPartCalcs" }) do
@@ -327,8 +355,10 @@ local function plannedFrom(build, baseline)
 		plan.level = snap.level
 	end
 
-	if baseline.mainGem ~= snap.mainGem then
-		plan.mainGem = snap.mainGem
+	local baseMainShape = mainGroupShape(baseline.skills, baseline.mainIndex)
+	local nowMainShape = mainGroupShape(snap.skills, snap.mainIndex)
+	if baseline.mainGem ~= snap.mainGem or (baseMainShape and nowMainShape and baseMainShape ~= nowMainShape) then
+		plan.mainGroup = { gem = snap.mainGem, shape = nowMainShape }
 	end
 	return plan
 end
@@ -337,7 +367,7 @@ local function hasPlan(plan)
 	if next(plan.items) then return true end
 	if plan.tree then return true end
 	if plan.skills then return true end
-	if plan.mainGem then return true end
+	if plan.mainGroup then return true end
 	if next(plan.config) then return true end
 	if plan.level then return true end
 	return false
@@ -427,7 +457,7 @@ local function reapplyTree(build, treePlan)
 	Parts.Apply(build, { tree = state }, { "tree" })
 end
 
-local function reapplySkills(build, skillPlan, mainGem)
+local function reapplySkills(build, skillPlan, selection)
 	local tab = build.skillsTab
 	local groups = { }
 	for _, group in ipairs(tab.socketGroupList) do table.insert(groups, group) end
@@ -482,10 +512,9 @@ local function reapplySkills(build, skillPlan, mainGem)
 	tab.controls.groupList.selIndex = nil
 	tab.controls.groupList.selValue = nil
 	local main = math.min(tonumber(build.mainSocketGroup) or 1, math.max(1, #groups))
-	if mainGem then
-		for index, group in ipairs(groups) do
-			if group.gemList and group.gemList[1] and group.gemList[1].gemId == mainGem then main = index; break end
-		end
+	local selected = findMainGroup(groups, selection)
+	if selected then
+		main = selected
 	end
 	build.mainSocketGroup = main
 	tab:SetDisplayGroup(groups[main] or groups[1])
@@ -548,19 +577,19 @@ function Character.Apply(build, char, preserve, meta)
 			report.kept.nodes = plan.tree.whole and #(plan.tree.whole.hashList or { }) or (#(plan.tree.add or { }) + #(plan.tree.remove or { }))
 		end
 		if plan.skills then
-			reapplySkills(build, plan.skills, plan.mainGem or baseline.mainGem)
+			local selection = plan.mainGroup or {
+				gem = baseline.mainGem,
+				shape = mainGroupShape(baseline.skills, baseline.mainIndex),
+			}
+			reapplySkills(build, plan.skills, selection)
 			report.kept.groups = #(plan.skills.groups or { })
 			report.kept.removedGroups = #(plan.skills.removedShapes or { })
 			report.kept.gems = #(plan.skills.overrides or { })
-		elseif plan.mainGem then
-			for index, group in ipairs(build.skillsTab.socketGroupList) do
-				if group.gemList and group.gemList[1] and group.gemList[1].gemId == plan.mainGem then
-					if build.mainSocketGroup ~= index then
-						build.mainSocketGroup = index
-						build.skillsTab:AddUndoState()
-					end
-					break
-				end
+		elseif plan.mainGroup then
+			local index = findMainGroup(build.skillsTab.socketGroupList, plan.mainGroup)
+			if index and build.mainSocketGroup ~= index then
+				build.mainSocketGroup = index
+				build.skillsTab:AddUndoState()
 			end
 		end
 		if next(plan.config) then
