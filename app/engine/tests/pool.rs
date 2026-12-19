@@ -62,7 +62,13 @@ fn several_engines_give_the_numbers_of_one() {
     // Memory as the system counts it, one entry per engine process, next to the Lua heap
     let memory = three.memory().expect("each engine's memory");
     assert_eq!(memory.len(), 3);
-    assert!(memory.iter().all(|engine| engine.heap_mb > 50.0 && engine.private_mb >= engine.heap_mb && engine.resident_mb >= engine.private_mb * 0.9));
+    // Commit/footprint can include compressed or swapped pages outside the resident set. The OS counters
+    // and Lua's heap measure different things, so their relative sizes are not an invariant.
+    for engine in &memory {
+        assert!(engine.heap_mb.is_finite() && engine.heap_mb > 50.0, "{engine:?}");
+        assert!(engine.private_mb.is_finite() && engine.private_mb > 0.0, "{engine:?}");
+        assert!(engine.resident_mb.is_finite() && engine.resident_mb > 0.0, "{engine:?}");
+    }
     assert!(memory[0].pid != memory[1].pid && memory[1].pid != memory[2].pid);
     assert!(one.memory().is_err(), "engines that are threads can't be told apart");
     assert_eq!(power(&three, Some("Life"), Some(3)).nodes, power(&one, Some("Life"), Some(3)).nodes);

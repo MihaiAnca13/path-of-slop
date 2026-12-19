@@ -525,9 +525,9 @@ on every system; only the name of the number differs, because each system counts
 | pss | `Pss`: resident with each shared page split between the processes that map it | | |
 
 "Private" is memory only that process holds: it is what the PC gets back when the engine stops, and the number to add up over engines.
-"Resident" also counts the shared libraries, which several processes map once, so it is what Task Manager's
-Working set shows and it is higher. "Lua heap" is `collectgarbage("count")` inside the engine. The Windows and macOS
-readers are written the same way but have only been run on Linux so far.
+"Resident" counts pages currently in RAM, including shared libraries. Windows private commit and macOS footprint
+can include compressed or swapped pages, so they can be higher than the resident set. "Lua heap" is
+`collectgarbage("count")` inside the engine. CI exercises the readers on Linux, Windows and macOS.
 
 Linux, i9-14900HX, release build, `witch61.xml`, 2026-12-10, MB for engine 0. The run is the whole tree in one
 engine (`--engines 1`), where one engine has all the garbage; with 8 engines each has an eighth.
