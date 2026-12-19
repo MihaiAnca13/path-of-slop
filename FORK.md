@@ -102,6 +102,10 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     (`Tune/README.md`).
   - When upstream merges its own 1.0 export (its pull request #2725 is the one in progress), take the folder and
     its hooks out, and move what `Tune/` still needs into `src/Ext/Fixes/` or upstream.
+  - Some 1.0 skills hit harder in a case PoB can't see, so the tunes give them skill parts to pick in the classic
+    window: Hexblast (Curse at least half expired), Soul Extraction (target has Decay) and Firestorm
+    (Fire-Infused). The new window has no part list yet: it uses the part the build was saved with, the first one
+    if none.
   - Spec: `spec/System/TestSlopData1_0_spec.lua`. It puts every 1.0 gem in a build and calculates it, and takes
     about two and a half minutes.
 
