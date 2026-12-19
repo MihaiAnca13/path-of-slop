@@ -29,11 +29,27 @@ export interface BuildEntry {
   ascendancy: string | null;
   level: number | null;
   modified: number;
+  /** The builds folder it is in, an index into `BuildList.folders`; absent for the sample build. */
+  root?: number;
+}
+
+/** A folder inside a builds folder (app/src-tauri/src/build_files.rs). */
+export interface BuildDir {
+  name: string;
+  path: string;
+  /** An index into `BuildList.folders`. */
+  root: number;
+  /** Where it is below its builds folder, "/" between the names: what `BuildEntry.folder` is for the builds in it. */
+  folder: string;
+  modified: number;
 }
 
 export interface BuildList {
   builds: BuildEntry[];
+  /** The builds folders: an installed PoB's first, then that of PoB run from this checkout. */
   folders: string[];
+  /** Every folder in them, empty ones too. */
+  dirs: BuildDir[];
 }
 
 export type NodeType = "Normal" | "Notable" | "Keystone" | "Socket" | "ClassStart" | "AscendClassStart" | "Mastery";
@@ -124,6 +140,8 @@ export interface Summary {
   className: string;
   ascendancy: string;
   level: number;
+  /** PoB works the level out from the points spent (its Auto button); false when the level was set. */
+  levelAuto: boolean;
   allocatedNodes: number;
   /** PoB's output for the main skill, by its own names ("Life", "CombinedDPS", ...), and `MinionCombinedDPS`: the
    *  minion's CombinedDPS when the main skill is a minion skill (the player's own is 0 for it), absent otherwise. */

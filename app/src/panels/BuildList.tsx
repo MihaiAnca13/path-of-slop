@@ -1,21 +1,15 @@
-import { useRef, useState } from "react";
-import type { BuildEntry, BuildList as Builds, EngineStatus } from "../api";
+import { useRef, useState, type ReactNode } from "react";
+import type { EngineStatus } from "../api";
 import * as format from "../format";
 
 interface Props {
   status: EngineStatus;
-  builds: Builds | null;
-  openPath: string | null;
+  /** The build manager: the builds and folders (panels/buildmanager/BuildManager). */
+  list: ReactNode;
   disabled: boolean;
-  onOpen(path: string): void;
   onPickFile(): void;
   onImport(code: string): void;
   onRefresh(): void;
-}
-
-function describe(build: BuildEntry): string {
-  const parts = [build.ascendancy ?? build.className, build.level ? `level ${build.level}` : null].filter(Boolean);
-  return parts.join(" · ");
 }
 
 function ImportDialog({ onImport }: { onImport(code: string): void }) {
@@ -63,45 +57,14 @@ function EngineLine({ status }: { status: EngineStatus }) {
   );
 }
 
-export function BuildList({ status, builds, openPath, disabled, onOpen, onPickFile, onImport, onRefresh }: Props) {
-  const now = Date.now();
-  const saved = builds?.builds.filter((build) => build.source !== "sample") ?? [];
-  const samples = builds?.builds.filter((build) => build.source === "sample") ?? [];
-  const entry = (build: BuildEntry) => (
-    <li key={build.path}>
-      <button className={build.path === openPath ? "build on" : "build"} disabled={disabled} onClick={() => onOpen(build.path)} title={build.path}>
-        <span className="build-name">{build.name}</span>
-        <span className="build-sub">
-          {describe(build)}
-          {build.folder && ` · ${build.folder}`}
-        </span>
-        {build.modified > 0 && <span className="build-when">{format.ago(build.modified, now)}</span>}
-      </button>
-    </li>
-  );
+export function BuildList({ status, list, disabled, onPickFile, onImport, onRefresh }: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
         <h2>Builds</h2>
         <button className="ghost" onClick={onRefresh} title="Look for builds again" aria-label="Refresh the list of builds">↻</button>
       </div>
-      <div className="builds">
-        {saved.length > 0 && <ul>{saved.map(entry)}</ul>}
-        {builds && saved.length === 0 && (
-          <p className="hint">
-            No saved builds yet. PoB saves them to
-            {builds.folders.map((folder) => (
-              <code key={folder}>{folder}</code>
-            ))}
-          </p>
-        )}
-        {samples.length > 0 && (
-          <>
-            <h3>Sample</h3>
-            <ul>{samples.map(entry)}</ul>
-          </>
-        )}
-      </div>
+      {list}
 
       <div className="sidebar-actions">
         <button onClick={onPickFile} disabled={disabled}>Open file…</button>

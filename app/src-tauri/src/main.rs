@@ -7,7 +7,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod build_files;
 mod builds;
+mod character;
 mod gameart;
 mod idle;
 mod items;
@@ -45,19 +47,13 @@ fn status(shared: State<'_, Arc<Shared>>) -> Status {
     shared.status()
 }
 
-#[derive(serde::Serialize)]
-struct BuildList {
-    builds: Vec<builds::BuildEntry>,
-    /// The folders that were searched, to tell the user where to put builds.
-    folders: Vec<String>,
-}
-
+/// The builds, the folders that were searched (to tell the user where to put builds) and the folders in them.
 #[tauri::command]
-async fn list_builds(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Result<BuildList, String> {
+async fn list_builds(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Result<build_files::Listing, String> {
     let documents = app.path().document_dir().ok();
     blocking(&shared, move |shared| {
         let (builds, folders) = builds::list(shared.pob_root().as_deref(), documents.as_deref());
-        Ok(BuildList { builds, folders })
+        Ok(build_files::listing(builds, folders))
     })
     .await
 }
@@ -255,8 +251,10 @@ fn main() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
-            items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item])
-
+            items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item,
+            // The build manager (build_files.rs) and the build's class, ascendancy and level (character.rs)
+            build_files::make_build_folder, build_files::copy_build, build_files::rename_build, build_files::move_build, build_files::delete_build, build_files::save_build_in,
+            character::new_build, character::build_classes, character::build_tree, character::set_class, character::set_ascendancy, character::set_level])
         .run(tauri::generate_context!())
         .expect("the window couldn't be opened");
 }

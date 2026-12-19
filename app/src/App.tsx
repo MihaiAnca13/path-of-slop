@@ -3,6 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { GameArtProvider } from "./gameart";
 import { api, errorText, type Attribute, type BuildList as Builds, type Edited, type EditOp, type EngineStatus, type GemSocket, type NodePreview, type Opened, type Power, type PowerPart, type PowerStat, type Sheet, type Summary, type TreeState } from "./api";
 import { BuildList } from "./panels/BuildList";
+import { buildsApi } from "./panels/buildmanager/api";
+import { CharacterBar } from "./panels/buildmanager/CharacterBar";
+import { useBuildManager } from "./panels/buildmanager/useBuildManager";
 import { CalcsView } from "./panels/CalcsView";
 import { ConfigView } from "./panels/ConfigView";
 import { GearPane } from "./panels/GearPane";
@@ -48,6 +51,11 @@ function samePath(a: string, b: string): boolean {
   return fold(a) === fold(b);
 }
 
+/** What the tree's positions depend on: the class (its start) and the ascendancies drawn in the middle. */
+function treeKey(state: TreeState): string {
+  return [state.className, ...state.ownAscendancies].join("|");
+}
+
 /** How many of the best nodes carry a numbered label on the tree. */
 const LABELLED = 5;
 
@@ -75,6 +83,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Good news, such as where a build was saved. */
   const [done, setDone] = useState<string | null>(null);
+  /** The open build has changes its file doesn't have (or it has no file). */
+  const [dirty, setDirty] = useState(false);
 
   const [prefs, setPrefs] = useState<PowerPrefs>(loadPrefs);
   /** Node power is shown, as with PoB's "Show Node Power": off at every start, and nothing is calculated while it is off. */
@@ -122,9 +132,7 @@ export function App() {
 
   // --- engines and the list of builds ---
 
-  const refreshBuilds = useCallback(() => {
-    api.listBuilds().then(setBuilds, (error) => setNotice(errorText(error)));
-  }, []);
+  const refreshBuilds = useCallback(() => api.listBuilds().then(setBuilds, (error) => setNotice(errorText(error))), []);
 
   useEffect(() => {
     let stop = false;
@@ -139,8 +147,13 @@ export function App() {
 
   /** A build is loading, for `change`, which can't wait for a render to know it. */
   const loadingNow = useRef(false);
+  /** The class and ascendancy the tree's positions are for (see treeKey). */
+  const treeFor = useRef("");
+  /** The open build was unsaved when it was opened: Reset brings that back. */
+  const openedUnsaved = useRef(false);
 
-  const load = useCallback(async (action: () => Promise<Opened>) => {
+  /** `unsaved`: the build opened isn't in a file (one from a build code), as PoB marks an imported build changed. */
+  const load = useCallback(async (action: () => Promise<Opened>, unsaved = false) => {
     loadingNow.current = true;
     setLoading(true);
     setNotice(null);
@@ -150,6 +163,9 @@ export function App() {
     try {
       const opened = await action();
       setBuild({ key: ++buildKey.current, name: opened.name, path: opened.path, model: buildModel(opened.tree), powerStats: opened.powerStats, baseline: opened.summary });
+      treeFor.current = treeKey(opened.tree.state);
+      openedUnsaved.current = unsaved;
+      setDirty(unsaved);
       setSummary(opened.summary);
       setTreeState(opened.tree.state);
       setSheet(opened.sheet);
@@ -181,10 +197,35 @@ export function App() {
     }, (error) => setNotice(errorText(error)));
   }, [status.state, load]);
 
+  /** The open build's file is now `path` (null: it has none), named `name`; `unsaved`: the build differs from it. */
+  const fileChanged = useCallback((name: string, path: string | null, unsaved: boolean) => {
+    setBuild((open) => open && { ...open, name, path });
+    setDirty(unsaved);
+    // Reset goes back to the build as opened, which the file no longer is
+    if (!unsaved) openedUnsaved.current = true;
+    if (path) localStorage.setItem(LAST_BUILD_KEY, path);
+    else localStorage.removeItem(LAST_BUILD_KEY);
+  }, []);
+
+  /** The build manager in the Builds list, and what keeps unsaved changes from being lost (panels/buildmanager/). */
+  const manager = useBuildManager({
+    list: builds,
+    refresh: refreshBuilds,
+    open: build ? { name: build.name, path: build.path } : null,
+    dirty,
+    busy: status.state !== "ready" || loading,
+    load,
+    onFile: fileChanged,
+    onProblem: setNotice,
+    onDone: setDone,
+  });
+  const saveNow = useRef(manager.save);
+  saveNow.current = manager.save;
+
   const pick = useCallback(async () => {
     const path = await pickFile({ title: "Open a Path of Building build", multiple: false, filters: [{ name: "Path of Building build", extensions: ["xml"] }] });
-    if (typeof path === "string") load(() => api.openBuild(path));
-  }, [load]);
+    if (typeof path === "string") manager.open(path);
+  }, [manager]);
 
   const saveAs = useCallback(async () => {
     if (!build) return;
@@ -194,12 +235,15 @@ export function App() {
     if (!path) return;
     setNotice(null);
     try {
-      setDone(`Saved to ${await api.saveBuild(path)}`);
+      const written = await api.saveBuild(path);
+      setDone(`Saved to ${written}`);
+      // The open build is that file now, as after any Save As
+      fileChanged(written.split(/[\\/]/).pop()?.replace(/\.xml$/i, "") ?? build.name, written, false);
       refreshBuilds();
     } catch (error) {
       setNotice(errorText(error));
     }
-  }, [build, builds, refreshBuilds]);
+  }, [build, builds, refreshBuilds, fileChanged]);
 
   useEffect(() => {
     if (!done) return;
@@ -235,10 +279,17 @@ export function App() {
       setNotice(null);
       try {
         const edited = await action();
+        // A new class or ascendancy moves the tree's ascendancy nodes and its start: the tree is asked for again
+        if (treeKey(edited.state) !== treeFor.current) {
+          const tree = await buildsApi.tree();
+          treeFor.current = treeKey(tree.state);
+          setBuild((open) => open && { ...open, model: buildModel(tree) });
+        }
         setSummary(edited.summary);
         setTreeState(edited.state);
         setSheet(edited.sheet);
         setRevision((count) => count + 1);
+        setDirty(true);
         return true;
       } catch (error) {
         setNotice(errorText(error));
@@ -257,6 +308,8 @@ export function App() {
     if (changing) return;
     const done = await change(() => (op === "reset" ? api.reloadBuild() : api.editTree(op, id, op === "alloc" ? attribute : undefined)));
     if (done && (op !== "alloc" || id === focus)) setFocus(null);
+    // Back as it was opened: as its file has it, if it has one
+    if (done && op === "reset") setDirty(openedUnsaved.current);
   }, [change, changing, attribute, focus]);
 
   const setMainSkill = useCallback((index: number) => {
@@ -313,6 +366,10 @@ export function App() {
         // The tree may be in another window than the one the key was pressed in
         searchBox.current?.ownerDocument.defaultView?.focus();
         searchBox.current?.focus();
+      } else if (event.ctrlKey && event.key.toLowerCase() === "s" && treeState) {
+        // PoB's Ctrl+S: to the build's file, or asking where
+        event.preventDefault();
+        saveNow.current();
       } else if (event.ctrlKey && !typing && treeState) {
         const key = event.key.toLowerCase();
         if (key === "z" && !event.shiftKey && treeState.canUndo) edit("undo");
@@ -452,7 +509,7 @@ export function App() {
     <div className="app">
       <TopBar
         status={status}
-        name={build?.name ?? null}
+        name={build ? (dirty ? `${build.name} *` : build.name) : null}
         summary={summary}
         state={treeState}
         editing={changing}
@@ -460,21 +517,21 @@ export function App() {
         builds={
           <BuildList
             status={status}
-            builds={builds}
-            openPath={build?.path ?? null}
+            list={manager.list}
             disabled={status.state !== "ready" || loading}
-            onOpen={(path) => load(() => api.openBuild(path))}
             onPickFile={pick}
-            onImport={(code) => load(() => api.importCode(code))}
+            onImport={(code) => manager.replace(() => load(() => api.importCode(code), true))}
             onRefresh={refreshBuilds}
           />
         }
+        character={summary && build && <CharacterBar summary={summary} busy={changing} ask={manager.ask} change={change} onProblem={setNotice} />}
         onBuilds={setBuildsOpen}
         layout={build ? { open: openPanes, onToggle: (pane) => workspace.current?.toggle(pane), onReset: () => workspace.current?.reset() } : null}
         onUndo={() => edit("undo")}
         onRedo={() => edit("redo")}
         onReset={() => edit("reset")}
         onSave={saveAs}
+        onSaveFile={() => manager.save()}
       />
       {build && summary && treeState && sheet ? (
         <div className="body">
@@ -604,6 +661,7 @@ export function App() {
       {picker && build && summary && sheet && !loading && (
         <GemPicker key={picker.id} socket={picker.socket} win={picker.win} skills={sheet.skills} summary={summary} busy={changing} revision={revision} buildKey={build.key} onChange={change} onClose={closePicker} />
       )}
+      {manager.dialogs}
       {notice && (
         <div className="notice" role="alert">
           <span>{notice}</span>

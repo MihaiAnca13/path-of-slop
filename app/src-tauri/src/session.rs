@@ -322,7 +322,7 @@ impl Shared {
         status
     }
 
-    fn load(&self, name: String, path: Option<String>, xml: String) -> Result<Opened> {
+    pub(crate) fn load(&self, name: String, path: Option<String>, xml: String) -> Result<Opened> {
         let mut guard = lock(&self.session);
         let session = guard.as_mut().ok_or_else(not_ready)?;
         let began = Instant::now();

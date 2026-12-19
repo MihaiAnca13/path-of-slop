@@ -25,15 +25,58 @@ impl Picture {
     }
 }
 
-/// The picture the window shows for the game's art at `path`: a flask's strip of layers becomes one full flask,
-/// anything else stays as it is.
+/// The class and ascendancy pictures (`Art/2DArt/BaseClassIllustrations/`) are discs 1500 pixels across, which the
+/// build list shows a few dozen pixels wide: they are made smaller, so that a list of them doesn't hold 9 MB of
+/// pixels for each.
+const ILLUSTRATIONS: &str = "art/2dart/baseclassillustrations/";
+const ILLUSTRATION_SIZE: u32 = 256;
+
+/// The picture the window shows for the game's art at `path`: a flask's strip of layers becomes one full flask, a
+/// class picture is made smaller, anything else stays as it is.
 pub(crate) fn finish(path: &str, picture: Picture) -> Picture {
-    let flask = path.to_lowercase().starts_with("art/2ditems/flasks/");
+    let path = path.to_lowercase();
     // A flask's art is three pictures of it side by side; a flask on its own stands taller than it is wide
-    if flask && picture.width > picture.height && picture.width >= 3 {
+    if path.starts_with("art/2ditems/flasks/") && picture.width > picture.height && picture.width >= 3 {
         return full_flask(&picture);
     }
+    if path.starts_with(ILLUSTRATIONS) {
+        return shrink(&picture, ILLUSTRATION_SIZE);
+    }
     picture
+}
+
+/// The picture at most `longest` pixels wide and high: each pixel the average of a square of the picture's, the
+/// square's side the smallest whole number that makes it fit. Averaged with the colour multiplied by the alpha, so
+/// that transparent pixels don't darken the edges.
+fn shrink(picture: &Picture, longest: u32) -> Picture {
+    let step = picture.width.max(picture.height).div_ceil(longest.max(1));
+    if step <= 1 {
+        return picture.clone();
+    }
+    let (width, height) = (picture.width.div_ceil(step), picture.height.div_ceil(step));
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0.0f32; 4];
+            let mut count = 0.0f32;
+            for sy in y * step..((y + 1) * step).min(picture.height) {
+                for sx in x * step..((x + 1) * step).min(picture.width) {
+                    let at = (sy as usize * picture.width as usize + sx as usize) * 4;
+                    let Some(&[r, g, b, a]) = picture.rgba.get(at..at + 4).and_then(|bytes| <&[u8; 4]>::try_from(bytes).ok()) else { continue };
+                    let alpha = f32::from(a) / 255.0;
+                    sum[0] += f32::from(r) * alpha;
+                    sum[1] += f32::from(g) * alpha;
+                    sum[2] += f32::from(b) * alpha;
+                    sum[3] += alpha;
+                    count += 1.0;
+                }
+            }
+            let alpha = if count > 0.0 { sum[3] / count } else { 0.0 };
+            let colour = |value: f32| if sum[3] > 0.0 { (value / sum[3]).round().clamp(0.0, 255.0) as u8 } else { 0 };
+            rgba.extend_from_slice(&[colour(sum[0]), colour(sum[1]), colour(sum[2]), (alpha * 255.0).round().clamp(0.0, 255.0) as u8]);
+        }
+    }
+    Picture { width, height, rgba }
 }
 
 /// Pixels with the colour multiplied by the alpha, as floats from 0 to 1: they blend and resample without
@@ -151,6 +194,32 @@ mod tests {
         assert_eq!((picture.width, picture.height), (105, 2));
         // The front is opaque blue: nothing else shows anywhere
         assert!(picture.rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[2] > 200 && pixel[3] == 255), "{:?}", &picture.rgba[..16]);
+    }
+
+    #[test]
+    fn class_pictures_are_made_smaller() {
+        // 1500 pixels as the game's: squares of 6 make 250. Left half opaque red, right half transparent
+        let side = 1500u32;
+        let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+        for _ in 0..side {
+            for x in 0..side {
+                rgba.extend_from_slice(if x < side / 2 { &[200, 0, 0, 255] } else { &[0, 255, 0, 0] });
+            }
+        }
+        let picture = finish("Art/2DArt/BaseClassIllustrations/WitchBaseIllustration.dds", Picture { width: side, height: side, rgba });
+        assert_eq!((picture.width, picture.height), (250, 250));
+        let pixels = picture.rgba.as_chunks::<4>().0;
+        assert_eq!(pixels[0], [200, 0, 0, 255]);
+        assert_eq!(pixels[249][3], 0);
+        // The edge square is all red: the transparent green beside it doesn't tint it
+        assert_eq!(pixels[124], [200, 0, 0, 255]);
+        // An odd size keeps its last row and column
+        let odd = shrink(&Picture { width: 7, height: 3, rgba: vec![255; 84] }, 2);
+        assert_eq!((odd.width, odd.height), (2, 1));
+        assert!(odd.rgba.iter().all(|&value| value == 255));
+        // A small one stays as it is
+        let small = Picture { width: 60, height: 60, rgba: vec![7; 60 * 60 * 4] };
+        assert_eq!(finish("art/2dart/baseclassillustrations/x.dds", small.clone()), small);
     }
 
     #[test]

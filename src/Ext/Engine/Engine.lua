@@ -75,6 +75,15 @@
 --   items.unshare { file, index, raw? }     -> { file, items }  takes one out of them, and writes the file
 --   tree.preview { id }                     -> { preview }     what allocating (or deallocating) a node would
 --                                                              change, as PoB's tooltip says; changes nothing
+--   build.new                               -> { xml }         the empty build PoB's New button makes, to load into
+--                                                              every engine; replaces this engine's build
+--   build.classes                           -> { classes = { { name, ascendancies, connected }, ... }, className,
+--                                                ascendancy, level, levelAuto }   what the class and ascendancy boxes
+--                                                              offer; see Ext/Engine/BuildInfo.lua
+--   build.class  { name, tree? }            -> { summary, state }   change class; tree = "reset" or "connect" when
+--                                                              the class isn't connected to the allocated tree
+--   build.ascendancy { name }               -> { summary, state }   change ascendancy, or "None"
+--   build.level  { level } | { auto = true } -> { summary, state }   character level (Manual), or back to Auto
 --   gc                                      -> { heapMB }      full garbage collection; send it while idle
 --   mem                                     -> { heapMB }      the Lua heap as it is, nothing collected (pob-engine mem)
 --   gameart.tables                          -> { tables }      the game's data tables gameart.map reads, as <name>.datc64
@@ -92,12 +101,16 @@ local Journal = LoadModule("Ext/Engine/Journal")
 local Groups = LoadModule("Ext/Engine/Groups")
 local Slots = LoadModule("Ext/Engine/Slots")
 local Items = LoadModule("Ext/Engine/Items")
+local BuildInfo = LoadModule("Ext/Engine/BuildInfo")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
 -- Every engine takes the tree's nodes in the same order, so that they all take the same of two equally short paths
 -- (Ext/Engine/Tree)
 Tree.LoadTreesSteadily(main, build)
+
+-- PoB keeps no undo for the character level; the engine does, in the same journal (Ext/Engine/BuildInfo)
+Journal.AddPart("level", BuildInfo.LevelHistory)
 
 local SUMMARY_STATS = {
 	"Life", "Mana", "EnergyShield", "Spirit", "SpiritUnreserved", "Armour", "Evasion", "TotalEHP",
@@ -153,6 +166,8 @@ function Engine.Summary()
 		className = build.spec.curClassName,
 		ascendancy = build.spec.curAscendClassName,
 		level = build.characterLevel,
+		-- PoB works the level out from the points spent (its Auto button), or the level was set (Manual)
+		levelAuto = build.characterLevelAutoMode,
 		allocatedNodes = allocated,
 		stats = stats,
 		-- PoB's sidebar and its warnings, line by line (Ext/Engine/Sheet)
@@ -334,6 +349,34 @@ end
 
 handlers["undo"] = handlers["tree.undo"]
 handlers["redo"] = handlers["tree.redo"]
+
+-- Not an edit: the engines all load the XML afterwards
+handlers["build.new"] = function()
+	return { xml = BuildInfo.NewXML() }
+end
+
+handlers["build.classes"] = function()
+	requireBuild()
+	return BuildInfo.Classes(build)
+end
+
+handlers["build.class"] = function(request)
+	requireBuild()
+	BuildInfo.SetClass(build, request.name, request.tree)
+	return edited()
+end
+
+handlers["build.ascendancy"] = function(request)
+	requireBuild()
+	BuildInfo.SetAscendancy(build, request.name)
+	return edited()
+end
+
+handlers["build.level"] = function(request)
+	requireBuild()
+	BuildInfo.SetLevel(build, request.level, request.auto)
+	return edited()
+end
 
 handlers["gems.catalog"] = function()
 	requireBuild()

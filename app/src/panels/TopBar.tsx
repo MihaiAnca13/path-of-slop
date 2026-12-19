@@ -73,10 +73,14 @@ interface Props {
   onRedo(): void;
   onReset(): void;
   onSave(): void;
+  /** The open build's class, ascendancy and level, to change (panels/buildmanager/CharacterBar). */
+  character?: ReactNode;
+  /** PoB's Save: to the build's file, or asking for a name and a folder. */
+  onSaveFile?(): void;
 }
 
 /** The bar across the top: which build is open, and what was done to it. */
-export function TopBar({ status, name, summary, state, editing, buildsOpen, builds, onBuilds, layout, onUndo, onRedo, onReset, onSave }: Props) {
+export function TopBar({ status, name, summary, state, editing, buildsOpen, builds, onBuilds, layout, onUndo, onRedo, onReset, onSave, character, onSaveFile }: Props) {
   const engines = status.state === "ready" ? (status.growing ? `Starting engines… ${status.engines} of ${status.capacity}` : `${status.engines} ${status.engines === 1 ? "engine" : "engines"} · PoB ${status.pobVersion ?? "?"}`) : status.state === "failed" ? "Engines failed" : "Starting engines…";
   return (
     <header className="topbar">
@@ -93,7 +97,7 @@ export function TopBar({ status, name, summary, state, editing, buildsOpen, buil
         {name && summary ? (
           <>
             <strong>{name}</strong>
-            <span>{[summary.className, summary.ascendancy !== "None" ? summary.ascendancy : null, `level ${summary.level}`].filter(Boolean).join(" · ")}</span>
+            {character ?? <span>{[summary.className, summary.ascendancy !== "None" ? summary.ascendancy : null, `level ${summary.level}`].filter(Boolean).join(" · ")}</span>}
           </>
         ) : (
           <span>No build open</span>
@@ -107,6 +111,7 @@ export function TopBar({ status, name, summary, state, editing, buildsOpen, buil
         <button className="btn" disabled={!state?.canUndo || editing} onClick={onUndo} title="Undo (Ctrl+Z)">Undo</button>
         <button className="btn" disabled={!state?.canRedo || editing} onClick={onRedo} title="Redo (Ctrl+Y)">Redo</button>
         <button className="btn" disabled={!name || editing} onClick={onReset} title="Back to the build as it was opened">Reset</button>
+        {onSaveFile && <button className="btn gold" disabled={!name} onClick={onSaveFile} title="Write the build, with your changes, to its file, or for a new build to one you name (Ctrl+S)">Save</button>}
         <button className="btn gold" disabled={!name} onClick={onSave} title="Write the build, with your changes, to a file PoB can open">Save as…</button>
         <span className={status.state === "failed" ? "engines bad" : "engines"} title={status.error ?? status.pobRoot ?? ""}>
           <span className={status.growing ? "dot starting" : `dot ${status.state}`} />{engines}

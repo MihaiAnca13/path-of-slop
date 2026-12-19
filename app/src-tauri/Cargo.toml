@@ -25,6 +25,8 @@ tar = "0.4.46"
 sha2 = "0.11"
 semver = "1.0.28"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+# Delete sends builds to the recycle bin (MIT)
+trash = { version = "5.4.0", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"] }
 
 [target.'cfg(windows)'.dependencies]
 # The main thread's messages, run while a pop-out window waits for another to close (src/popout.rs)
