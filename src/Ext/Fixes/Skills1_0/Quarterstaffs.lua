@@ -19,6 +19,5 @@ return {
 		addStatMap(skills["GlacialCascadePlayer"], "active_skill_consume_enemy_freeze_to_gain_damage_+%_final", {
 			mod("Damage", "MORE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
 		})
-
 	end,
 }

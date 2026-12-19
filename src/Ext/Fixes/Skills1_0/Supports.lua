@@ -1,12 +1,7 @@
--- Path of Slop #65: 1.0's new and changed support gems.
---
--- The 1.0 export (../Skills/sup_*.lua) brings the supports' numbers, but its stat maps are the ones PoB had for 0.x:
--- a stat 1.0 added or renamed has no map, so the support shows its text and changes nothing. This file maps them.
--- Each entry quotes the support's text from 1.0's stat descriptions (../StatDescriptions/gem_stat_descriptions.lua);
--- the numbers stay in the export. Conditions that PoB had no option for are in SupportsConfig.lua, on the
--- Configuration tab.
---
--- Supports whose new stats PoB can't calculate are listed in the pull request for #65, with the reason.
+-- Path of Slop #65: remaining mappings for 1.0's new and changed support gems.
+-- Numbers and descriptions come from upstream's Data/Skills and Data/StatDescriptions. These maps handle stats
+-- upstream does not calculate yet; SupportsConfig.lua adds the corresponding Configuration options.
+-- Only supports present in the current upstream catalogue are patched.
 
 -- The elemental ailments, for "for each Elemental Ailment on the target" (as PoB's own map for minions has them)
 local ELEMENTAL_AILMENTS = { "Ignited", "Chilled", "Frozen", "Shocked", "Electrocuted" }
