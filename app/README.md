@@ -201,7 +201,7 @@ the MSVC build tools on Windows, `gcc` and `make` on Linux. Nothing else has to 
 On a Mac (Apple silicon): the Xcode Command Line Tools (`xcode-select --install`, for the C compiler and
 `make`), Rust from [rustup.rs](https://rustup.rs) and Node.js. The window uses the system's WebKit. The
 commands are the same; `npm run app:build` makes the bare program, `app/target/release/path-of-slop`. The
-`Path of Slop.app` that testers get is made by the release workflow (see `FORK.md`, Releases).
+`Path of Slop.app` that testers get is made by the release workflow (see `../.github/workflows/slop-release.yml`).
 
 ```
 cd app
@@ -762,13 +762,13 @@ is kept for a tree that comes without them.
 ## Licence
 
 The code in this folder is MIT, like the rest of the source. Built copies of `path-of-slop.exe` are distributed
-under the GPL-3.0-or-later, because `oozextract` is a port of the GPL `ooz`: see `FORK.md` (Licences),
-`licenses/GPL-3.0.txt`, and `tools/notices.py`, which lists everything a build is made from.
+under the GPL-3.0-or-later, because `oozextract` is a port of the GPL `ooz`: see `licenses/GPL-3.0.txt`
+and `tools/notices.py`, which lists everything a build is made from.
 
 ## Working fork
 
-Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. `FORK.md` records the integrated parent PRs
-and the PoB revision. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
+Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. Git's merge history records the integrated
+parent PRs and upstream revisions. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
 The old exported overlay is no longer loaded. The updater checks this fork's releases. Signed release publishing
 needs an update signing key; unattended upstream sync needs a suitable credential, as described in `RELEASE.md`
 and `.github/workflows/fork-sync.yml`.

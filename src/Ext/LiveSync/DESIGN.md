@@ -1,7 +1,7 @@
 # Live character sync and build history (fork feature)
 
 PoB tracks a live PoE2 character and keeps a version history of it, like git commits.
-Everything lives in `src/Ext/LiveSync/`; upstream files only get one-line hooks (see FORK.md).
+Everything lives in `src/Ext/LiveSync/`; keep upstream hooks small (see [AGENTS.md](../../../AGENTS.md#project-rules)).
 
 ## Milestone 1 (built)
 

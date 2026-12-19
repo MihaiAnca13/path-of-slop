@@ -1,4 +1,4 @@
-Closes #
+<!-- Link an issue if there is one. -->
 
 ### What changed and why
 
@@ -9,10 +9,10 @@ Closes #
 <!-- For anything visible. Also on a wide window if the layout changed. -->
 
 ### Checklist
-- [ ] One issue, one change
-- [ ] `npm run build` and `cargo test --release --workspace` pass in `app/`; Lua specs pass if `src/Ext/` changed
-- [ ] Upstream files untouched, or changed by small hooks only
-- [ ] A wrong-number fix: the issue shows the game's number, a maintainer agreed on the issue, upstream lines are marked `-- Path of Slop #<issue>`, and a `TestSlopFix*` spec fails without the fix
+- [ ] The change is focused and complete
+- [ ] Relevant checks pass; documentation-only changes have links and diff checked
+- [ ] Necessary upstream edits are small and identifiable
+- [ ] Calculation fixes include a reproducible build, expected result, supporting evidence and a failing regression
 - [ ] No files from the game committed; new dependencies have permissive licences
-- [ ] `app/README.md` or `FORK.md` updated if behaviour changed
+- [ ] `app/README.md` updated if behaviour changed
 - [ ] I read the whole diff myself
