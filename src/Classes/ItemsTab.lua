@@ -17,6 +17,31 @@ local m_modf = math.modf
 local buySimilar = LoadModule("Classes/CompareBuySimilar")
 
 local gemTooltip = LoadModule("Classes/GemTooltip")
+
+local itemTypeIcons = { }
+for itemType, file in pairs({
+	["Weapon"] = "icon_weapon",
+	["Wand"] = "icon_weapon",
+	["Sceptre"] = "icon_weapon",
+	["Bow"] = "icon_bow",
+	["Quiver"] = "icon_quiver",
+	["Shield"] = "icon_shield",
+	["Focus"] = "icon_shield",
+	["Helmet"] = "icon_helmet",
+	["Body Armour"] = "icon_body_armour",
+	["Gloves"] = "icon_gloves",
+	["Boots"] = "icon_boots",
+	["Amulet"] = "icon_amulet",
+	["Ring"] = "icon_ring_left",
+	["Belt"] = "icon_belt",
+	["Flask"] = "icon_flask",
+	["Charm"] = "icon_flask",
+	["Jewel"] = "icon_jewel",
+}) do
+	itemTypeIcons[itemType] = NewImageHandle()
+	itemTypeIcons[itemType]:Load("Assets/"..file..".png")
+end
+
 local rarityDropList = {
 	{ label = colorCodes.NORMAL.."Normal", rarity = "NORMAL" },
 	{ label = colorCodes.MAGIC.."Magic", rarity = "MAGIC" },
@@ -2617,6 +2642,11 @@ function ItemsTabClass:AddModComparisonTooltip(tooltip, mod)
 	self.build:AddStatComparesToTooltip(tooltip, outputBase, outputNew, "\nAdding this mod will give: ")
 end
 
+-- Returns the slot icon matching the item's type, if there is one
+function ItemsTabClass:GetItemIcon(item)
+	return itemTypeIcons[item.type] or (item.base and item.base.weapon and itemTypeIcons["Weapon"])
+end
+
 -- Returns the first slot in which the given item is equipped
 function ItemsTabClass:GetEquippedSlotForItem(item)
 	for _, slot in ipairs(self.orderedSlots) do
@@ -4097,6 +4127,24 @@ function ItemsTabClass:AddItemTooltip(tooltip, item, slot, dbMode, maxWidth)
 					end
 					for _ = 1, variantCount do
 						tooltip:AddLine(fontSizeBig, formattedModLine, "FONTIN SC", bg, modLine)
+					end
+
+					if modLine.modList[1] and modLine.modList[1].name == "WildwoodEmpowermentsFromCharms" then
+						local mainEnv = self.build.calcsTab and self.build.calcsTab.mainEnv
+						local charmNames = { }
+						for key, name in pairs(mainEnv and mainEnv.charmEmpowerments or { }) do
+							if data.charmEmpowerments[key] then
+								t_insert(charmNames, name)
+							end
+						end
+						table.sort(charmNames)
+						tooltip:AddLine(fontSizeSmall, "^x7F7F7F" .. (charmNames[1] and "From your Charms:" or "No equipped Charms grant Empowerment"), "FONTIN SC")
+						for _, name in ipairs(charmNames) do
+							for _, line in ipairs(data.charmEmpowerments[name:lower()]) do
+								local _, extra = modLib.parseMod(line)
+								tooltip:AddLine(fontSizeSmall, (extra and colorCodes.UNSUPPORTED or colorCodes.MAGIC) .. name .. ": " .. line, "FONTIN SC")
+							end
+						end
 					end
 
 					-- Show mods from granted passives

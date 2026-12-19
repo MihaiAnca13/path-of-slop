@@ -204,7 +204,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			elseif event.key == "d" and IsKeyDown("CTRL") then
 				self.showStatDifferences = not self.showStatDifferences
 			elseif event.key == "c" and IsKeyDown("CTRL") and self.hoverNode and self.hoverNode.type ~= "Socket" then
-				local result = "# ".. self.hoverNode.dn .. "\n"
+				local result = "# ".. self.hoverNode.dn .. " (#".. self.hoverNode.id ..")\n"
 				for _, line in ipairs(self.hoverNode.sd) do
 					result = result .. line .. "\n"
 				end
@@ -737,6 +737,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local white = "^xFFFFFF"
 	local function renderConnector(connector)
 		local node1, node2 = spec.nodes[connector.nodeId1], spec.nodes[connector.nodeId2]
+
+		-- support for isHiddenConnection
+		if node1.isHideConnection or node2.isHideConnection then
+			return
+		end
+
 		connector.colour = white
 		local state = getState(node1, node2)
 		local baseState = state

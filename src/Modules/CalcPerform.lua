@@ -584,7 +584,7 @@ local function doActorAttribsConditions(env, actor)
 			if actor.mainSkill.skillTypes[SkillType.Movement] then
 				condList["UsedMovementSkillRecently"] = true
 			end
-			if skillFlags.minion and not skillFlags.duration then
+			if skillFlags.minion and skillFlags.duration then
 				condList["UsedMinionSkillRecently"] = true
 			end
 			if actor.mainSkill.skillTypes[SkillType.Vaal] then
@@ -1617,7 +1617,6 @@ function calcs.perform(env, skipEHP)
 		end
 		env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount
 		env.modDB.multipliers["PersistentUndeadMinionTypes"] = undeadMinionTypeCount
-		ConPrintf("minionTypes: %d, undeadMinionTypes %d", minionTypeCount, undeadMinionTypeCount)
 		if activeSkill.skillTypes[SkillType.CrossbowAmmoSkill] and not ammoType[activeSkill.activeEffect.grantedEffect.id] then
 			ammoTypeCount = ammoTypeCount + 1
 			ammoType[activeSkill.activeEffect.grantedEffect.id] = true
@@ -2054,15 +2053,19 @@ function calcs.perform(env, skipEHP)
 			end
 			return (a.id or 0) < (b.id or 0)
 		end)
+		local cannotUseCharms = modDB:Flag(nil, "CannotUseCharms")
 		for _, item in ipairs(orderedCharms) do
 			if charmLimit <= 0 then
 				break
 			end
+			-- Charms that cannot be used still fill their slots
 			charmLimit = charmLimit - 1
-			charmBuffsPerBase[item.baseName] = charmBuffsPerBase[item.baseName] or {}
-			charmConditions["UsingCharm"] = true
-			charmConditions["Using"..item.baseName:gsub("%s+", "")] = true
-			calcCharmMods(item, item.baseName, item.buffModList, item.modList, charmBuffs, charmBuffsPerBase)
+			if not cannotUseCharms then
+				charmBuffsPerBase[item.baseName] = charmBuffsPerBase[item.baseName] or {}
+				charmConditions["UsingCharm"] = true
+				charmConditions["Using"..item.baseName:gsub("%s+", "")] = true
+				calcCharmMods(item, item.baseName, item.buffModList, item.modList, charmBuffs, charmBuffsPerBase)
+			end
 		end
 		output.EmptyCharms = charmLimit
 		for charmCond, status in pairs(charmConditions) do
@@ -2253,6 +2256,8 @@ function calcs.perform(env, skipEHP)
 	local buffs = { }
 	env.buffs = buffs
 	local guards = { }
+	-- used for a stable iteration order
+	local guardOrder = { }
 	local minionBuffs = { }
 	env.minionBuffs = minionBuffs
 	local debuffs = { }
@@ -2423,6 +2428,9 @@ function calcs.perform(env, skipEHP)
 						local inc = modStore:Sum("INC", skillCfg, "BuffEffect", "BuffEffectOnSelf", "BuffEffectOnPlayer")
 						local more = modStore:More(skillCfg, "BuffEffect", "BuffEffectOnSelf") * calcLib.mod(modStore, skillCfg, "Magnitude")
 						srcList:ScaleAddList(buff.modList, (1 + inc / 100) * more)
+						if not guards[buff.name] then
+							t_insert(guardOrder, buff.name)
+						end
 						mergeBuff(srcList, guards, buff.name)
 					end
 				end
@@ -3354,7 +3362,8 @@ function calcs.perform(env, skipEHP)
 	-- Process guard buffs
 	local guardSlots = { }
 	local nonVaal = false
-	for name, modList in pairs(guards) do
+	for _, name in ipairs(guardOrder) do
+		local modList = guards[name]
 		if name == "Vaal Molten Shell" then
 			wipeTable(guardSlots)
 			nonVaal = false
