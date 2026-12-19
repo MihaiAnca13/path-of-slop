@@ -107,6 +107,16 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   Upstream supplies Added Attack Time, Flicker Strike's repeat speed and Bone Shrapnel's life multiplier;
   the duplicate fork patches for those have been removed. Escape Shot's triggered Ice Fragments still inherit
   their parent's added attack time through the fork patch.
+- **Path of Exile 2 1.0 unique items**. PoB's unique templates were updated for 1.0 and the new 1.0 uniques added,
+  so the unique lists and the window's Stash show them and PoB reads their modifiers. Spec:
+  `spec/System/TestUniqueReleaseData_spec.lua`, `spec/System/TestUniqueChoices_spec.lua`,
+  `spec/System/TestUnbornLich_spec.lua`, `spec/System/TestLegacyUniqueRolls_spec.lua`.
+- **A faster engine start**. Lines the 1.0 unique and passive-tree data parse during startup that upstream's
+  generated `src/Data/ModCache.lua` does not have yet are kept in `src/Ext/Fixes/ModCacheExtra.lua` (loaded after
+  upstream's cache, never editing it). Spec: `spec/System/TestSlopFix74_spec.lua`.
+- **Gear pane: weapon set III**. When a build has the third weapon set, the paper doll has its two weapon places,
+  marked with a "III" plaque like sets I and II, and set III's weapons no longer appear with the tree's jewels.
+  The look is inferred from sets I and II. Spec: `app/src/panels/gear/model.test.ts`.
 
 ## Working fork
 
@@ -130,10 +140,27 @@ The passive-id fix #68 was retired with PoB 0.26.0, which supplies the game ids.
 
 - **#59: Configuration options for the 1.0 dagger skills** (`Daggers1_0.lua`). The Darkness an Ambush expends
   (2% more damage each; it counts with #66's "Is the Attack Ambushing?"), the number of Jagged Edge shards (the
-  maximum when left empty), and "Is the enemy Engulfed in Darkness?" (it is Blinded). Each shows for the skills
-  it is for, next to the PoB option it belongs with. `src/Modules/ConfigOptions.lua` calls them through
-  `Fixes.ConfigOptions`. They can be removed when upstream supports the same options. Spec:
+  maximum when left empty), Shadowcloak stacks, and "Is the enemy Engulfed in Darkness?" (it is Blinded). Each
+  shows for the skills it is for, next to the PoB option it belongs with. `src/Modules/ConfigOptions.lua` calls
+  them through `Fixes.ConfigOptions`. They can be removed when upstream supports the same options. Spec:
   `spec/System/TestSlopData1_0_Daggers_spec.lua`.
+- **#76: build planner ascendancy names** (`BuildExport1_0.lua`). The `.build` export writes Assassin, Infiltrator,
+  Master at Arms and Knight by name as the game's files do, keeping the internal ids of the older ascendancies.
+  Spec: `spec/System/TestSlopFix76_spec.lua`.
+- **#81: 1.0 Darkness, Ambush and Shadowcloak** (`Darkness1_0.lua`). Default 30 maximum Darkness plus modifiers,
+  2% more Ambushing Attack damage per Darkness expended, Darkness Effect's increased amount consumed, and
+  Shadowcloak stacks' flat Physical damage reduction, with Configuration options. Spec: `spec/System/TestSlopFix81_spec.lua`.
+- **#82: Lethal Venom and Necrotic Poison** (`LethalVenom1_0.lua`). Lethal Venom limits regular Poison to one
+  target stack, adds Necrotic Poison re-inflicted on expiry with its fixed 16 second duration, and skips already
+  Necrotic skills. Spec: `spec/System/TestSlopFix82_spec.lua`.
+- **#83: the Knight's Squire training notables** (`Tree1_0.lua`). Engagement Training, Defensive Training and
+  Mastery Training are added to the 1.0 tree and grant Rapid Reposition, Bolstered Bulwark and Fervent Cry.
+  Spec: `spec/System/TestSlopFix83_spec.lua`.
+- **#84: Master at Arms training skills**. The six skills granted by Lessons in War and Formative Years are in the
+  1.0 data and granted when allocated. Spec: `spec/System/TestSlopFix84_spec.lua`.
+- **#90: main-hand skills with their own attack time** (`Skills1_0/Export.lua`). Main-hand skills with an exported
+  `attackTime` use it (worldcutter, supercharged slam, perfect draw, the parries and voltaic barrier), and skills
+  whose attack speed cannot be modified ignore attack speed modifiers. Spec: `spec/System/TestSlopFix90_spec.lua`.
 
 ## Running the tests locally
 
@@ -156,7 +183,9 @@ Leave out the spec path to run the whole suite (slow), or loop over `spec/System
 
 ## CI
 
-- `fork-tests.yml`: all Lua specs (upstream's and the fork's), on pushes and pull requests to `main`.
+- `fork-tests.yml`: all Lua specs (upstream's and the fork's), on pushes and pull requests to `main`. It has no
+  ModCache check: that file is generated upstream and the fork doesn't edit it, and the fork's mod patterns change
+  entries; upstream's own `test.yml` checks it.
 - `slop-app.yml`: the window on Windows, Ubuntu 24.04 and macOS on Apple silicon (`macos-latest`): type check,
   bundle, `cargo test --release`. And `cargo deny check licenses` against `app/deny.toml`, for all three. It runs
   when `app/` or `src/Ext/` changes.
