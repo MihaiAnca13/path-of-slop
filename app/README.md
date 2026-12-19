@@ -183,6 +183,17 @@ What it does today:
 - **Config**: the options of PoB's Configuration tab that apply to the build (the enemy, charges, conditions,
   quest rewards), shown by PoB's own rules, with a filter and a switch that shows only the options that were
   changed. Changing one recalculates the build; a gold mark shows what differs from PoB's default.
+- **Uptimes**: the "%" button beside a ticked option or a number (it shows when the pointer is on the option)
+  sets how much of the time it holds. A ticked
+  option gets a percent ("Do you have Onslaught?" 40% of the time). A number gets a spread of values, each for
+  a share of the time adding up to 100% (combo 0 for 30%, 5 for 70%). The build is then worked out in every
+  combination of those states, each by PoB's own calculation with the options set that way, and the Stats and
+  Calcs panes show DPS and the other per-second numbers as the average of the states, each weighted by its
+  share of the time. A note over the numbers lists the uptimes, and "≈" marks each number that differs from
+  PoB's own. Life, defences and everything that isn't per second stay as the options are set. It is an
+  approximation: the uptimes are taken to hold independently of each other, and some effects don't add up
+  linearly. Node power and gem rankings don't use the uptimes, and say so. Uptimes are saved with the build
+  (see "Uptimes" below) and aren't part of undo.
 - **Saves the result** as a normal build file that PoB opens. Save (`Ctrl+S`) writes the open build to its
   file; a build without one (new, imported, the sample) asks for a name and a folder, as PoB's Save does.
   "Save as..." writes it anywhere. A `*` after the name means changes not saved yet. Before such a build is
@@ -362,7 +373,7 @@ a share of the passive tree. The results are the same numbers PoB itself produce
 ## Engines on demand
 
 Every engine is a whole copy of PoB, so engines cost memory: about 0.15 GB of live Lua data each, and 0.3 GB
-for the process around it (see "Memory per engine" below). The window keeps that low while you aren't asking for node power or gem power:
+for the process around it (see "Memory per engine" below). The window keeps that low while you aren't asking for node power, gem power or uptimes:
 
 - One engine, engine 0, runs from the start. It serves the build, its stats, the calcs, the tree and every
   tooltip.
@@ -379,10 +390,38 @@ for the process around it (see "Memory per engine" below). The window keeps that
   sends the window each slice as it comes back, so the list of the best nodes fills in while the engines
   start: "1,234 nodes so far on 3 engines, more starting". The top bar reads "Starting engines... 3 of 8".
   Engines that come up after the work is done join at once, so the next run has them.
-- The other engines stop after 5 minutes without node power or gem power, and the memory comes back. Each
+- The other engines stop after 5 minutes without node power, gem power or uptimes, and the memory comes back. Each
   run starts the 5 minutes again. The timer is a thread asleep until the deadline (`idle.rs`), not a poll, so
   it uses no CPU.
 - While the other engines run, a change goes to all of them, as before.
+- Uptimes start the other engines too, when two states or more need working out. When only one does (one
+  uptime on a ticked option), engine 0 works it out and the others stay as they are.
+
+## Uptimes
+
+A build with uptimes (see the Config pane above) is worked out in each state its uptimes make, every
+combination of one value per uptime, at most 64. That happens only when something changed: the build, an
+edit or the uptimes. The state the options are set to in Configuration needs no work: engine 0 has its
+numbers already. The other states are dealt to the engines in turn. Each engine sets the options of a state,
+lets PoB recalculate the whole build as its Configuration tab would, keeps the per-second numbers, and after
+its last state sets the options back and recalculates once more, so that every engine holds the build as it
+was. Engine 0 then averages the numbers and has PoB's own sidebar and Calcs tab show them.
+
+What counts as per second is decided by the name of PoB's number (`PER_SECOND` in
+`src/Ext/Engine/Uptime.lua`): damage per second of every kind, attack, cast and hit rates, costs per second,
+and recovery and degeneration per second. The numbers go from engine to engine as text with all 17 digits,
+so a state that holds all of the time gives PoB's own numbers exactly.
+
+The build file keeps them in a section of the fork's own, which PoB's classic window skips:
+
+```xml
+<SlopUptime>
+  <Check var="buffOnslaught" percent="40"/>
+  <Spread var="multiplierCombo"><Part value="0" percent="30"/><Part value="5" percent="70"/></Spread>
+</SlopUptime>
+```
+
+The build still opens in PoB's classic window, with the same numbers; saving it there drops the section.
 
 ## Using it
 
@@ -635,6 +674,9 @@ Lua side (`src/Ext/Engine/`, runs inside each engine):
   a part to it (`Journal.AddPart`). After loading a build, `Engine.lua` takes the Items tab's first undo state
   again, once the tree's jewels are in their sockets (PoB takes it before), and after an item undo or redo the
   journal sets the flask and charm Activate boxes from the item set (PoB's own undo leaves them).
+- `Uptime.lua` keeps a build's uptimes and saves them with it, lists the states they make, works the build out
+  in some of them (`uptime.run`, which puts the build back afterwards) and averages the per-second numbers
+  (`uptime.combine`), showing them through PoB's own sidebar and Calcs tab.
 - `GameArt.lua` turns the game's data tables into the art map: the picture and size of each base, unique and
   rune, the Gemcutting tabs, and the supports' icons.
 - `NodePower.lua` splits node power into slices. It runs upstream's `CalcsTab:PowerBuilder` unchanged and
@@ -660,6 +702,7 @@ Rust side (`app/engine/`):
   the ones that join on the way included. `edit` sends an edit to every engine and
   checks that they still agree; when they don't, the error names the engines, the first place the answers
   differ and both values.
+- `uptime.rs` deals the states of a build's uptimes to the engines and has engine 0 average them.
 - `worker.rs` is the engine process. The pool starts its own program again with `engine-worker` as the first
   argument, so a program that uses a pool must call `pob_engine::run_worker_if_requested()` first in `main`.
 - `cores.rs` finds the physical cores and pins threads (Windows only so far). On a Mac it counts the
@@ -705,9 +748,14 @@ is kept for a tree that comes without them.
   build has the crafted item as PoB writes it.
 - `spec/System/TestEngineBuildInfo_spec.lua` (same): a new build is PoB's new build, and setting the class,
   ascendancy and level does what PoB's top bar does, with undo and redo.
+- `spec/System/TestEngineUptime_spec.lua` (same): a ticked option at 0% and 100% gives PoB's own numbers
+  exactly, at 50% their mean, and a spread the weighted mean of each value's numbers; what isn't per second
+  stays; the build is as it was afterwards; uptimes are saved in their own section and load again; uptimes
+  that aren't right are refused.
 - `cargo test --release` in `app/` (Windows, Linux and macOS; CI runs it, `.github/workflows/slop-app.yml`): three engine
   processes give the numbers of one engine, over real pipes, also after an edit; engines started later give
-  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files, the build list and pasted links;
+  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; the states
+  of uptimes dealt to three engines give the numbers of one engine, and the engines still agree afterwards; build codes, build files, the build list and pasted links;
   making, copying, renaming, moving and deleting builds and folders, in a temporary folder (the test empties
   what it put in the recycle bin); which
   addresses may open a pop-out window, and the bookkeeping that keeps a closing pop-out from hanging the app;
@@ -751,8 +799,11 @@ is kept for a tree that comes without them.
   the extra engines until the next build is opened. Text widths follow SimpleGraphic's rules as read from its
   font files; they were not compared with PoB's own program.
 - A node power run can't be stopped. An edit made while one is running waits for it to finish.
-- Node power, the gem picker's rankings and sorting the uniques by a stat are split across engines. Item
-  comparisons (the tooltips) are not.
+- Node power, the gem picker's rankings, sorting the uniques by a stat and the states of uptimes are split across
+  engines. Item comparisons (the tooltips) are not.
+- Uptimes are averaged over the options as they are set, one value per uptime per state, taken to hold
+  independently. Node power and gem rankings don't use them, and nor does the DPS beside each skill in the Skills
+  pane. An option picked from a list can't have one yet. Saving the build in PoB's classic window drops them.
 - Pinning is Windows only. LuaJIT and `lua-utf8` are built into the program on every platform, so nothing has
   to be installed.
 - On a Mac one engine starts per performance core. `POB_ENGINES` can override it. On arm64 macOS LuaJIT's JIT is off:

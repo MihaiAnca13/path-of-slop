@@ -36,6 +36,10 @@ export interface GemPickerProps {
   summary: Summary;
   /** A change is on its way to the engines. */
   busy: boolean;
+  /** The other engines are starting for the ranking. */
+  startingEngines: boolean;
+  /** The build has uptimes: the ranking doesn't average over them, and says so. */
+  uptimes?: boolean;
   /** Counts the changes made to the build since it was opened: a ranking made at another count is out of date. */
   revision: number;
   /** Changes with every build opened, also when the same file is opened again: what was kept for a build is its own. */
@@ -75,7 +79,7 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([di
  * modal dialog over the workspace of the window it was asked for in. It ranks the socket's gems once per change of
  * what is asked (kind, stat, level, measure, the build), and puts the gem clicked into the socket, then closes.
  */
-export function GemPicker({ socket, win, skills, summary, busy, revision, onChange, onClose, buildKey }: GemPickerProps) {
+export function GemPicker({ socket, win, skills, summary, busy, startingEngines, uptimes, revision, onChange, onClose, buildKey }: GemPickerProps) {
   const art = useGameArt();
   // The pictures a cell only needs once the pointer is over it, or the gem is the one in the socket, and the selected
   // tab's: loaded now, so that they don't pop in the first time they are drawn
@@ -441,7 +445,7 @@ export function GemPicker({ socket, win, skills, summary, busy, revision, onChan
   const matchedTabs = match ? tabs.filter((each) => (tabCounts.get(each.id)?.shown ?? 0) > 0).length : 0;
   /** The engines refused this socket (a skill an item grants, say): its gems can't be put in either. */
   const refused = !!rankError && !power;
-  const status = busy ? "the build is changing…" : working || (!power && !rankError) ? "working out the figures…" : refused ? "no figures" : null;
+  const status = busy ? "the build is changing…" : working || (!power && !rankError) ? (startingEngines ? "starting the engines…" : "working out the figures…") : refused ? "no figures" : null;
   const levelChoices = useMemo(() => {
     const top = Math.max(20, typeof level === "number" ? level : 0, info.current?.level ?? 0);
     return Array.from({ length: top }, (_, index) => top - index);
@@ -645,6 +649,7 @@ export function GemPicker({ socket, win, skills, summary, busy, revision, onChan
                     &middot; now <b>{figure(power.base)}</b>
                   </>
                 )}
+                {uptimes && <span title="Gem rankings are worked out for the options as set in Configuration"> &middot; not averaged over uptimes</span>}
               </span>
               <div className="gc-search">
                 <input

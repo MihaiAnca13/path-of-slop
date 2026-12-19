@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// The engines after engine 0 stop after this long without node power or gem power.
+/// The engines after engine 0 stop after this long without node power, gem power or uptimes.
 pub const IDLE_STOP: Duration = Duration::from_secs(5 * 60);
 
 /// What the window shows while the engines start, and after.
@@ -20,12 +20,12 @@ pub const IDLE_STOP: Duration = Duration::from_secs(5 * 60);
 pub struct Status {
     /// "starting", "ready" or "failed".
     pub state: &'static str,
-    /// The engines running now: 1 while no node power or gem power needs the others.
+    /// The engines running now: 1 while no node power, gem power or uptimes needs the others.
     pub engines: usize,
-    /// The engines that run for node power and gem power.
+    /// The engines that run for node power, gem power and uptimes.
     pub capacity: usize,
-    /// Some of the other engines are starting, because node power or gem power asked for them. Node power and gem
-    /// power don't wait for them: they join the work as they come up.
+    /// Some of the other engines are starting, because node power, gem power or uptimes asked for them. They don't
+    /// wait for them: the engines join the work as they come up.
     pub growing: bool,
     pub pinned: bool,
     pub boot_ms: u64,
@@ -43,7 +43,7 @@ struct Session {
     pool: Pool,
     build: Option<Loaded>,
     /// The build was edited in PoB's own window ("PoB UI"). The other engines can't repeat such an edit, so until the next build
-    /// is loaded they stay off and engine 0 does node power and gem power alone.
+    /// is loaded they stay off and engine 0 does node power, gem power and uptimes alone.
     pob_edited: bool,
 }
 
@@ -154,6 +154,21 @@ pub struct GemRanking {
     pub engines: usize,
 }
 
+/// The build's numbers averaged over the states of its uptimes (`src/Ext/Engine/Uptime.lua`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UptimeNumbers {
+    pub ticket: u64,
+    /// `uptime.combine`'s answer: `states`, `uptimes`, `stats`, `sidebar`, `changed`, `calcs`. None when the build
+    /// has no uptimes.
+    pub weighted: Option<Value>,
+    /// How many states there are, and how many were worked out (the build's own state needs none).
+    pub states: usize,
+    pub ran: usize,
+    pub ms: u64,
+    pub engines: usize,
+}
+
 pub struct Shared {
     status: Mutex<Status>,
     /// None until the engines have started. Held for as long as a request runs, so that the
@@ -163,6 +178,8 @@ pub struct Shared {
     power_requests: AtomicU64,
     /// The same for gem rankings.
     gem_requests: AtomicU64,
+    /// And for the numbers averaged over the states of uptimes.
+    uptime_requests: AtomicU64,
     /// When the engines after engine 0 stop, while they run.
     idle: IdleTimer,
     /// Raised by the pool when an engine that is starting is ready to join.
@@ -192,6 +209,7 @@ impl Shared {
             session: Mutex::new(None),
             power_requests: AtomicU64::new(0),
             gem_requests: AtomicU64::new(0),
+            uptime_requests: AtomicU64::new(0),
             idle: IdleTimer::default(),
             engine_ready: Arc::default(),
             notify: Mutex::new(None),
@@ -214,8 +232,8 @@ impl Shared {
         }
     }
 
-    /// Starts the engines for node power and gem power that aren't running, without waiting for them: they load
-    /// the build and join the work as they come up. Engine 0 does the work alone if they can't start.
+    /// Starts the engines for node power, gem power and uptimes that aren't running, without waiting for them: they
+    /// load the build and join the work as they come up. Engine 0 does the work alone if they can't start.
     fn prepare_power(&self, session: &mut Session) {
         if session.pool.needs_extra_engines() && !session.pob_edited {
             if let Err(error) = session.pool.begin_extra_engines() {
@@ -243,7 +261,7 @@ impl Shared {
         }
     }
 
-    /// The engines after engine 0 are only needed for a while after node power or gem power.
+    /// The engines after engine 0 are only needed for a while after node power, gem power or uptimes.
     fn power_done(&self, session: &mut Session) {
         self.show_engines(&mut session.pool);
         if session.pool.len() > 1 || session.pool.starting_engines() > 0 {
@@ -251,8 +269,8 @@ impl Shared {
         }
     }
 
-    /// Adds each engine that has started to the pool as soon as it is ready, also when no node power or gem power
-    /// is running then. Never returns: run it on a thread of its own. It sleeps until an engine is ready.
+    /// Adds each engine that has started to the pool as soon as it is ready, also when no node power, gem power or
+    /// uptimes are running then. Never returns: run it on a thread of its own. It sleeps until an engine is ready.
     pub fn adopt_started_engines(&self) {
         loop {
             self.engine_ready.wait();
@@ -262,7 +280,7 @@ impl Shared {
         }
     }
 
-    /// Stops the engines after engine 0 once `IDLE_STOP` has passed without node power or gem power. Never
+    /// Stops the engines after engine 0 once `IDLE_STOP` has passed without node power, gem power or uptimes. Never
     /// returns: run it on a thread of its own. It sleeps until the deadline, so it costs nothing while idle.
     pub fn stop_idle_engines(&self) {
         loop {
@@ -293,7 +311,7 @@ impl Shared {
     }
 
     /// Starts engine 0 and waits until PoB has loaded in it, then tells the window (if it listens yet: see
-    /// [`Shared::on_status`]). The others start when node power or gem power need them: one per physical core, at
+    /// [`Shared::on_status`]). The others start when node power, gem power or uptimes need them: one per physical core, at
     /// most 8 (`POB_ENGINES` overrides the number). Takes a few seconds; call it off the main thread.
     pub fn start_engines(&self) -> Status {
         let outcome = find_pob_root(None).and_then(|root| {
@@ -515,7 +533,7 @@ impl Shared {
         work(&session.pool)
     }
 
-    /// Runs `work` with every engine, as node power and gem power do: the engines after engine 0 start for it without
+    /// Runs `work` with every engine, as node power, gem power and uptimes do: the engines after engine 0 start for it without
     /// being waited for (`work` shares itself out with [`Pool::share_as_engines_join`] so that they join it), and stop
     /// again once nothing has needed them for a while. `wanted` is asked once the engines are free: false gives up (a
     /// newer request came in meanwhile) and answers None.
@@ -679,6 +697,57 @@ impl Shared {
             fields.remove("ok");
         }
         Ok(answer)
+    }
+
+    /// Replaces the build's uptimes: `uptime.set` in `src/Ext/Engine/Uptime.lua`. They aren't an edit of the build
+    /// and change none of PoB's numbers, so engine 0 alone keeps them, and saves them with the build. Answers with
+    /// the uptimes as the engine keeps them.
+    pub fn set_uptimes(&self, uptimes: Value) -> Result<Value> {
+        let guard = lock(&self.session);
+        let session = guard.as_ref().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        Ok(session.pool.request(0, &json!({ "cmd": "uptime.set", "uptimes": uptimes }))?["uptimes"].take())
+    }
+
+    /// The build's numbers averaged over the states of its uptimes, each state worked out on an engine of its own
+    /// where there are several. The other engines start for this when two states or more need working out, and the
+    /// states are handed to them as they join; one state runs on the engines there are. Returns None when a newer
+    /// request arrived while this one waited for the engines; `ticket` comes back with the answer, as for node power.
+    pub fn uptime_numbers(&self, ticket: u64) -> Result<Option<UptimeNumbers>> {
+        let arrival = self.uptime_requests.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut guard = lock(&self.session);
+        if self.uptime_requests.load(Ordering::SeqCst) != arrival {
+            return Ok(None);
+        }
+        let session = guard.as_mut().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        let began = Instant::now();
+        let plan = session.pool.uptime_plan()?;
+        if plan.is_empty() {
+            return Ok(Some(UptimeNumbers { ticket, weighted: None, states: 0, ran: 0, ms: millis(began), engines: session.pool.len() }));
+        }
+        let extra = plan.to_run() >= 2;
+        if extra {
+            self.prepare_power(session);
+        }
+        let weighted = if extra { session.pool.uptime_weigh_as_engines_join(&plan) } else { session.pool.uptime_weigh(&plan) };
+        if extra {
+            self.power_done(session);
+        }
+        let weighted = weighted?;
+        let engines = if extra { session.pool.len() } else { weighted.timing.engines.len() };
+        Ok(Some(UptimeNumbers {
+            ticket,
+            weighted: Some(weighted.numbers),
+            states: plan.states(),
+            ran: plan.to_run(),
+            ms: millis(began),
+            engines,
+        }))
     }
 }
 

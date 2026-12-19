@@ -20,7 +20,7 @@ mod updater;
 mod tree_specs;
 
 use pob_engine::GemOptions;
-use session::{Edited, GemRanking, Opened, Power, PowerPart, Shared, Status};
+use session::{Edited, GemRanking, Opened, Power, PowerPart, Shared, Status, UptimeNumbers};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::webview::PageLoadEvent;
@@ -162,6 +162,18 @@ async fn list_ask(shared: State<'_, Arc<Shared>>, cmd: String, args: serde_json:
     blocking(&shared, move |shared| shared.list_ask(&cmd, args)).await
 }
 
+/// Replaces the build's uptimes (`src/Ext/Engine/Uptime.lua`); answers with them as the engine keeps them.
+#[tauri::command]
+async fn set_uptimes(shared: State<'_, Arc<Shared>>, uptimes: serde_json::Value) -> Result<serde_json::Value, String> {
+    blocking(&shared, move |shared| shared.set_uptimes(uptimes)).await
+}
+
+/// The build's numbers averaged over the states of its uptimes.
+#[tauri::command]
+async fn uptime_numbers(shared: State<'_, Arc<Shared>>, ticket: u64) -> Result<Option<UptimeNumbers>, String> {
+    blocking(&shared, move |shared| shared.uptime_numbers(ticket)).await
+}
+
 /// One file of the passive tree's artwork, ready for the graphics card (see art.rs).
 #[tauri::command]
 async fn tree_art(shared: State<'_, Arc<Shared>>, version: String, file: String) -> Result<tauri::ipc::Response, String> {
@@ -265,8 +277,8 @@ fn main() {
                 })
                 .build()?;
 
-            // Engine 0 is starting since the program started. The other engines start later, when node power or
-            // gem power need them, and the window hears of that too
+            // Engine 0 is starting since the program started. The other engines start later, when node power,
+            // gem power or uptimes need them, and the window hears of that too
             let handle = app.handle().clone();
             shared.on_status(move |status| {
                 let _ = handle.emit(STATUS_EVENT, status);
@@ -287,7 +299,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, tree_specs::set_tree_spec, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, pob_file, pob_frame, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
+        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, tree_specs::set_tree_spec, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, pob_file, pob_frame, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, set_uptimes, uptime_numbers, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
             items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item, items::item_bench, items::keep_item,
             // The build manager (build_files.rs) and the build's class, ascendancy and level (character.rs)
             build_files::make_build_folder, build_files::copy_build, build_files::rename_build, build_files::move_build, build_files::delete_build, build_files::save_build_in,
