@@ -16,7 +16,8 @@ rules in a form agents follow.
 | `src/Ext/Engine/` | The requests the engines answer (tree, sheet, gems, undo, node power) | Lua |
 | `src/Ext/LiveSync/` | Live character sync and build history, in PoB's classic window | Lua |
 | `src/Ext/Fixes/` | The fork's own fixes to PoB's calculations and data, one per issue. Upstream files call them through `Fixes.lua` | Lua |
-| `spec/System/TestEngine*`, `TestLiveSync*`, `TestSlopFix*` | Specs for the three folders above | Lua (busted) |
+| `src/Ext/Data1_0/` | Path of Exile 2 1.0's gems, skills, stat descriptions and bases, loaded over PoB's own until upstream has them. Don't edit the exported files: hand-made changes go in `Tune/` | Lua |
+| `spec/System/TestEngine*`, `TestLiveSync*`, `TestSlopFix*`, `TestSlopData*` | Specs for the four folders above | Lua (busted) |
 | everything else | Path of Building, as upstream has it | Lua |
 
 [app/README.md](../app/README.md) explains how the window and the engines work, and lists what isn't done yet.

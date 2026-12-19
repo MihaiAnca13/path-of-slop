@@ -24,7 +24,8 @@ repository is PoB itself and is merged from upstream every night. Read this file
 | `src/Ext/Engine/` | The requests the engines answer; the list is at the top of `Engine.lua` | Lua |
 | `src/Ext/LiveSync/` | Live character sync and build history in PoB's classic window; design in `DESIGN.md` | Lua |
 | `src/Ext/Fixes/` | The fork's own fixes to PoB's calculations and data, one per issue (rule 2). Upstream files call them through `Fixes.lua` | Lua |
-| `spec/System/TestEngine*_spec.lua`, `TestLiveSync*_spec.lua`, `TestSlopFix*_spec.lua` | Specs for the three folders above | Lua, busted |
+| `src/Ext/Data1_0/` | Path of Exile 2 1.0's gems, skills, stat descriptions and bases, loaded over PoB's own until upstream has them. The exported files are never edited: hand-made changes go in `Tune/`, one file per issue (`Tune/README.md`) | Lua |
+| `spec/System/TestEngine*_spec.lua`, `TestLiveSync*_spec.lua`, `TestSlopFix*_spec.lua`, `TestSlopData*_spec.lua` | Specs for the four folders above | Lua, busted |
 | everything else | Path of Building as upstream has it | Lua |
 
 How the window works, and what it can't do yet: `app/README.md`. The fork's features: `FORK.md`.

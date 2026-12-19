@@ -14,7 +14,7 @@ local function getStatDescData()
 	-- death's oath chaos damage line: formatted as a # to # value on trade site which shows 3 to 450. nonsensical
 	-- life flask: immunity frozen/chill. probably caused by pob splitting the mods
 	if statDescData then return statDescData end
-	statDescData = LoadModule("Data/StatDescriptions/stat_descriptions")
+	statDescData = LoadModule("Ext/Data1_0/StatDescriptions", "stat_descriptions") or LoadModule("Data/StatDescriptions/stat_descriptions") -- Path of Slop #58
 	for _, statDescEntry in ipairs(statDescData) do
 		for _, desc in ipairs(statDescEntry[1] or {}) do
 			-- stat descriptors don't necessarily have the stats ordered from

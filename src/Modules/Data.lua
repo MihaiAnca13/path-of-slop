@@ -970,6 +970,7 @@ data.skillStatMapMeta = {
 for _, type in pairs(skillTypes) do
 	LoadModule("Data/Skills/" .. type)(data.skills, makeSkillMod, makeFlagMod, makeSkillDataMod)
 end
+local data1_0 = LoadModule("Ext/Data1_0/Overlay", makeSkillMod, makeFlagMod, makeSkillDataMod) data1_0.skills(data.skills, skillTypes) -- Path of Slop #58
 for skillId, grantedEffect in pairs(data.skills) do
 	grantedEffect.name = sanitiseText(grantedEffect.name)
 	grantedEffect.id = skillId
@@ -1011,6 +1012,7 @@ end
 
 -- Load gems
 data.gems = LoadModule("Data/Gems")
+data1_0.gems(data.gems) -- Path of Slop #58
 data.characterMeleeSkills = LoadModule("Data/CharacterMeleeSkills")
 data.assets = LoadModule("Data/Assets")
 data.skillAssets = LoadModule("Data/Skills/SkillAssets")
@@ -1103,7 +1105,7 @@ for gemId, gem in pairs(data.gems) do
     gem.name = sanitiseText(gem.name)
     setupGem(gem, gemId)
     local loc, _ = gemId:find('Vaal')
-	if loc then
+	if loc and gem.secondaryGrantedEffectId then
 		data.gemGrantedEffectIdForVaalGemId[gem.secondaryGrantedEffectId] = gemId
 		for otherGemId, otherGem in pairs(data.gems) do
 			if otherGem.grantedEffectId == gem.secondaryGrantedEffectId then
@@ -1116,6 +1118,7 @@ end
 for id, gem in pairs(toAddGems) do
     data.gems[id] = gem
 end
+data1_0.gemNames(data.gems, data.gemForBaseName) -- Path of Slop #58
 
 -- Resolve exported default-attack gem IDs once. Keep missing entries as false so
 -- later entries are still processed when a skill is not implemented yet.
@@ -1159,6 +1162,7 @@ data.itemBases = { }
 for _, type in pairs(itemTypes) do
 	LoadModule("Data/Bases/" .. type)(data.itemBases)
 end
+data1_0.bases(data.itemBases, itemTypes) -- Path of Slop #58
 -- Bases sharing a display name, best default first
 ---@type table<string, table[]>
 data.itemBasesByName = { }

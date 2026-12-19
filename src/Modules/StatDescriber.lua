@@ -16,6 +16,8 @@ local function getScope(scopeName)
 		-- Allow lowercase "specific_skill_stat_descriptions/<name>" by stripping the prefix (Linux is case-sensitive).
 		local normalizedScopeName = scopeName:gsub("^specific_skill_stat_descriptions/", "")
 
+		scope = LoadModule("Ext/Data1_0/StatDescriptions", normalizedScopeName) -- Path of Slop #58: 1.0's file comes first
+		if not scope then -- Path of Slop #58
 		local file = io.open("Data/StatDescriptions/Specific_Skill_Stat_Descriptions/"..normalizedScopeName..".lua", 'rb')
 		if file then
 			file:close()
@@ -23,6 +25,7 @@ local function getScope(scopeName)
 		else
 			scope = LoadModule("Data/StatDescriptions/"..normalizedScopeName)
 		end 
+		end -- Path of Slop #58
 		scope.name = scopeName
 		if scope.parent then
 			local parentScope = getScope(scope.parent)
