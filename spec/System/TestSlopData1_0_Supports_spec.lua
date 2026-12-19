@@ -1,8 +1,8 @@
 -- Path of Slop #65: 1.0's new and changed support gems change the numbers as their text says.
--- src/Ext/Data1_0/Tune/Supports.lua maps the stats 1.0 added or renamed; spec/System/TestSlopData1_0_spec.lua already
+-- src/Ext/Fixes/Skills1_0/Supports.lua maps the stats 1.0 added or renamed; spec/System/TestSlopData1_0_spec.lua already
 -- puts every 1.0 gem in a build and calculates it.
 describe("1.0 supports", function()
-	local supports = LoadModule("Ext/Data1_0/Tune/Supports")
+	local supports = LoadModule("Ext/Fixes/Skills1_0/Supports")
 
 	-- Weapons the skills below can use, with enough damage that rounding doesn't hide a change
 	local DAGGER = "Glass Shank\nAdds 100 to 200 Physical Damage"

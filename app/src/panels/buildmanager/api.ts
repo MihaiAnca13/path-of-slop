@@ -47,5 +47,5 @@ export const buildsApi = {
   setClass: (name: string, tree: ClassTree | null = null) => invoke<Edited>("set_class", { name, tree }),
   setAscendancy: (name: string) => invoke<Edited>("set_ascendancy", { name }),
   /** A level from 1 to 100 (PoB's Manual), or back to Auto. */
-  setLevel: (level: number | "auto") => invoke<Edited>("set_level", level === "auto" ? { level: null, auto: true } : { level, auto: null }),
+  setLevel: (level: number | "auto") => invoke<Edited>("set_level", { level: level === "auto" ? null : level, auto: level === "auto" ? true : null }),
 };

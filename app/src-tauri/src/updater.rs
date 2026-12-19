@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// The repository whose releases are the updates.
-const REPO: &str = "Aleynikovich/path-of-slop";
+const REPO: &str = "MihaiAnca13/path-of-slop";
 /// Release tags of this fork; upstream's are `v*`.
 const TAG_PREFIX: &str = "slop-v";
 /// The release asset that lists the archives (see `app/tools/update_manifest.py`).

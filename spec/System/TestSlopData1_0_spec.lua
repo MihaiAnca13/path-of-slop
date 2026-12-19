@@ -4,7 +4,7 @@
 describe("1.0 data", function()
 	local gemTooltip = LoadModule("Classes/GemTooltip")
 	-- The gem list as the 1.0 export has it: its ids are the gems to check
-	local exportedGems = LoadModule("Ext/Data1_0/Gems")
+	local exportedGems = LoadModule("Data/Gems")
 
 	local NEW_GEMS = {
 		"Viper Strike",

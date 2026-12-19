@@ -313,7 +313,6 @@ function Sheet.Items(build)
 				row.on = slot.active and true or false
 			end
 			row.active = inUse(env, slot, item, charmsApplied)
-			row.on = on
 			row.weaponSet = slot.weaponSet
 			row.parent = slot.parentSlot and slot.parentSlot.slotName
 			t_insert(slots, row)

@@ -60,8 +60,8 @@ describe("the socket a picker is opened for", () => {
     { name: "Controlled Destruction", slot: 2, enabled: true, support: true, count: 1 },
   ];
   const groups: SkillGroup[] = [
-    { index: 1, label: "", enabled: true, main: true, weaponSets: [1], fullDPS: false, gems },
-    { index: 2, label: "Auras", enabled: true, main: false, weaponSets: [1], fullDPS: false, gems: [] },
+    { index: 1, label: "", ownLabel: "", inFullDPS: false, enabled: true, main: true, weaponSets: [1], fullDPS: false, gems },
+    { index: 2, label: "Auras", ownLabel: "Auras", inFullDPS: false, enabled: true, main: false, weaponSets: [1], fullDPS: false, gems: [] },
   ];
 
   it("knows the socket's gem, its group and whether it is the main one", () => {

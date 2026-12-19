@@ -91,65 +91,27 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   `spec/System/TestEngineLists_spec.lua`, `spec/System/TestEngineItems_spec.lua`,
   `spec/System/TestEngineBuildInfo_spec.lua`, `spec/System/TestEngineCraft_spec.lua`, `spec/System/TestEngineScreen_spec.lua`, and `cargo test --release` in `app/`.
 
-- **Path of Exile 2 1.0's data** (`src/Ext/Data1_0/`). PoB 0.25.0 has the 1.0 passive tree but the 0.x skill gems
-  and item bases. This folder holds 1.0's gems, skills, stat descriptions and item bases, as upstream's exporter
-  wrote them for the 1.0.0.1 client (upstream pull request #2724, which its author closed unmerged). Only the files
-  that export changed are there. `Overlay.lua` loads them over PoB's own while PoB starts: an entry with the same
-  id replaces PoB's, a new one is added, and PoB's entries that 1.0 dropped stay, so older builds still load. It
-  also adds the skill types 1.0 names, and makes `Hit`, `Strike` and `TriggersOtherSkill` stand for PoB's
-  `Damage`, `MeleeSingleTarget` and `Triggers`, which 1.0 renamed. Where 1.0 gives one name to several gems (a
-  unique item's or an ascendancy's own Withering Presence, Herald of Ash or Leylines, the weapon variants of Parry),
-  the name finds the gem itself, the same one on every start; the other versions stay for what grants them. The stat
-  describer (gem tooltips) and the trade helpers read 1.0's stat description files where the export has them. The hooks are a few lines marked
-  `-- Path of Slop #58` in `src/Modules/Data.lua`, `src/Modules/StatDescriber.lua` and
-  `src/Classes/TradeHelpers.lua`.
-  - The exported files are never edited by hand, so a fresh export can replace them. Hand-made changes go in
-    `src/Ext/Data1_0/Tune/`, one file per 1.0 skill issue, run in a fixed order after the export
-    (`Tune/README.md`).
-  - When upstream merges its own 1.0 export (its pull request #2725 is the one in progress), take the folder and
-    its hooks out, and move what `Tune/` still needs into `src/Ext/Fixes/` or upstream.
-  - Some 1.0 skills hit harder in a case PoB can't see, so the tunes give them skill parts to pick in the classic
-    window: Hexblast (Curse at least half expired), Soul Extraction (target has Decay) and Firestorm
-    (Fire-Infused). The new window has no part list yet: it uses the part the build was saved with, the first one
-    if none.
-  - Spec: `spec/System/TestSlopData1_0_spec.lua`. It puts every 1.0 gem in a build and calculates it, and takes
-    about two and a half minutes.
-  - Bow and Crossbow skills (#63): `Tune/Bows.lua` and `Tune/Crossbows.lua` add what the export leaves out, such
-    as the attack time 1.0 adds to Spiral Volley, Escape Shot and Plasma Blast, and map the stats 1.0 renamed. In
-    1.0 a crossbow skill pays its cost on each shot, not on reload: two lines marked `-- Path of Slop #63` in
-    `src/Modules/CalcOffence.lua` do that. Spec: `spec/System/TestSlopData1_0_Ranged_spec.lua`.
-  - 1.0's new and changed supports (#65): `Tune/Supports.lua` maps the stats 1.0 added or renamed, which the
-    export leaves without a map, so those supports change the numbers as their text says. Conditions PoB had no
-    option for (a Fire Infusion, Stun buildup, Honed Edge stacks, Jolts on the enemy and a few more) are on the
-    Configuration tab, from `Tune/SupportsConfig.lua`; they show only while a support in the build uses them. The
-    hook is one line marked `-- Path of Slop #65` in `src/Modules/ConfigOptions.lua`. Spec:
-    `spec/System/TestSlopData1_0_Supports_spec.lua`.
-  - `Tune/Swords.lua` (#61) makes the Duelist's sword skills calculate as their gem text says. Each stat set gets the
-    flags its own stats give it (a strike is melee, its projectiles are not), and the 1.0 stats PoB didn't know get
-    stat maps: hits at an interval of their own, both weapons hitting while dual wielding, Shock and Awe's and
-    Slicing Winds' buffs, Intimidate, Worldcutter's stages and Blade Plunge's primed explosions. It also gives
-    Worldcutter its own attack time, and corrects Shock and Awe's level values, which the export lines up with the
-    wrong stats. Spec:
-    `spec/System/TestSlopData1_0_Swords_spec.lua`, on the Duelist build in `spec/System/fixtures/SlopData1_0/`.
-  - **#59: the Shadow's dagger skills** (`Tune/Daggers.lua`). The stats the export left unmapped: both weapons
-    hitting while dual wielding, the extra Poison while dual wielding, Necrotic Poison's unlimited stacks, Ethereal
-    Knives' 35% more projectiles, Blade of Night's Ambush, Pestilent Volley's wider explosion in a Poisoned target,
-    Cobra Lash's chains and Whirling Blades' extra knives when Ambushing, Whispers of the Damned's chaos damage for
-    Empowered attacks and Jagged Edge's damage per shard. It also sets Poison's base duration to 1.0's 4 seconds,
-    until the 1.0 data brings the game's constants. Spec: `spec/System/TestSlopData1_0_Daggers_spec.lua`. It also
-    checks the owner's test build, an Assassin with poison daggers
-    (`spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml`).
-  - Mace, Spear and Quarterstaff skills (#62): `Tune/Maces.lua`, `Tune/Spears.lua` and `Tune/Quarterstaffs.lua` add
-    the attack time 1.0 adds to 23 of these skills (the export leaves it out; the values come from the 1.0.0.1
-    client), and map the 1.0 stats PoB didn't read for Rake, Tasalio's Charge, Glacial Cascade, Flicker Strike,
-    Twister and a few more. Spec: `spec/System/TestSlopData1_0_Melee_spec.lua`.
-  - Traps (#60): `Tune/Traps.lua` adds the trap weapons (the export's list of them is empty) and sets up the eight
-    trap gems; `src/Ext/Fixes/Traps.lua` works out how they are thrown. A trap gem's damage is the skill its trap
-    triggers, with the trap weapon's base damage. A trap is thrown at the weapon's attack rate, but no faster than
-    the gem's cooldown allows, so damage per second is one trap's damage times the slower of the two. The trap limit
-    is 5, and Shrapnel Trap is the trap weapons' own attack. Upstream code reaches the trap code through
-    `src/Ext/Fixes/Fixes.lua`, from lines marked `-- Path of Slop #60` in `src/Modules/CalcOffence.lua` (three) and
-    `src/Modules/ModParser.lua` (one). Spec: `spec/System/TestSlopData1_0_Traps_spec.lua`.
+- **Path of Exile 2 1.0 skill fixes** (`src/Ext/Fixes/Skills1_0/`). Gems, skills, bases and stat descriptions
+  come from upstream PoB. The old exported overlay from parent PR #72 has been retired. The remaining patches
+  from parent issues #58–65 run after upstream data loads, through `src/Ext/Fixes/Skills1_0.lua`.
+  They cover daggers, traps, swords, maces, spears, quarterstaffs, bows, crossbows, spells and supports.
+  Configuration options expose the conditions those patches need. Regression specs are
+  `spec/System/TestSlopData1_0*_spec.lua`.
+  Upstream supplies Added Attack Time, Flicker Strike's repeat speed and Bone Shrapnel's life multiplier;
+  the duplicate fork patches for those have been removed. Escape Shot's triggered Ice Fragments still inherit
+  their parent's added attack time through the fork patch.
+
+## Working fork
+
+This working fork is `MihaiAnca13/path-of-slop`. Its parent is `Aleynikovich/path-of-slop`; its calculation
+upstream is `PathOfBuildingCommunity/PathOfBuilding-PoE2`.
+
+On 19 December 2026, the fork integrated every open parent PR: #27, #41, #44, #46, #47, #52, #55, #72,
+#85, #86, #87, #89, #91, #94, #95, #96, #98, #99, #100, #103, #105 and #108. Each PR's head remains in
+the merge history. PoB was then updated to upstream `2e216b11fc941eb494bbd5ac59c4d72723766a0d`.
+
+The local remotes are `origin` (this fork), `slop-upstream` (the parent) and `pob-upstream` (PoB).
+Release signing and unattended sync need this fork's own secrets; GitHub does not copy them from its parent.
 
 ## Fork fixes
 
@@ -163,7 +125,7 @@ The passive-id fix #68 was retired with PoB 0.26.0, which supplies the game ids.
   (2% more damage each; it counts with #66's "Is the Attack Ambushing?"), the number of Jagged Edge shards (the
   maximum when left empty), and "Is the enemy Engulfed in Darkness?" (it is Blinded). Each shows for the skills
   it is for, next to the PoB option it belongs with. `src/Modules/ConfigOptions.lua` calls them through
-  `Fixes.ConfigOptions`. They come out with `src/Ext/Data1_0/`. Spec:
+  `Fixes.ConfigOptions`. They can be removed when upstream supports the same options. Spec:
   `spec/System/TestSlopData1_0_Daggers_spec.lua`.
 
 ## Running the tests locally

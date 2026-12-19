@@ -40,12 +40,12 @@ describe("the arrangement a workspace starts with", () => {
       expect(allViews(layout)).not.toContain("power");
     }
     // And the pane that is closed is not a box of its own anywhere
-    expect(allViews(defaultLayout(5120, 1080))).toEqual(["stats", "gear", "skills", "tree", "calcs", "config"]);
+    expect(allViews(defaultLayout(5120, 1080))).toEqual(["stats", "gear", "stash", "skills", "tree", "calcs", "config"]);
   });
 
   it("puts a lower box under the tree where it shares the column", () => {
     const layout = defaultLayout(2560, 1080);
-    const tree = columns(layout).find((column) => column.type === "branch");
+    const tree = columns(layout).find((column) => column.type === "branch" && views(column).includes("tree"));
     expect(views(tree!)).toEqual(["tree", "skills"]);
     const boxes = tree!.data as GridNode[];
     expect(boxes.reduce((sum, box) => sum + (box.size ?? 0), 0)).toBe(1080);
@@ -53,7 +53,7 @@ describe("the arrangement a workspace starts with", () => {
 
   it("rebuilds PoB's own window: Stats down the left, one box of tabs in PoB's order", () => {
     const layout = defaultLayout(1600, 960, "pob");
-    expect(columns(layout).map(views)).toEqual([["stats"], ["tree", "skills", "gear", "calcs", "config"]]);
+    expect(columns(layout).map(views)).toEqual([["stats"], ["tree", "skills", "gear", "stash", "calcs", "config"]]);
     expect(layout.panels.tree.contentComponent).toBe(panelState("tree").contentComponent);
   });
 
@@ -81,10 +81,10 @@ describe("taking panes out of a saved arrangement", () => {
     const layout = defaultLayout(1900, 960);
     const without = withoutPanes(layout, ["gear"]);
     expect(without.panels.gear).toBeUndefined();
-    expect(allViews(without)).toEqual(["stats", "skills", "tree", "calcs", "config"]);
+    expect(allViews(without)).toEqual(["stats", "skills", "stash", "tree", "calcs", "config"]);
 
     const narrower = withoutPanes(without, ["stats"]);
-    expect(allViews(narrower)).toEqual(["skills", "tree", "calcs", "config"]);
+    expect(allViews(narrower)).toEqual(["skills", "stash", "tree", "calcs", "config"]);
     expect(narrower.panels.stats).toBeUndefined();
   });
 

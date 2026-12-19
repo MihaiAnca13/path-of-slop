@@ -1,7 +1,7 @@
 // The window and the program have to agree on the commands and the names of their arguments, and nothing else
 // checks that: the window calls them through Tauri's `invoke`, which only fails when the thing is clicked.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -45,7 +45,10 @@ export interface Command {
 
 /** Every command the window asks for, in src/api.ts. */
 export function asked(): Command[] {
-  const source = read("./api.ts");
+  const sources = readdirSync(new URL(".", import.meta.url), { recursive: true })
+    .filter((name) => /\.tsx?$/.test(String(name)) && !String(name).endsWith(".test.ts"))
+    .map((name) => read(`./${name}`));
+  const source = sources.join("\n");
   const commands: Command[] = [];
   for (let at = source.indexOf("invoke"); at >= 0; at = source.indexOf("invoke", at + 1)) {
     let index = at + "invoke".length;
@@ -67,11 +70,14 @@ export function answered(): Command[] {
   const source = read("../src-tauri/src/main.rs");
   const handlers = /generate_handler!\[([\s\S]*?)\]/.exec(source);
   if (!handlers) throw new Error("no generate_handler! in src-tauri/src/main.rs");
-  return split(handlers[1], ",").map((name) => {
-    const at = source.search(new RegExp(`fn ${name}\\s*\\(`));
+  return split(handlers[1].replace(/\/\/[^\n]*/g, ""), ",").map((path) => {
+    const parts = path.split("::");
+    const name = parts.pop()!;
+    const commandSource = parts.length ? read(`../src-tauri/src/${parts.join("/")}.rs`) : source;
+    const at = commandSource.search(new RegExp(`#\\[tauri::command\\]\\s*(?:pub\\s+)?(?:async\\s+)?fn ${name}\\s*\\(`));
     if (at < 0) throw new Error(`no fn ${name} in src-tauri/src/main.rs`);
-    const open = source.indexOf("(", at);
-    const params = split(source.slice(open + 1, through(source, open) - 1), ",");
+    const open = commandSource.indexOf("(", at);
+    const params = split(commandSource.slice(open + 1, through(commandSource, open) - 1), ",");
     const keys = params
       // Arguments Tauri fills in itself: what the program is, and the window it acts on
       .filter((param) => !/State<|AppHandle|WebviewWindow|tauri::Window/.test(param))
@@ -82,7 +88,7 @@ export function answered(): Command[] {
 
 describe("the commands the window asks for", () => {
   it("are the commands the program answers, and no others", () => {
-    expect(asked().map((command) => command.name).sort()).toEqual(answered().map((command) => command.name).sort());
+    expect([...new Set(asked().map((command) => command.name))].sort()).toEqual(answered().map((command) => command.name).sort());
   });
 
   it("give each command the arguments it takes", () => {

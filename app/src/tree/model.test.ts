@@ -7,6 +7,8 @@ const node = (id: number, extra: Partial<TreeNode> = {}): TreeNode => ({ id, x: 
 const art: TreeArt = { files: [], images: {}, groups: [], decor: [], connectors: [] };
 
 const state = (extra: Partial<TreeState> = {}): TreeState => ({
+  activeSpec: 1,
+  specs: [{ index: 1, title: "Default" }],
   alloc: [],
   reach: [],
   locked: [],

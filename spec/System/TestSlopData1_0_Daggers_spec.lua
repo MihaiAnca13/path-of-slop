@@ -1,5 +1,5 @@
 -- Path of Slop #59: the Shadow's 1.0 dagger skills calculate as the game's 1.0.0 text says (poe2db.tw), with the
--- stats the 1.0 export left unmapped (Ext/Data1_0/Tune/Daggers.lua) and the Configuration options for Ambushing,
+-- stats the 1.0 export left unmapped (Ext/Fixes/Skills1_0/Daggers.lua) and the Configuration options for Ambushing,
 -- Darkness, Jagged Edge and Engulfed in Darkness (Ext/Fixes/Daggers1_0.lua). The owner's test build, an Assassin
 -- with poison daggers (spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml), keeps its Viper Strike numbers.
 describe("1.0 dagger skills", function()

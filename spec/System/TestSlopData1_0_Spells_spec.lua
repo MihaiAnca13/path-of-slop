@@ -1,5 +1,5 @@
 -- Path of Slop #64: what 1.0 changed in the Occult, Elemental and Primal skills beyond their numbers, from
--- src/Ext/Data1_0/Tune/Occult.lua, Elemental.lua and Primal.lua. The numbers are poe2db.tw's for 1.0.0 at gem level 20
+-- src/Ext/Fixes/Skills1_0/Occult.lua, Elemental.lua and Primal.lua. The numbers are poe2db.tw's for 1.0.0 at gem level 20
 -- (checked on 11 December 2026).
 describe("1.0 Occult, Elemental and Primal skills", function()
 	-- Calculates the build as a frame of PoB's window does, and returns the error PoB caught, if any

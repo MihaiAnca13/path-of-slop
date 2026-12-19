@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { plainText } from "../../text/PobText";
 
-export type Line = [text: string, size: number] | false;
+export type Line = import("../../api").TipLine;
 
 /** One stat of a difference: PoB's line "+1,234.5 Total DPS (+12.3%)", read into its parts. */
 export interface DiffRow {

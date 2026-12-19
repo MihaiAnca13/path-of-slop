@@ -977,7 +977,7 @@ data.skillStatMapMeta = {
 for _, type in pairs(skillTypes) do
 	LoadModule("Data/Skills/" .. type)(data.skills, makeSkillMod, makeFlagMod, makeSkillDataMod)
 end
-local data1_0 = LoadModule("Ext/Data1_0/Overlay", makeSkillMod, makeFlagMod, makeSkillDataMod) data1_0.skills(data.skills, skillTypes) -- Path of Slop #58
+local skillFixes = LoadModule("Ext/Fixes/Skills1_0", makeSkillMod, makeFlagMod, makeSkillDataMod) skillFixes.skills(data.skills, skillTypes) -- Path of Slop fork #1
 for skillId, grantedEffect in pairs(data.skills) do
 	-- Supports granting both an Attack and a Spell version of a skill, e.g. "Mana Flare (<<support_context_spell>>)"
 	local name, context = grantedEffect.name:match("^(.-)%s*%(<<support_context_(%a+)>>%)$")
@@ -1025,7 +1025,7 @@ end
 
 -- Load gems
 data.gems = LoadModule("Data/Gems")
-data1_0.gems(data.gems) -- Path of Slop #58
+skillFixes.gems(data.gems) -- Path of Slop fork #1
 data.characterMeleeSkills = LoadModule("Data/CharacterMeleeSkills")
 data.assets = LoadModule("Data/Assets")
 data.skillAssets = LoadModule("Data/Skills/SkillAssets")
@@ -1130,7 +1130,7 @@ end
 for id, gem in pairs(toAddGems) do
     data.gems[id] = gem
 end
-data1_0.gemNames(data.gems, data.gemForBaseName) -- Path of Slop #58
+skillFixes.gemNames(data.gems, data.gemForBaseName) -- Path of Slop fork #1
 
 -- Resolve exported default-attack gem IDs once. Keep missing entries as false so
 -- later entries are still processed when a skill is not implemented yet.
@@ -1189,7 +1189,7 @@ data.itemBases = { }
 for _, type in pairs(itemTypes) do
 	LoadModule("Data/Bases/" .. type)(data.itemBases)
 end
-data1_0.bases(data.itemBases, itemTypes) -- Path of Slop #58
+skillFixes.bases(data.itemBases, itemTypes) -- Path of Slop fork #1
 -- Bases sharing a display name, best default first
 ---@type table<string, table[]>
 data.itemBasesByName = { }

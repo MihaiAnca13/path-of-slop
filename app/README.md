@@ -717,8 +717,8 @@ is kept for a tree that comes without them.
   nothing used to check. The arrangement each width starts with and where a closed pane goes back; the saved
   layouts, including the one that came before layouts and the panes the app starts without; the ranking of
   nodes and what the tree's search finds; the gem picker's sums, its tab order and its list of blocks. And that
-  every command the window asks for in `src/api.ts`, with the arguments it gives it, is a command the program
-  answers in `src-tauri/src/main.rs`, and the other way round: a window that asks for something else fails when
+  every command the window asks for in `src/`, with the arguments it gives it, is a command the program
+  registers in `src-tauri/src/main.rs`, and the other way round: a window that asks for something else fails when
   it is clicked and not before.
 - What the window looks like on screen is still checked by hand, with a real window:
   - `app/tools/window-shot` takes a picture of the window at a list of widths under Xvfb (needs `xvfb`,
@@ -764,3 +764,11 @@ is kept for a tree that comes without them.
 The code in this folder is MIT, like the rest of the source. Built copies of `path-of-slop.exe` are distributed
 under the GPL-3.0-or-later, because `oozextract` is a port of the GPL `ooz`: see `FORK.md` (Licences),
 `licenses/GPL-3.0.txt`, and `tools/notices.py`, which lists everything a build is made from.
+
+## Working fork
+
+Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. `FORK.md` records the integrated parent PRs
+and the PoB revision. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
+The old exported overlay is no longer loaded. The updater checks this fork's releases. Signed release publishing
+needs an update signing key; unattended upstream sync needs a suitable credential, as described in `RELEASE.md`
+and `.github/workflows/fork-sync.yml`.
