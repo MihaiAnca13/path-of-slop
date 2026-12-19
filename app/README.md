@@ -132,8 +132,34 @@ and `runtime/` by walking up from its own folder (or set `POB_ROOT`). `POB_ENGIN
 node power and gem power use (see "Engines on demand" below).
 
 The window keeps its own data in `%LOCALAPPDATA%\io.github.aleynikovich.pathofslop`: the saved arrangement and
-preferences (in the web view's storage) and the cache of the game's pictures (`gameart\`). Builds stay where
-PoB keeps them.
+preferences (in the web view's storage), the cache of the game's pictures (`gameart\`) and the update setting
+(`updates.json`). Builds stay where PoB keeps them. None of this is in the program's folder, so an update
+never touches it.
+
+### Updating
+
+A release copy of the window updates itself, the way PoB's own updater does:
+
+- **It checks** GitHub for a newer release once when the window starts and then at most once a day while it
+  stays open (a timer, nothing in between). Only published releases count: drafts and pre-releases don't. The
+  small `v0.3.0` at the right of the top bar opens a menu with "Check for updates now" and "Check for updates by
+  itself"; the second turns the checks off (saved in `updates.json`).
+- **It asks first.** A newer release shows "Path of Slop slop-v0.3.0 is out" in the top bar, with a link to the
+  release notes and an Update button. Nothing is downloaded before that click.
+- **It downloads, checks and unpacks** the archive for this system next to the program's folder (`Path of Slop.new`).
+  The archive must match the size and SHA-256 in the release's `update-manifest.json` and carry a minisign
+  signature from the key in `src-tauri/update-key.pub`. One that doesn't is deleted and never unpacked.
+- **"Restart to update"** stops the engines (they run from the same program file), copies the program to a temp
+  folder and exits. The copy renames the folder to `Path of Slop.old` and the new one into its place, starts
+  the new program and deletes `.old`. If a rename or the start fails, it puts the old folder back and starts that
+  one, and the window says so. A failed or interrupted update leaves the version that was running.
+- **Builds and settings stay.** Builds are in Documents, the window's data in the app data folder. PoB's
+  `src/Builds` and `src/Settings.xml` (only there if PoB runs from the folder) are copied into the new one.
+
+The program knows its version from `src-tauri/Cargo.toml`; the release workflow stamps the tag's version in
+(`tools/stamp_version.py`). A copy run from a checkout or `target/` is never updated. Until the real key is in
+`src-tauri/update-key.pub` (it is a placeholder), the updater is off and says so in that menu.
+`src-tauri/src/updater.rs` has the code and its tests; `panels/UpdateNotice.tsx` the notice.
 
 #### On Linux (in progress, issue #2)
 
@@ -155,7 +181,7 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   one engine and changes nothing); `builds.rs` finds builds,
   unpacks build codes and writes build files; `art.rs` reads the tree's artwork from `src/TreeData/` and
   unpacks it; `gameart.rs` serves the game's pictures and fonts (see below); `popout.rs` makes the pop-out
-  windows (see below).
+  windows (see below); `updater.rs` updates the program from GitHub releases (see Updating).
 - `src/` (TypeScript, React) is the window. `tree/renderer.ts` draws the tree with WebGL and handles the
   pointer; `tree/art.ts` puts PoB's texture files on the graphics card as they are (they are compressed
   textures already), and its PNG and WebP pictures once the browser has decoded them (the 1.0 tree has only WebP); `tree/model.ts` ranks the nodes; `panels/` is everything around the tree, one file for

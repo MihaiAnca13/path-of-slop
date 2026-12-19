@@ -19,7 +19,16 @@ serde_json = "1"
 base64 = "0.22"
 flate2 = "1"
 ruzstd = "0.9.1"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "blocking"] }
+minisign-verify = "0.3.2"
+tar = "0.4.46"
+sha2 = "0.11"
+semver = "1.0.28"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 # The main thread's messages, run while a pop-out window waits for another to close (src/popout.rs)
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+minisign = "0.11.0"

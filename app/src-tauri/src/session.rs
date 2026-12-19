@@ -543,4 +543,9 @@ impl Shared {
     pub fn remove_gem(&self, group: u32, slot: u32) -> Result<Edited> {
         self.edit_sheet(&json!({ "cmd": "skills.removeGem", "group": group, "slot": slot }))
     }
+
+    /// Stops every engine (the update replaces the program file they run from). Waits for a request in progress.
+    pub fn stop_engines(&self) {
+        *lock(&self.session) = None;
+    }
 }

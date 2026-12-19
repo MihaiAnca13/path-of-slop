@@ -129,8 +129,14 @@ build's own target) and `GPL-3.0.txt`:
 - Linux (Ubuntu 24.04, x86_64): `path-of-slop`, packed as `PathOfSlop-<version>-linux-x86_64.tar.gz`. It needs the
   system's WebKitGTK 4.1: `sudo apt install libwebkit2gtk-4.1-0`.
 
-Both go into one draft release. It becomes public when the draft is published. Run the workflow by hand to get the
-archives as workflow artifacts instead.
+Both go into one draft release, signed: the workflow signs each archive with the minisign key in the repository
+secret `UPDATE_SIGNING_KEY` and attaches `update-manifest.json` (version, and per system the archive's name, size,
+SHA-256 and signature). A tag fails without the secret. It becomes public when the draft is published. Run the
+workflow by hand to get the archives as workflow artifacts instead (unsigned).
+
+The window updates itself from published releases: it checks at start and once a day, tells the player, and
+swaps the folder after a click. The program's version is the tag's. How it works: `app/README.md` (Updating);
+how to make the key: `RELEASE.md`.
 
 Only the new window is in the archives. PoB's classic window with LiveSync runs from a clone: LiveSync logs in with
 PoB's own OAuth client id (`pob`), which shouldn't be handed out in builds.

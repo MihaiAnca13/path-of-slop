@@ -12,6 +12,7 @@ mod gameart;
 mod idle;
 mod popout;
 mod session;
+mod updater;
 
 use pob_engine::GemOptions;
 use session::{Edited, GemRanking, Opened, Power, PowerPart, Shared, Status};
@@ -185,6 +186,8 @@ fn close_popout(app: tauri::AppHandle, id: String) {
 fn main() {
     // Every engine of the pool is this same program, started again as an engine
     pob_engine::run_worker_if_requested();
+    // The copy of this program that swaps the folders during an update (updater.rs)
+    updater::run_helper_if_requested();
 
     let shared = Arc::new(Shared::new());
     // PoB takes a few seconds to load in the first engine: start it before anything else, and open the window
@@ -195,6 +198,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(shared.clone())
         .manage(popout::Abandoned::default())
+        .manage(updater::State::default())
         // Every web view the app makes gets the scheme, the pop-outs' too
         .register_asynchronous_uri_scheme_protocol(gameart::SCHEME, gameart::protocol)
         .setup(move |app| {
@@ -237,7 +241,7 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem])
+        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes])
         .run(tauri::generate_context!())
         .expect("the window couldn't be opened");
 }
