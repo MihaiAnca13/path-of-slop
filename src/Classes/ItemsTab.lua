@@ -4607,4 +4607,5 @@ function ItemsTabClass:RestoreUndoState(state)
 		slot:SelByValue(self.activeItemSet[slotName].runeName, "name")
 	end
 	self:PopulateSlots()
+	LoadModule("Ext/Fixes/Fixes").ItemsUndone(self) -- Path of Slop #48
 end

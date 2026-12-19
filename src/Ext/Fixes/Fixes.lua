@@ -46,4 +46,14 @@ function Fixes.OffenceSpeedKnown(activeSkill, skillFlags, output, breakdown, cal
 	end
 end
 
+-- Modules/Build.lua, when a build has loaded (the tree's jewels are in their sockets by now).
+function Fixes.BuildLoaded(build)
+	LoadModule("Ext/Fixes/ItemsUndo").BuildLoaded(build) -- #48
+end
+
+-- Classes/ItemsTab.lua, at the end of RestoreUndoState.
+function Fixes.ItemsUndone(itemsTab)
+	LoadModule("Ext/Fixes/ItemsUndo").Restored(itemsTab) -- #48
+end
+
 return Fixes

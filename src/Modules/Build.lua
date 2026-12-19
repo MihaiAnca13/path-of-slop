@@ -593,6 +593,7 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 			saver:PostLoad()
 		end
 	end
+	LoadModule("Ext/Fixes/Fixes").BuildLoaded(self) -- Path of Slop #48
 
 	if next(self.configTab.input) == nil then
 		-- Check for old calcs tab settings
