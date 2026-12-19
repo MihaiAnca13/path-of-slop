@@ -16,6 +16,11 @@
 -- Requirements" went that way with PoB 0.26.0. When the file is empty, take it out with its hook in ModParser.lua
 -- (the line marked "-- Path of Slop #66").
 --
+-- The ModCache check in CI regenerates upstream's cache: the fork's patterns stay off for that run.
+if os.getenv("SLOP_UPSTREAM_MODCACHE") == "1" then
+	return function() end
+end
+
 return function(lists)
 	local mod, flag = lists.mod, lists.flag
 	local modNameList, modTagList, preFlagList, specialModList = lists.modNameList, lists.modTagList, lists.preFlagList, lists.specialModList
@@ -30,6 +35,8 @@ return function(lists)
 	modNameList["impale magnitude"] = "ImpaleEffect"
 	-- Master at Arms "Restraint": "30% less effects of Rage".
 	modNameList["effects of rage"] = "RageEffect"
+	-- The Shadow's 1.0 Darkness pool: "+2 to Maximum Darkness" and the like.
+	modNameList["maximum darkness"] = "Darkness"
 
 	-- Conditions
 	-- Assassin "Ambush Damage": "20% increased Damage with Ambushing Skills", and the Shadow's tree nodes like it.
@@ -108,6 +115,33 @@ return function(lists)
 		["enables a set of passives associated with the selected skill"] = { },
 		["choose a culture from which to learn and unlock passive benefits"] = { },
 		["select a warband to reveal new passive skills"] = { },
+		-- Assassin "Darkness Effect" and the Shadow's other 1.0 Darkness passives.
+		["skills that consume darkness count as consuming (%d+)%% increased amount of darkness"] = function(num) return {
+			mod("DarknessConsumed", "INC", num),
+		} end,
+		["skills that consume darkness count as consuming (%d+)%% reduced amount of darkness"] = function(num) return {
+			mod("DarknessConsumed", "INC", -num),
+		} end,
+		["ambushing skills that consume darkness count as consuming (%d+)%% increased amount of darkness"] = function(num) return {
+			mod("DarknessConsumedAmbushing", "INC", num),
+		} end,
+		["ambushing skills that consume darkness count as consuming (%d+)%% reduced amount of darkness"] = function(num) return {
+			mod("DarknessConsumedAmbushing", "INC", -num),
+		} end,
+		["regenerate (%d+) darkness per second"] = function(num) return {
+			mod("DarknessRegen", "BASE", num),
+		} end,
+		["darkness remnants you create also grant (%d+) shadowcloak"] = function(num) return {
+			mod("ShadowcloakPerRemnant", "BASE", num),
+		} end,
+		-- Assassin "Lethal Venom": regular Poison is limited to one, and can return as Necrotic Poison on expiry.
+		["cannot inflict non%-necrotic poison on targets already inflicted with non%-necrotic poison"] = {
+			flag("LethalVenom"),
+		},
+		["non%-necrotic poison you inflict has (%d+)%% chance to be re%-inflicted as necrotic poison after expiring, with an unscalable duration of (%d+) seconds"] = function(num, _, duration) return {
+			mod("NonNecroticPoisonReapplyChance", "BASE", num),
+			mod("NecroticPoisonDuration", "BASE", duration),
+		} end,
 	}
 	for pattern, value in pairs(lines) do
 		specialModList[pattern] = value

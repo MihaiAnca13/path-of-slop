@@ -295,11 +295,6 @@ return {
 				}
 			end
 			statMap(sets[1])["sword_slam_maximum_number_of_stages"] = { mod("Multiplier:WorldcutterMaxStages", "BASE", nil) }
-			-- "This Skill has its own Attack time", "Attack Time: 2.67 sec": the export has it as each level's attackTime,
-			-- which PoB only reads for off-hand attacks. PoB's skills with their own attack time use their cast time.
-			local worldcutter = skills["WorldcutterPlayer"]
-			worldcutter.castTime = worldcutter.levels[1].attackTime / 1000
-			addBaseMods(sets[1], { skill("castTimeOverridesAttackTime", true) })
 			-- Blood Ground deals its damage over time; it isn't a Hit
 			sets[2].baseFlags = { area = true, duration = true }
 		end)

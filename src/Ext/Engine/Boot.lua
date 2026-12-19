@@ -10,6 +10,12 @@
 --
 local LOG_LINES = 200
 
+-- On arm64 macOS LuaJIT's trace allocator thrashes (hundreds of thousands of traces and flushes, many out of
+-- mcode memory): node power took 53-70 s with the JIT on and 11 s with it off. Keep it off there.
+if jit and jit.os == "OSX" and jit.arch == "arm64" then
+	jit.off()
+end
+
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;" .. package.path
 -- Native modules: LuaJIT and `lua-utf8` are built into the host program, which registers `lua-utf8` in
 -- package.preload, so nothing is loaded from ../runtime.

@@ -3078,7 +3078,9 @@ function calcs.offence(env, actor, activeSkill)
 				end
 				-- Some skills add a flat amount to the weapon's base attack time; the skill's attack speed multiplier applies to the total
 				local additionalAttackTime = (skillData.additionalAttackTime or 0) / (1 + (skillData.attackSpeedMultiplier or 0) / 100)
-				if skillData.castTimeOverridesAttackTime then
+				if skillData.attackSpeedCannotBeModified and skillData.attackTime then -- Path of Slop #90
+					baseTime = skillData.attackTime / 1000
+				elseif skillData.castTimeOverridesAttackTime then
 					-- Skill is overriding weapon attack speed
 					baseTime = skillData.castTimeOverride or activeSkill.activeEffect.grantedEffect.castTime / (1 + (source.AttackSpeedInc or 0) / 100)
 				elseif calcLib.mod(skillModList, skillCfg, "SkillAttackTime") > 0 then
@@ -3177,6 +3179,9 @@ function calcs.offence(env, actor, activeSkill)
 				skillModList:NewMod("Multiplier:TraumaStacks", "BASE", skillModList:Sum("BASE", skillCfg, "Multiplier:SustainableTraumaStacks"), "Maximum Sustainable Trauma Stacks")
 			end
 			local inc = skillModList:Sum("INC", cfg, "Speed")
+			if skillData.attackSpeedCannotBeModified and skillData.attackTime then -- Path of Slop #90
+				inc, more = 0, 1
+			end
 
 			if skillFlags.warcry then
 				output.Speed = 1 / output.WarcryCastTime
@@ -5634,6 +5639,11 @@ function calcs.offence(env, actor, activeSkill)
 				skillFlags[ailment:lower() .. "CanStack"] = true
 				maxStacks = skillModList:Override(cfg, ailment .. "Stacks") or ((maxStacks + skillModList:Sum("BASE", cfg, ailment .. "Stacks")) * skillModList:More(cfg, ailment .. "Stacks"))
 			end
+			local limitedStacks = slopFixes.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks) -- Path of Slop #82
+			if limitedStacks ~= maxStacks then
+				maxStacks = limitedStacks
+				skillFlags[ailment:lower() .. "CanStack"] = nil
+			end
 			globalOutput[ailment .. "StacksMax"] = maxStacks
 
 			-- The ailment duration
@@ -5810,6 +5820,13 @@ function calcs.offence(env, actor, activeSkill)
 				local maxAilmentDPSUncapped = baseMaxVal * effectMod * rateMod * activeAilments * effMult
 				local maxAilmentDPSCapped = m_min(maxAilmentDPSUncapped, data.misc.DotDpsCap)
 				output[ailment .. "DPS"] = ailmentDPSCapped
+				if ailment == "Poison" then -- Path of Slop #82
+					local extra = slopFixes.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments)
+					if extra > 0 then
+						output.NecroticPoisonDPS = extra
+						output.PoisonDPS = m_min(output.PoisonDPS + extra, data.misc.DotDpsCap)
+					end
+				end
 
 				if ailment == "Ignite" then
 					local groundMult = m_max(skillModList:Max(nil, "IgniteDpsAsBurningGround") or 0, enemyDB:Max(nil, "IgniteDpsAsBurningGround") or 0)
@@ -6357,6 +6374,7 @@ function calcs.offence(env, actor, activeSkill)
 
 	-- Combine secondary effect stats
 	if isAttack then
+		combineStat("NecroticPoisonDPS", "AVERAGE") -- Path of Slop #82
 		for _, ailment in ipairs({"Bleed", "Poison", "Ignite"}) do
 			combineStat(ailment.."Chance", "AVERAGE")
 			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Chance")

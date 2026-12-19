@@ -755,7 +755,8 @@ is kept for a tree that comes without them.
   comparisons (the tooltips) are not.
 - Pinning is Windows only. LuaJIT and `lua-utf8` are built into the program on every platform, so nothing has
   to be installed.
-- On a Mac one engine starts per performance core. `POB_ENGINES` can override it.
+- On a Mac one engine starts per performance core. `POB_ENGINES` can override it. On arm64 macOS LuaJIT's JIT is off:
+  its mcode allocator thrashes there (node power took 53-70 s with it on, 11 s off), so calculations run interpreted.
 - If upstream changes how PowerBuilder walks the tree, the slicing may stop matching. The spec catches
   that, and the nightly sync then leaves `main` alone and opens an issue.
 

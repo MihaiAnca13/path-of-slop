@@ -1410,6 +1410,7 @@ function calcs.perform(env, skipEHP)
 	local modDB = env.modDB
 	---@type ModDB
 	local enemyDB = env.enemyDB
+	LoadModule("Ext/Fixes/Fixes").PerformStart(env, modDB) -- Path of Slop #81
 
 	-- Merge keystone modifiers
 	env.keystonesAdded = { }

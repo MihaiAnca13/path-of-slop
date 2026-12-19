@@ -65,7 +65,7 @@ local function buildAscendancy(spec)
 	if not class or not class.classes or not spec.curAscendClassId then return nil end
 	local asc = class.classes[spec.curAscendClassId]
 	if not asc or not asc.internalId or asc.internalId == "" then return nil end
-	return asc.internalId
+	return LoadModule("Ext/Fixes/Fixes").BuildExportAscendancy(asc) -- Path of Slop #76
 end
 
 local function buildPassives(spec)

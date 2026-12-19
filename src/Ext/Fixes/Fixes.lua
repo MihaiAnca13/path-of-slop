@@ -28,6 +28,9 @@ end
 -- Modules/ModParser.lua, once, before it sorts specialModList: modifier lines PoB doesn't read yet. mod and flag
 -- are ModParser's own helpers for making modifiers.
 function Fixes.SpecialMods(specialModList, mod, flag)
+	if os.getenv("SLOP_UPSTREAM_MODCACHE") == "1" then
+		return
+	end
 	for line, mods in pairs(Traps.modLines(mod, flag)) do -- #60
 		specialModList[line] = mods
 	end
@@ -54,6 +57,35 @@ end
 -- Classes/ItemsTab.lua, at the end of RestoreUndoState.
 function Fixes.ItemsUndone(itemsTab)
 	LoadModule("Ext/Fixes/ItemsUndo").Restored(itemsTab) -- #48
+end
+
+-- Modules/BuildExportPoE2.lua, for the game's build planner ascendancy name.
+function Fixes.BuildExportAscendancy(asc)
+	return LoadModule("Ext/Fixes/BuildExport1_0").ascendancy(asc) -- #76
+end
+
+-- Classes/PassiveTree.lua, after the tree file is loaded.
+function Fixes.PassiveTreeLoaded(tree)
+	LoadModule("Ext/Fixes/Tree1_0").PassiveTree(tree) -- #83
+end
+
+-- Modules/CalcSetup.lua, when the actor's modifier database has its base values.
+function Fixes.InitModDB(env, modDB)
+	LoadModule("Ext/Fixes/Darkness1_0").InitModDB(env, modDB) -- #81
+end
+
+-- Modules/CalcPerform.lua, at the start of perform, before defence and offence.
+function Fixes.PerformStart(env, modDB)
+	LoadModule("Ext/Fixes/Darkness1_0").PerformStart(env, modDB) -- #81
+end
+
+-- Modules/CalcOffence.lua, for Poison stacks and damage after a damaging ailment is worked out.
+function Fixes.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks)
+	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonMaxStacks(skillModList, cfg, ailment, maxStacks) -- #82
+end
+
+function Fixes.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments)
+	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments) -- #82
 end
 
 return Fixes

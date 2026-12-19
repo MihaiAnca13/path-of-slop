@@ -93,9 +93,12 @@ jobs:
         run: echo "Testing $(git rev-parse HEAD), $(git cat-file -p HEAD | grep ^parent | tr '\n' ' ')"
       - name: Regenerate ModCache
         env:
-          LUA_PATH: ../runtime/lua/?.lua;../runtime/lua/?/init.lua
+          LUA_PATH: ../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua
           REGENERATE_MOD_CACHE: 1
-        run: cd src; luajit HeadlessWrapper.lua
+          # The committed cache is upstream's: regenerate with the fork's mod patterns off
+          SLOP_UPSTREAM_MODCACHE: 1
+        # Delete the cache first, so the check fails if Path of Building could not start and write a new one
+        run: rm src/Data/ModCache.lua; cd src; luajit HeadlessWrapper.lua
       - run: git config --global --add safe.directory $(pwd)
       - name: Check if the generated ModCache is different
-        run: git diff --exit-code src/Data/ModCache.lua
+        run: git diff --exit-code -- src/Data/ModCache.lua

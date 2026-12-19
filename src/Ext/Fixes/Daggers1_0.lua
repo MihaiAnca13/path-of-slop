@@ -22,10 +22,8 @@ local BASE_MAXIMUM_DARKNESS = 30
 local OPTIONS = {
 	-- When In Combat, after the Ambushing option (or PoB's Stealth options)
 	{ after = { "conditionAmbushing", "conditionStealthBrokenRecently" }, options = {
-		{ var = "multiplierDarknessExpended", type = "count", label = "Darkness expended when Ambushing:", ifSkill = AMBUSHING_SKILLS, tooltip = "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended.\nThe default maximum is "..BASE_MAXIMUM_DARKNESS.." Darkness. Darkness comes from Remnants and from Impaling targets Engulfed in Darkness.\nCounts when the Attack is Ambushing: tick \"Is the Attack Ambushing?\" too.", apply = function(val, modList, enemyModList)
-			modList:NewMod("Multiplier:DarknessExpended", "BASE", val, "Config")
-			modList:NewMod("Damage", "MORE", 2, "Darkness", ModFlag.Attack, 0, { type = "Multiplier", var = "DarknessExpended" }, { type = "Condition", var = "Ambushing" }, { type = "Condition", var = "Combat" })
-		end },
+		{ var = "multiplierDarknessExpended", type = "countAllowZero", label = "Darkness expended when Ambushing:", ifSkill = AMBUSHING_SKILLS, tooltip = "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended.\nLeave blank for your maximum Darkness: "..BASE_MAXIMUM_DARKNESS.." by default, plus modifiers (+X to Maximum Darkness).\nDarkness comes from Remnants and from Impaling targets Engulfed in Darkness.\nCounts when the Attack is Ambushing: tick \"Is the Attack Ambushing?\" too." },
+		{ var = "multiplierShadowcloakStacks", type = "countAllowZero", label = "# of Shadowcloak stacks:", ifMod = "ShadowcloakPerRemnant", tooltip = "Dark Fortune: Darkness Remnants you create also grant 5 Shadowcloak.\nShadowcloak is a stacking Buff with infinite duration: each stack causes you to take -1 Pre-mitigation Physical Damage from Hits.\nYou lose stacks equal to the amount of damage that was Mitigated." },
 	} },
 	-- Skill Options, after PoB's Empowered option
 	{ after = { "conditionEmpowered" }, options = {

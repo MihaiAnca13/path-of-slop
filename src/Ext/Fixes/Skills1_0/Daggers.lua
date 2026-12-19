@@ -64,6 +64,7 @@ return {
 			poisons_you_inflict_can_stack_infintely = function()
 				return {
 					flag("PoisonCanStack"),
+					flag("NecroticPoison"),
 					{ mod("PoisonStacks", "OVERRIDE", nil), value = math.huge },
 				}
 			end,
