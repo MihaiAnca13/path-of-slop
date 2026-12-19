@@ -48,7 +48,9 @@ jobs:
           # - TestPassiveSpec_spec ("saves and restores multiple-choice variant overrides"): still expects Path
           #   Seeker to be a variant; the 1.0 tree now uses separate choice nodes. Reproduced on clean upstream
           #   dev at 2e216b11f (2026-12-19), without the fork's extensions.
-          known_broken="spec/System/TestPassiveSpec_spec.lua spec/System/TestSkills_spec.lua spec/System/TestIdolatry_spec.lua spec/System/TestItemParse_spec.lua spec/System/TestItemsTab_spec.lua"
+          # - TestTreeTab_spec (the variant popup and its tooltip): the same obsolete Path Seeker fixture
+          #   passes no variants to ModifyVariantPopup. Both errors reproduced on clean upstream 2e216b11f.
+          known_broken="spec/System/TestTreeTab_spec.lua spec/System/TestPassiveSpec_spec.lua spec/System/TestSkills_spec.lua spec/System/TestIdolatry_spec.lua spec/System/TestItemParse_spec.lua spec/System/TestItemsTab_spec.lua"
           index=0
           found=0
           for spec in $(find spec/System -name '*_spec.lua' | sort); do
