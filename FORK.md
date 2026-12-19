@@ -112,6 +112,12 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     as the attack time 1.0 adds to Spiral Volley, Escape Shot and Plasma Blast, and map the stats 1.0 renamed. In
     1.0 a crossbow skill pays its cost on each shot, not on reload: two lines marked `-- Path of Slop #63` in
     `src/Modules/CalcOffence.lua` do that. Spec: `spec/System/TestSlopData1_0_Ranged_spec.lua`.
+  - 1.0's new and changed supports (#65): `Tune/Supports.lua` maps the stats 1.0 added or renamed, which the
+    export leaves without a map, so those supports change the numbers as their text says. Conditions PoB had no
+    option for (a Fire Infusion, Stun buildup, Honed Edge stacks, Jolts on the enemy and a few more) are on the
+    Configuration tab, from `Tune/SupportsConfig.lua`; they show only while a support in the build uses them. The
+    hook is one line marked `-- Path of Slop #65` in `src/Modules/ConfigOptions.lua`. Spec:
+    `spec/System/TestSlopData1_0_Supports_spec.lua`.
 
 ## Fork fixes
 

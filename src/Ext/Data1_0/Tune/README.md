@@ -19,6 +19,9 @@ them. Anything a person adds or corrects goes here instead: one file per 1.0 ski
 A later file sees what the earlier ones changed. A file that isn't in the list isn't loaded: add it to `TUNES` in
 `../Overlay.lua`.
 
+`SupportsConfig.lua` (#65) isn't one of these: it adds Configuration tab options that `Supports.lua`'s conditions
+need, and `src/Modules/ConfigOptions.lua` loads it.
+
 ## What a file looks like
 
 A file returns a table with up to four functions. Each runs once, while PoB starts, after the 1.0 data of its kind
