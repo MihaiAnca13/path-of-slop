@@ -93,8 +93,30 @@ Without the game, the game-art tests pass without doing anything and the window 
 
 ## Checking the window
 
-The window has no automated tests, so look at it. Start it with a debugging port and drive it over the
-Chrome DevTools Protocol (screenshots, clicks, `Runtime.evaluate`):
+The window's logic is tested (`npm test` in `app/`), but nothing tests what it looks like on screen. So look at
+it, and click through it.
+
+On Linux both are done with the tools in `app/tools/`, without touching the desktop:
+
+```
+app/tools/window-shot --widths 1600,5120 --out /tmp/shots     # a picture at each width
+app/tools/window-drive --size 5120x1300 --out /tmp/shots \
+    shot start hover .dock-tab click .dock-tab wait 300 shot open \
+    eval 'return document.querySelectorAll(".dv-groupview").length'
+```
+
+- `window-shot` draws the window on a hidden X display (Xvfb) and screenshots it with ImageMagick. Needs
+  `xvfb`, `imagemagick`, `xdotool`.
+- `window-drive` drives a real window over WebDriver (`cargo install tauri-driver`, plus `webkit2gtk-driver`
+  from apt). Steps are `size`, `shot`, `click`, `hover`, `keys`, `eval`, `wait` and `reload`; `eval` prints
+  what the script *returns*, so write `return ...`.
+- Set the size with `--size` (before the build opens) when you want the arrangement for that width: the
+  arrangement only follows the width while the user hasn't arranged anything, and `--forget-layouts` forgets
+  a saved one. Resizing a window that has already drawn can leave the tree without its node icons on this
+  software-GL setup.
+- Both start a dev server if one isn't running, and the window finds `src/` and `runtime/` by itself.
+
+On Windows, drive it over the Chrome DevTools Protocol instead (screenshots, clicks, `Runtime.evaluate`):
 
 ```
 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" npx tauri dev --release
@@ -108,6 +130,8 @@ Inspector on the window of `npm run app`.
   open, so resize, act and take the screenshot in one connection.
 - Check wide layouts too (for example 5120 px wide): people run it full screen on ultrawide monitors.
 - Saving a Rust file restarts the window, and the connection with it.
+
+Without Path of Exile 2 on the machine the screenshots show the text look, not the game's.
 
 Put the screenshots in the pull request.
 

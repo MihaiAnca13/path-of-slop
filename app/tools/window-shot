@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Takes screenshots of the Path of Slop window at a range of widths.
+
+    ./app/tools/window-shot --widths 1100,2560,5120 --out app/screenshots
+
+It starts Xvfb, Vite for a development build and the program itself, waits for the window to draw, resizes it
+to each width and captures it with ImageMagick. The files are named after the width and height
+(`shot-1100x960.png`) and their paths are printed.
+"""
+
+import argparse
+import shutil
+import sys
+import time
+
+from window_harness import DEFAULT_BINARY, Harness
+
+SHOT_HEIGHT = 960
+INSTALL = {
+    "Xvfb": "sudo apt install xvfb",
+    "import": "sudo apt install imagemagick",
+    "identify": "sudo apt install imagemagick",
+    "xdotool": "sudo apt install xdotool",
+    "node": "Node.js 22 from nodejs.org or nvm",
+    "npm": "Node.js 22 from nodejs.org or nvm",
+}
+
+
+def require(window: Harness) -> None:
+    needed = ["Xvfb", "import", "identify", "xdotool"] + (["node", "npm"] if window.vite else [])
+    for tool in needed:
+        if shutil.which(tool) is None:
+            sys.exit(f"{tool} is missing: {INSTALL[tool]}")
+    if not window.binary.is_file():
+        sys.exit(f"no program at {window.binary}: build it with `npm run app` in app/")
+
+
+def main() -> None:
+    args = parse()
+    widths = [int(width) for width in args.widths.split(",")]
+    window = Harness(out=args.out, width=max(widths), height=args.height, binary=args.binary)
+    require(window)
+    started = time.monotonic()
+    try:
+        window.start()
+        window.wait_ready(args.timeout)
+        for width in widths:
+            window.resize(width, SHOT_HEIGHT)
+            time.sleep(1)  # the arrangement follows the window's width on the next frame
+            print(window.shot(f"shot-{width}x{SHOT_HEIGHT}"))
+    except RuntimeError as error:
+        sys.exit(str(error))
+    finally:
+        if args.keep_open:
+            print(
+                f"left running on {window.display}: stop it with `pkill -f 'Xvfb {window.display}'`"
+                " and `pkill -f 'vite|path-of-slop'`"
+            )
+        else:
+            window.stop()
+    print(f"{len(widths)} screenshot{'s' if len(widths) > 1 else ''} in {time.monotonic() - started:.0f} s")
+
+
+def parse() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Starts Path of Slop on a hidden X display and takes a picture of its window at each width."
+        " It starts Xvfb, Vite for a development build and the program itself, then shuts them down at the end."
+        " This machine has no Path of Exile 2 install, so the pictures show the panes' text look, without the game's art."
+    )
+    parser.add_argument("--widths", default="1100,1600,2560,5120", help="window widths to capture, comma separated")
+    parser.add_argument("--height", type=int, default=1080, help="height of the Xvfb screen")
+    parser.add_argument("--out", default="app/screenshots", help="folder for the pictures, the log and the window's data")
+    parser.add_argument("--binary", default=str(DEFAULT_BINARY), help="the program to run")
+    parser.add_argument("--timeout", type=int, default=120, help="seconds to wait for the window to draw")
+    parser.add_argument("--keep-open", action="store_true", help="leave the display, Vite and the program running")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    main()

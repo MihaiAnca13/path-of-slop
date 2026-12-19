@@ -67,7 +67,9 @@ per core).
 
 - Rust: `cargo test --release --workspace` in `app/`. The game-art tests use the game when it is installed and
   pass without doing anything when it isn't.
-- TypeScript: `npm run build` in `app/` (type check, then bundle).
+- TypeScript: `npm run build` in `app/` (type check, then bundle), and `npm test` for the window's own logic:
+  the layout table, the saved layouts, the tree's ranking, the gem picker's sums, and that the commands the
+  window asks for are the ones the program answers.
 - Lua specs: with Docker running, from Git Bash at the repository root:
 
   ```
@@ -77,8 +79,10 @@ per core).
 
   Leave out the spec path to run them all (slow). CI runs them all, and builds the window, on every pull request,
   so locally the specs your change touches are usually enough.
-- The window has no automated tests. Say in your pull request what you clicked through to check it.
-  [AGENTS.md](../AGENTS.md#checking-the-window) shows how to drive the window over the DevTools protocol.
+- Nothing tests what the window looks like on screen, so look at it yourself. Say in your pull request what
+  you clicked through to check it, and put the screenshots in the pull request.
+  [AGENTS.md](../AGENTS.md#checking-the-window) shows how: two tools in `app/tools/` do it on Linux without
+  touching your desktop, and Windows still uses the DevTools protocol.
 
 CI runs the Rust tests, the type check, a licence check and all Lua specs on every pull request.
 

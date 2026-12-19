@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Drives the Path of Slop window: clicks, hovers, keys, JavaScript and screenshots, in a real window.
+
+It starts its own display (Xvfb), the dev server the window loads from, and `tauri-driver` with WebKit's
+WebDriver, then runs the steps given after the options, one after the other.
+
+    app/tools/window-drive --out /tmp/shots \\
+        size 1600x960 \\
+        shot start \\
+        click ".dock-tab" \\
+        eval "return document.title" \\
+        shot after
+
+Steps:
+    size WxH            resize the window
+    shot NAME           save a screenshot to <out>/NAME.png
+    click SELECTOR      click the first element that matches the CSS selector
+    hover SELECTOR      move the pointer to the middle of the first element that matches
+    keys TEXT           type into whatever has the focus
+    eval JS             run JavaScript in the page and print what it returns, as JSON
+    wait MS             do nothing for a while
+    reload              load the page again, as after changing a setting
+
+The run stops at the first step that fails, and says which one. The window is the one this machine has: its
+own build open, or the sample build when it has none, with the arrangements it has saved. `--forget-layouts`
+starts with the arrangement for the window's width instead, which is what a screenshot of a wide window wants.
+
+Needs `tauri-driver` (`cargo install tauri-driver`), `WebKitWebDriver` (`sudo apt install webkit2gtk-driver`)
+and `Xvfb` (`sudo apt install xvfb`), and the window built: `cd app && npm run app` once.
+"""
+
+import argparse
+import base64
+import json
+import os
+import pathlib
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+APP = pathlib.Path(__file__).resolve().parent.parent
+BINARY = APP / "target" / "debug" / "path-of-slop"
+DEV_URL = "http://localhost:1420/"
+
+# The build the repository comes with is always in the list, so a window with nothing open can open it
+LISTED = "return document.querySelectorAll('button.build').length > 0;"
+OPEN_SAMPLE = """const button = [...document.querySelectorAll("button.build")].find((each) => each.textContent.includes("Sample build"));
+if (button) button.click();
+return !!button;"""
+IN_THE_WINDOW = "return !!document.querySelector('.dv-dockview');"
+FORGET_LAYOUTS = """localStorage.removeItem("pob.layouts.v1");
+localStorage.removeItem("pob.layout.v1");
+location.reload();
+return true;"""
+
+
+def missing(program: str, install: str) -> str:
+    return f"{program} is not on PATH: {install}"
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def answering(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=1):
+            return True
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def until(ready, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if ready():
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def wait_until(ready, timeout: float, what: str) -> None:
+    if not until(ready, timeout):
+        raise SystemExit(f"{what} did not come up in {timeout:.0f} s")
+
+
+class Window:
+    """A window on a display of its own, driven over WebDriver."""
+
+    def __init__(self, binary: pathlib.Path, timeout: float = 120):
+        self.binary = binary
+        self.timeout = timeout
+        self.processes: list[subprocess.Popen] = []
+        self.session = ""
+        self.port = free_port()
+        self.out = APP / "screenshots"
+
+    def __enter__(self) -> "Window":
+        environment = os.environ | {
+            "GDK_BACKEND": "x11",
+            "LIBGL_ALWAYS_SOFTWARE": "1",
+        }
+        # Xvfb picks a display no other has and says which. -noreset keeps it up while nothing draws on it yet
+        read, write = os.pipe()
+        xvfb = subprocess.Popen(
+            ["Xvfb", "-displayfd", str(write), "-noreset", "-screen", "0", "5400x1400x24"],
+            pass_fds=(write,),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        os.close(write)
+        self.processes.append(xvfb)
+        number = os.read(read, 8).decode().strip() if select.select([read], [], [], self.timeout)[0] else ""
+        os.close(read)
+        if not number:
+            raise SystemExit("Xvfb did not give a display to draw on")
+        environment["DISPLAY"] = f":{number}"
+
+        # The dev build asks vite for the page; one already running is the same page
+        if not answering(DEV_URL):
+            self.processes.append(self.start(["npm", "run", "dev"], environment))
+            wait_until(lambda: answering(DEV_URL), 60, "the dev server")
+
+        self.processes.append(self.start(["tauri-driver", "--port", str(self.port)], environment))
+        wait_until(lambda: answering(f"http://127.0.0.1:{self.port}/status"), 30, "tauri-driver")
+        self.session = self.call("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "wry", "tauri:options": {"application": str(self.binary)}}}})["sessionId"]
+        return self
+
+    def __exit__(self, *_):
+        if self.session:
+            try:
+                self.call("DELETE", "", timeout=10)
+            except (urllib.error.URLError, OSError):
+                pass
+        for process in reversed(self.processes):
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+        for process in reversed(self.processes):
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+
+    def start(self, command: list[str], environment: dict) -> subprocess.Popen:
+        return subprocess.Popen(command, cwd=APP, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def call(self, method: str, path: str, body=None, timeout: float = 120):
+        # A session's own commands hang off its id; making one is the exception
+        url = f"http://127.0.0.1:{self.port}" + (f"/session/{self.session}{path}" if self.session else path)
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            return json.load(answer)["value"]
+
+    def script(self, source: str):
+        return self.call("POST", "/execute/sync", {"script": source, "args": []})
+
+    def element(self, selector: str) -> str:
+        try:
+            found = self.call("POST", "/element", {"using": "css selector", "value": selector})
+        except urllib.error.HTTPError:
+            raise SystemExit(f"nothing in the window matches {selector!r}") from None
+        return found["element-6066-11e4-a52e-4f735466cecf"]
+
+    def centre(self, selector: str) -> tuple[int, int]:
+        box = self.call("GET", f"/element/{self.element(selector)}/rect")
+        return int(box["x"] + box["width"] / 2), int(box["y"] + box["height"] / 2)
+
+    def open_a_build(self) -> None:
+        """A build in the window: the one it opened itself, or the sample from the list when it has none."""
+        if not until(lambda: self.script(IN_THE_WINDOW), 20):
+            wait_until(lambda: self.script(LISTED), 60, "the list of builds")
+            if not self.script(OPEN_SAMPLE):
+                raise SystemExit("the window lists no sample build: is this run inside the repository?")
+            wait_until(lambda: self.script(IN_THE_WINDOW), 90, "the panes")
+
+    def shot(self, name: str) -> pathlib.Path:
+        self.out.mkdir(parents=True, exist_ok=True)
+        path = self.out / f"{name}.png"
+        path.write_bytes(base64.b64decode(self.call("GET", "/screenshot")))
+        return path
+
+
+def resize(window: Window, size: str) -> None:
+    width, height = (int(part) for part in size.split("x"))
+    window.call("POST", "/window/rect", {"width": width, "height": height, "x": 0, "y": 0})
+    time.sleep(1)
+
+
+def step(window: Window, kind: str, value: str) -> None:
+    if kind == "size":
+        resize(window, value)
+    elif kind == "shot":
+        print(window.shot(value))
+    elif kind == "click":
+        window.call("POST", f"/element/{window.element(value)}/click", {})
+    elif kind == "hover":
+        x, y = window.centre(value)
+        pointer = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [{"type": "pointerMove", "duration": 100, "x": x, "y": y}]}
+        window.call("POST", "/actions", {"actions": [pointer]})
+        time.sleep(0.2)
+    elif kind == "keys":
+        keys = [{"type": "keyDown", "value": character} for character in value] + [{"type": "keyUp", "value": character} for character in reversed(value)]
+        window.call("POST", "/actions", {"actions": [{"type": "key", "id": "keys", "actions": keys}]})
+    elif kind == "eval":
+        print(json.dumps(window.script(value)))
+    elif kind == "wait":
+        time.sleep(int(value) / 1000)
+    elif kind == "reload":
+        window.call("POST", "/refresh", {})
+        time.sleep(3)
+    else:
+        raise SystemExit(f"no step called {kind!r}")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("steps", nargs="+", metavar="STEP", help="what to do in the window, in order")
+    parser.add_argument("--out", default=str(APP / "screenshots"), help="where screenshots go (default: app/screenshots)")
+    parser.add_argument("--binary", default=str(BINARY), help="the program to drive (default: the debug build)")
+    parser.add_argument("--size", help="the window's size before a build is opened, as WxH: the arrangement follows it")
+    parser.add_argument("--wait", type=float, default=8, help="seconds to let the window draw before the first step (default: 8)")
+    parser.add_argument("--forget-layouts", action="store_true", help="start with the arrangement for the window's width, not the one saved")
+    options = parser.parse_args(argv)
+
+    for program, install in [("Xvfb", "sudo apt install xvfb"), ("tauri-driver", "cargo install tauri-driver"), ("WebKitWebDriver", "sudo apt install webkit2gtk-driver")]:
+        if not shutil.which(program):
+            raise SystemExit(missing(program, install))
+    binary = pathlib.Path(options.binary)
+    if not binary.exists():
+        raise SystemExit(f"no program at {binary}: build it first (npm run app, or npm run tauri -- build --debug --no-bundle)")
+
+    steps = []
+    arguments = iter(options.steps)
+    for kind in arguments:
+        try:
+            steps.append((kind, next(arguments)))
+        except StopIteration:
+            raise SystemExit(f"{kind} needs something after it") from None
+
+    with Window(binary) as window:
+        window.out = pathlib.Path(options.out)
+        time.sleep(options.wait)
+        if options.size:
+            resize(window, options.size)
+        window.open_a_build()
+        if options.forget_layouts:
+            window.script(FORGET_LAYOUTS)
+            time.sleep(3)
+            window.open_a_build()
+        for kind, value in steps:
+            try:
+                step(window, kind, value)
+            except urllib.error.HTTPError as error:
+                raise SystemExit(f"{kind} {value!r} failed: the window answered {error.code} {error.reason}") from None
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
