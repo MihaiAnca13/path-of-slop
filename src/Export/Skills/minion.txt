@@ -52,7 +52,7 @@ return function(skills, mod, flag, skill)
 
 #skill ShatteringRoarSkeletalBruteMinion
 #set ShatteringRoarSkeletalBruteMinion
-#flags hit duration warcry
+#flags area duration warcry hit
 #mods
 #skillEnd
 
@@ -73,13 +73,13 @@ return function(skills, mod, flag, skill)
 #flags spell projectile
 #mods
 #set FrostBoltSkeletonMageMinionExplosion
-#flags area hit
+#flags area projectile spell
 #mods
 #skillEnd
 
 #skill IceArmourSkeletonMageMinion
 #set IceArmourSkeletonMageMinion
-#flags spell duration
+#flags area spell duration
 #mods
 #skillEnd
 
@@ -91,7 +91,7 @@ return function(skills, mod, flag, skill)
 
 #skill FireBombSkeletonMinion
 #set FireBombSkeletonMinion
-#flags attack area duration
+#flags attack area projectile
 #mods
 #set FireBombBurningGroundSkeletonMinion
 #flags
@@ -100,7 +100,7 @@ return function(skills, mod, flag, skill)
 
 #skill DestructiveLinkSkeletonBombadierMinion
 #set DestructiveLinkSkeletonBombadierMinion
-#flags area spell
+#flags area attack
 #mods
 #skillEnd
 
@@ -181,7 +181,7 @@ skills["MinionInstability"] = {
 #addSkillTypes Melee MeleeSingleTarget Area
 #skill GAAnimateWeaponQuarterstaffSweep Quarterstaff Sweep
 #set GAAnimateWeaponQuarterstaffSweep
-#flags attack melee
+#flags attack melee area
 #mods
 #skillEnd
 
@@ -198,15 +198,30 @@ skills["MinionInstability"] = {
 #mods
 #skillEnd
 
-#skill LivingLightningZap Zap
-#set LivingLightningZap
+#skill LivingLightningZapAttack Living Bolt (Attack)
+#set LivingLightningZapAttack
 #flags attack melee chaining
-statMap = {
-	["living_lightning_damage_+%_final_per_additional_hit"] = {
-		mod("Damage", "MORE", nil),
-		div = 3/2, --Average over 3 hits
-	},
-},
+#baseMod skill("timeOverride", 0.001, { type = "Multiplier", var = "LivingLightningAttackTime" })
+#mods
+#skillEnd
+
+#skill LivingLightningZapSpell Living Bolt (Spell)
+#set LivingLightningZapSpell
+#flags spell chaining
+#baseMod skill("timeOverride", 0.001, { type = "Multiplier", var = "LivingLightningAttackTime" })
+#mods
+#skillEnd
+
+#skill LivingLightningZapAttackTwo Living Bolt (Attack)
+#set LivingLightningZapAttackTwo
+#flags attack melee chaining
+#baseMod skill("timeOverride", 0.001, { type = "Multiplier", var = "LivingLightningAttackTime" })
+#mods
+#skillEnd
+
+#skill LivingLightningZapSpellTwo Living Bolt (Spell)
+#set LivingLightningZapSpellTwo
+#flags spell chaining
 #baseMod skill("timeOverride", 0.001, { type = "Multiplier", var = "LivingLightningAttackTime" })
 #mods
 #skillEnd
@@ -344,7 +359,7 @@ statMap = {
 
 #skill ApplyTangmazuSwarmAuraPlayer
 #set ApplyTangmazuSwarmAuraPlayer
-#flags spell area
+#flags area aura
 statMap = {
 	["flock_damage_over_time_+%_final_per_tangmazu_raven_in_owners_flock"] = {
 		mod("Damage", "MORE", nil, ModFlag.Dot, 0, { type = "Multiplier", var = "MistRavenCount", actor = "parent" }),

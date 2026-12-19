@@ -518,8 +518,17 @@ local function runBuilder(build, control, pending, group, watchActives)
 			end
 			return env, ...
 		end
-		calcsModule.initEnv = function(...)
-			return keep(initEnv(...))
+		calcsModule.initEnv = function(initBuild, mode, override, specEnv, ...)
+			-- PoB's fast pass works in the environment of the gem before it (fastEnv in Calcs.lua) and picks a main
+			-- skill only when the group has one (CalcSetup.lua), so a gem PoB makes no skill of would keep the skill
+			-- of the gem before it and get that gem's number. Without that skill PoB takes its default attack, as it
+			-- does on its first pass and when the gem goes into the build. With accelerate.skills PoB doesn't set
+			-- the skills up again and needs the one it has.
+			local last = watching and specEnv and specEnv.env
+			if last and not (specEnv.accelerate and specEnv.accelerate.skills) then
+				last.player.mainSkill = nil
+			end
+			return keep(initEnv(initBuild, mode, override, specEnv, ...))
 		end
 	end
 	local calcOne = control.CalcOutputWithThisGem
@@ -588,7 +597,8 @@ end
 -- The stat is the build's main skill's, or with `measure` "group" the socket's group's as if it were the main one.
 -- `ids` must all be of the socket's kind (gems.candidates); any slice of them can be asked for, in any order.
 -- A gem that can't work there is usable = false with PoB's reason: a support that supports none of the group's skills
--- (value: the stat as it is), an active gem whose skill PoB disables (value: what PoB worked out, often 0), or a gem
+-- (value: the stat as it is), an active gem whose skill PoB disables (value: what PoB worked out, often 0), an
+-- active gem PoB makes no skill of (value: the stat of PoB's default attack, which the group is left with), or a gem
 -- PoB's list doesn't offer at this gem level (value: the stat as it is).
 function Gems.Run(build, request)
 	if type(request.ids) ~= "table" then

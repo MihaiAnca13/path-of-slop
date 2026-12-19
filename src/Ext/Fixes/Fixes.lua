@@ -14,10 +14,10 @@ local Fixes = { }
 -- Fixes that upstream code calls many times are loaded once, here
 local Traps = LoadModule("Ext/Fixes/Traps") -- #60
 
--- Classes/PassiveTree.lua, when it has read a tree file and before it builds the tree's nodes. tree.treeVersion
--- is the tree's version ("1_0"), tree.nodes the nodes as the file has them.
-function Fixes.TreeRead(tree)
-	LoadModule("Ext/Fixes/PassiveIds")(tree) -- #68
+-- Modules/Main.lua, when it has loaded Data/ModCache.lua into the mod parser's cache. cache has, for every line
+-- upstream's parser has met, { the mods it made, the text it left over }.
+function Fixes.ModCacheLoaded(cache)
+	LoadModule("Ext/Fixes/ModCacheLines")(cache) -- #104
 end
 
 -- Modules/ConfigOptions.lua, with its list of Configuration options, before it returns the list

@@ -470,6 +470,29 @@ describe("Engine gems", function()
 		end
 	end)
 
+	it("gives a gem PoB makes no skill of the same value whatever was worked out before it", function()
+		-- PoB's fast pass would leave it the skill, and so the number, of the gem before it (Ext/Engine/Gems.lua)
+		local group = build.mainSocketGroup
+		local options = { stat = "AverageDamage" }
+		local _, whole = rank(group, 1, options)
+		local best, none = whole.rows[1], nil
+		for _, row in ipairs(whole.rows) do
+			if row.reason == "PoB makes no skill of it in this group" then
+				none = row
+				break
+			end
+		end
+		assert.is_true(best.usable)
+		assert.is_truthy(none, "PoB makes a skill of every active gem now: this needs another case")
+		assert.are_not.equal(best.value, none.value)
+		options.ids = { none.id }
+		local _, alone = rank(group, 1, options)
+		assert.are.same(none, alone.rows[1])
+		options.ids = { best.id, none.id }
+		local _, after = rank(group, 1, options)
+		assert.are.same(none, rowsById(after.rows)[none.id])
+	end)
+
 	it("never mixes active gems and supports, and says why a gem can't be used", function()
 		local group, slot = newSocket()
 		local supports, supportRun = rank(group, slot)

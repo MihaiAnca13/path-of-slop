@@ -903,6 +903,7 @@ function Manager:MaterializeNext(build)
 	end
 	self.materializing = true
 	link.importing = true
+	local popupsBefore = self:PopupCount()
 	local ok, err = pcall(function()
 		local model, decoded = self:LoadModel(store, entry.id)
 		if not model then
@@ -921,6 +922,7 @@ function Manager:MaterializeNext(build)
 			error(updateErr or "couldn't write the snapshot's build")
 		end
 	end)
+	self:ClosePopupsSince(popupsBefore)
 	self:AfterImport(build, link)
 	self.materializing = false
 	self.pendingCache[charKey] = nil
@@ -942,6 +944,35 @@ function Manager:MaterializeNext(build)
 		build:SaveDBFile()
 	end
 	return true
+end
+
+-- How many popups PoB has open; nil when this Manager has no PoB window to ask.
+function Manager:PopupCount()
+	local popups = self.main and self.main.popups
+	return popups and #popups
+end
+
+-- PoB's importer reports some things in a popup ("Unrecognised Gems", since PoB 0.26.0). A snapshot is imported in
+-- the background, and nothing is imported while a popup is open (BuildLink:OnFrame), so a popup left by one
+-- import would hold back every later snapshot until the player closed it. This closes the popups opened since
+-- `before` (what Manager:PopupCount gave before the import) and writes what they said to the console.
+function Manager:ClosePopupsSince(before)
+	local popups = self.main and self.main.popups
+	if not (popups and before) then
+		return
+	end
+	while #popups > before do
+		local popup = popups[1]
+		local said = { }
+		-- The message's lines are the popup's numbered controls, in order; its button has a name instead
+		for _, control in ipairs(popup.controls or { }) do
+			if type(control.label) == "string" then
+				table.insert(said, control.label)
+			end
+		end
+		ConPrintf("LiveSync: closed PoB's popup \"%s\": %s", tostring(popup.title), table.concat(said, " | "))
+		self.main:ClosePopup()
+	end
 end
 
 -- After an import: the import marks the tree and items as edited; keep the build unsaved without that counting as an edit.
@@ -966,7 +997,9 @@ function Manager:RestoreBuild(build, store)
 	if decoded then
 		self.materializing = true
 		link.importing = true
+		local popupsBefore = self:PopupCount()
 		local ok, err = pcall(self.Importer.Apply, build, decoded.character or decoded)
+		self:ClosePopupsSince(popupsBefore)
 		self:AfterImport(build, link)
 		self.materializing = false
 		if ok then

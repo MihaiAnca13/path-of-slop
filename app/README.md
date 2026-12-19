@@ -667,8 +667,9 @@ The game's pictures (`app/gameart/`): `install.rs` finds the game, `index.rs` re
 and `oodle.rs` unpack the blocks of the files asked for, `dds.rs` and `picture.rs` turn them into PNG, and
 `cache.rs` keeps what was made. Everything read from the game's files is checked before use: a damaged or
 changed file is an error, never a crash. Two tools use the crate on this PC's install: `examples/art.rs` tries
-it out, with timings, and `examples/passive_ids.rs` makes `src/Ext/Fixes/PassiveIds_1_0.lua`, the game's
-passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
+it out, with timings, and `examples/passive_ids.rs` writes the game's passive ids for a PoB tree as a Lua table.
+PoB's 1.0 tree lacked those ids until PoB 0.26.0, and a fix of the fork's put them on from that table; the tool
+is kept for a tree that comes without them.
 
 ## Tests
 

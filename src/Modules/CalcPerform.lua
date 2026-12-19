@@ -209,6 +209,139 @@ local legacies = {
 	},
 }
 
+-- Decay is a non-damaging debuff inflicted by some Chaos skills. Other skills remove it from the target
+-- to deal extra damage for as long as there is Decay left to remove.
+local decayDataKeys = { decayPerSecond = true, decayRemovedPerSecond = true }
+
+local function statSetHasDecayStat(statSet)
+	local function isDecayStat(stat)
+		for _, modOrGroup in ipairs(statSet.statMap[stat] or { }) do
+			for _, mod in ipairs(modOrGroup.name and { modOrGroup } or modOrGroup) do
+				if mod.name == "SkillData" and decayDataKeys[mod.value.key] then
+					return true
+				end
+			end
+		end
+	end
+	for _, stat in ipairs(statSet.stats or { }) do
+		if isDecayStat(stat) then
+			return true
+		end
+	end
+	for _, stat in ipairs(statSet.constantStats or { }) do
+		if isDecayStat(stat[1]) then
+			return true
+		end
+	end
+end
+
+-- Returns the skill data of the stat set that inflicts or removes Decay, even if another stat set is selected
+local function getDecaySkillData(env, activeSkill)
+	local skillData = activeSkill.skillData
+	if skillData.decayPerSecond or skillData.decayRemovedPerSecond then
+		return skillData
+	end
+	local activeEffect = activeSkill.activeEffect
+	local grantedEffect = activeEffect.grantedEffect
+	if not grantedEffect or grantedEffect.support or not grantedEffect.statSets then
+		return
+	end
+	local cache = activeSkill.decaySkillDataCache
+	if cache and cache.level == activeEffect.level and cache.quality == activeEffect.quality then
+		return cache.skillData
+	end
+	cache = { level = activeEffect.level, quality = activeEffect.quality }
+	for _, statSet in ipairs(grantedEffect.statSets) do
+		if statSetHasDecayStat(statSet) then
+			local modList = new("ModList")
+			calcs.mergeSkillInstanceMods(env, modList, activeEffect, statSet)
+			cache.skillData = { }
+			for _, value in ipairs(modList:List(activeSkill.skillCfg, "SkillData")) do
+				cache.skillData[value.key] = value.value
+			end
+			break
+		end
+	end
+	activeSkill.decaySkillDataCache = cache
+	return cache.skillData
+end
+
+-- Totals the Decay inflicted and removed per second by the player's skills, and how much of the time the enemy has Decay left
+-- Decay from multiple uses of the same skill does not stack
+local function doDecay(env)
+	local modDB = env.modDB
+	local output = env.player.output
+	local breakdown = env.player.breakdown
+	local inflictedBySkill, removedBySkill, skillOrder = { }, { }, { }
+	for _, activeSkill in ipairs(env.player.activeSkillList) do
+		local skillData = getDecaySkillData(env, activeSkill)
+		if skillData then
+			local id = activeSkill.activeEffect.grantedEffect.id
+			local inflicted = (skillData.decayPerSecond or 0) * calcLib.mod(activeSkill.skillModList, activeSkill.skillCfg, "DecayInflicted")
+			local removed = skillData.decayRemovedPerSecond or 0
+			activeSkill.decayInflicted = inflicted
+			activeSkill.decayRemoved = removed
+			if not inflictedBySkill[id] then
+				t_insert(skillOrder, { id = id, name = activeSkill.activeEffect.grantedEffect.name })
+			end
+			inflictedBySkill[id] = m_max(inflictedBySkill[id] or 0, inflicted)
+			removedBySkill[id] = m_max(removedBySkill[id] or 0, removed)
+		end
+	end
+	local extraInflicted = modDB:Sum("BASE", nil, "DecayInflictedPerSecond")
+	local totalInflicted, totalRemoved = extraInflicted, 0
+	for _, skill in ipairs(skillOrder) do
+		totalInflicted = totalInflicted + inflictedBySkill[skill.id]
+		totalRemoved = totalRemoved + removedBySkill[skill.id]
+	end
+	if totalInflicted == 0 and totalRemoved == 0 and not modDB:Flag(nil, "EnemyAlwaysDecayed") then
+		return
+	end
+	output.DecayInflictedTotal = totalInflicted
+	output.DecayRemovedTotal = totalRemoved
+	local uptime
+	if modDB:Flag(nil, "EnemyAlwaysDecayed") then
+		uptime = 1
+	elseif totalRemoved > 0 then
+		uptime = m_min(totalInflicted / totalRemoved, 1)
+	else
+		uptime = totalInflicted > 0 and 1 or 0
+	end
+	output.DecayUptimeRatio = uptime * 100
+	if uptime > 0 then
+		env.enemyDB.conditions["Decayed"] = true
+	end
+	modDB:NewMod("DecayInteraction", "FLAG", true, "Decay")
+	if breakdown then
+		breakdown.DecayInflictedTotal = { }
+		for _, skill in ipairs(skillOrder) do
+			if inflictedBySkill[skill.id] > 0 then
+				t_insert(breakdown.DecayInflictedTotal, s_format("%.1f ^8(%s)", inflictedBySkill[skill.id], skill.name))
+			end
+		end
+		if extraInflicted > 0 then
+			t_insert(breakdown.DecayInflictedTotal, s_format("%.1f ^8(from other sources)", extraInflicted))
+		end
+		t_insert(breakdown.DecayInflictedTotal, s_format("= %.1f ^8per second", totalInflicted))
+		breakdown.DecayRemovedTotal = { }
+		for _, skill in ipairs(skillOrder) do
+			if removedBySkill[skill.id] > 0 then
+				t_insert(breakdown.DecayRemovedTotal, s_format("%.1f ^8(%s)", removedBySkill[skill.id], skill.name))
+			end
+		end
+		t_insert(breakdown.DecayRemovedTotal, s_format("= %.1f ^8per second", totalRemoved))
+		if modDB:Flag(nil, "EnemyAlwaysDecayed") then
+			breakdown.DecayUptimeRatio = { "100% ^8(enemy is always Decayed)" }
+		elseif totalRemoved > 0 then
+			breakdown.DecayUptimeRatio = {
+				s_format("%.1f ^8(Decay inflicted per second)", totalInflicted),
+				s_format("/ %.1f ^8(Decay removed per second)", totalRemoved),
+				s_format("= %d%% ^8(capped at 100%%)", output.DecayUptimeRatio),
+			}
+		end
+	end
+end
+
 -- Merge keystone modifiers
 ---@param env Env
 local function mergeKeystones(env)
@@ -728,6 +861,11 @@ local function doActorMisc(env, actor)
 			modDB:NewMod("Multiplier:UnholyMightMagnitude", "BASE", 100, "Unholy Might") -- Unholy Might Magnitude has to be implemented via Multiplier, because some stat data (Mana) is not yet available here for "perStat" mods
 			modDB:NewMod("DamageGainAsChaos", "BASE", 0.3 * effect, "Unholy Might", { type = "Multiplier", var = "UnholyMightMagnitude" })
 		end
+		if modDB:Flag(nil, "Mysticism") then
+			local effect = m_floor(15 * (1 + modDB:Sum("INC", nil, "BuffEffectOnSelf", "MysticismEffect") / 100))
+			modDB:NewMod("Damage", "MORE", effect, "Mysticism", ModFlag.Spell)
+			modDB:NewMod("SpellCostESInsteadOfMana", "FLAG", true, "Mysticism")
+		end
 		if modDB:Flag(nil, "ChaoticMight") then
 			local effect = m_floor(30 * (1 + modDB:Sum("INC", nil, "BuffEffectOnSelf") / 100))
 			modDB:NewMod("PhysicalDamageGainAsChaos", "BASE", effect, "Chaotic Might")
@@ -782,6 +920,11 @@ local function doActorMisc(env, actor)
 			modDB:NewMod("Condition:CanWither", "FLAG", true, "Config")
 			local effect = modDB:Max(nil, "WitherEffectStack")
 			enemyDB:NewMod("DamageTakenOverTime", "INC", effect, "Withered", { type = "Multiplier", var = "WitheredStack", limit = 10 } )
+			local chaosHitEffect = modDB:Max(nil, "WitherChaosHitEffectStack")
+			if chaosHitEffect then
+				local playerStackLimit = enemyDB:Override(nil, "WitheredStacksFromYou") or 10
+				enemyDB:NewMod("ChaosDamageTaken", "INC", chaosHitEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
+			end
 		end
 		if modDB:Flag(nil, "Condition:CanInflictIncision") then
 			local effect = 10 * (1 + modDB:Sum("INC", nil, "IncisionEffect") / 100)
@@ -1347,8 +1490,8 @@ function calcs.perform(env, skipEHP)
 		end
 	end
 
-	local minionTypeCount, ammoTypeCount, grenadeTypeCount = 0, 0, 0
-	local minionCount, minionType, ammoType, grenadeType = { }, { }, { }, { }
+	local minionTypeCount, undeadMinionTypeCount, ammoTypeCount, grenadeTypeCount = 0, 0, 0, 0
+	local minionCount, minionType, undeadMinionType, ammoType, grenadeType = { }, { }, { }, { }, { }
 	for _, activeSkill in ipairs(env.player.activeSkillList) do
 		local skillFlags
 		if env.mode == "CALCS" then
@@ -1373,9 +1516,9 @@ function calcs.perform(env, skipEHP)
 			output.TotemsSummoned = modDB:Override(nil, "TotemsSummoned") or output.ActiveTotemLimit
 			enemyDB.multipliers["TotemsSummoned"] = m_max(output.TotemsSummoned or 0, enemyDB.multipliers["TotemsSummoned"] or 0)
 		end
-		-- The actual hexes as opposed to hex related skills all have the curse flag. TotemCastsWhenNotDetached is to remove blasphemy
+		-- TotemCastsWhenNotDetached is to remove blasphemy
 		-- Note that this doesn't work for triggers yet, insufficient support
-		if skillFlags.hex and skillFlags.curse and not activeSkill.skillTypes[SkillType.TotemCastsWhenNotDetached] and activeSkill.skillModList:Sum("BASE", nil, "MaxDoom") then
+		if skillFlags.hex and not activeSkill.skillTypes[SkillType.TotemCastsWhenNotDetached] and activeSkill.skillModList:Sum("BASE", nil, "MaxDoom") then
 			local hexDoom = modDB:Sum("BASE", nil, "Multiplier:HexDoomStack")
 			local maxDoom = activeSkill.skillModList:Sum("BASE", nil, "MaxDoom")
 			local doomEffect = activeSkill.skillModList:More(nil, "DoomEffect")
@@ -1461,11 +1604,20 @@ function calcs.perform(env, skipEHP)
 				end
 			end
 		end
-		if activeSkill.activeEffect.grantedEffect and activeSkill.skillTypes[SkillType.Minion] and activeSkill.skillTypes[SkillType.Persistent] and not minionType[activeSkill.activeEffect.grantedEffect.id] then
-			minionTypeCount = minionTypeCount + 1
-			minionType[activeSkill.activeEffect.grantedEffect.id] = true
+		if activeSkill.activeEffect.grantedEffect and activeSkill.skillTypes[SkillType.Minion] and activeSkill.skillTypes[SkillType.Persistent] then
+			local minionTypeId = activeSkill.activeEffect.grantedEffect.id
+			if not minionType[minionTypeId] then
+				minionTypeCount = minionTypeCount + 1
+				minionType[minionTypeId] = true
+			end
+			if activeSkill.skillTypes[SkillType.CreatesUndeadMinion] and not undeadMinionType[minionTypeId] then
+				undeadMinionTypeCount = undeadMinionTypeCount + 1
+				undeadMinionType[minionTypeId] = true
+			end
 		end
 		env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount
+		env.modDB.multipliers["PersistentUndeadMinionTypes"] = undeadMinionTypeCount
+		ConPrintf("minionTypes: %d, undeadMinionTypes %d", minionTypeCount, undeadMinionTypeCount)
 		if activeSkill.skillTypes[SkillType.CrossbowAmmoSkill] and not ammoType[activeSkill.activeEffect.grantedEffect.id] then
 			ammoTypeCount = ammoTypeCount + 1
 			ammoType[activeSkill.activeEffect.grantedEffect.id] = true
@@ -1697,6 +1849,14 @@ function calcs.perform(env, skipEHP)
 		return out
 	end
 
+	local function addFlaskGuard(type, item)
+		local percent = modDB:Sum("BASE", nil, "GuardFrom"..type.."FlaskRecovery")
+		if percent > 0 then
+			local recovery = item.flaskData[type:lower().."Total"] * (1 + modDB:Sum("INC", nil, "Flask"..type.."Recovery") / 100) * modDB:More(nil, "Flask"..type.."Recovery") * (1 + flaskDurInc / 100)
+			modDB:NewMod("GuardAbsorbRate", "BASE", 100, item.name)
+			modDB:NewMod("GuardAbsorbLimit", "MAX", recovery * percent / 100, item.name)
+		end
+	end
 
 	local function calcFlaskMods(item, baseName, buffModList, modList, onlyMinion, flaskBuffs, flaskBuffsPerBase, onlyRecovery, checkNonRecoveryFlasksForMinions, flaskBuffsNonPlayer, flaskBuffsPerBaseNonPlayer)
 			local flaskEffectInc = effectInc + item.flaskData.effectInc
@@ -1781,7 +1941,15 @@ function calcs.perform(env, skipEHP)
 			if item.base.flask.mana then
 				flaskConditions["UsingManaFlask"] = true
 			end
-
+			if not onlyRecovery and not modDB:Flag(nil, "FlasksDoNotApplyToPlayer") then
+				if item.base.flask.life and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
+					addFlaskGuard("Life", item)
+				end
+				if item.base.flask.mana then
+					addFlaskGuard("Mana", item)
+				end
+			end
+			
 			if onlyRecovery then
 				if item.base.flask.life and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
 					calcFlaskMods(item, "LifeFlask", calcFlaskRecovery("Life", item), {}, nil, flaskBuffs, flaskBuffsPerBase, onlyRecovery, checkNonRecoveryFlasksForMinions, flaskBuffsNonPlayer, flaskBuffsPerBaseNonPlayer)
@@ -2652,6 +2820,9 @@ function calcs.perform(env, skipEHP)
 		if activeSkill.skillModList:Flag(nil, "Condition:CanWither") or (activeSkill.minion and env.minion and env.minion.modDB:Flag(nil, "Condition:CanWither")) then
 			local effect = activeSkill.minion and 5 or m_floor(5 * (1 + modDB:Sum("INC", nil, "WitherEffect") / 100))
 			modDB:NewMod("WitherEffectStack", "MAX", effect)
+			if not activeSkill.minion and modDB:Flag(nil, "WitheredAddsChaosHitDamageTaken") then
+				modDB:NewMod("WitherChaosHitEffectStack", "MAX", effect)
+			end
 		end
 		if activeSkill.skillModList:Flag(nil, "ApplyCriticalWeakness") then
 			modDB:NewMod("ApplyCriticalWeakness", "FLAG", true)
@@ -3335,6 +3506,9 @@ function calcs.perform(env, skipEHP)
 		doActorCharges(env, env.minion)
 		doActorMisc(env, env.minion)
 	end
+
+	-- Total the Decay inflicted on and removed from the enemy
+	doDecay(env)
 
 	-- Calculate maximum and apply the strongest non-damaging ailments
 	local ailmentData = data.nonDamagingAilment

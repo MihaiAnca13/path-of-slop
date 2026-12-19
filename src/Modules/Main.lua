@@ -129,6 +129,7 @@ function main:Init()
 		for k, v in pairs(LoadModule("Data/ModCache")) do
 			modLib.parseModCache[k] = v
 		end
+		LoadModule("Ext/Fixes/Fixes").ModCacheLoaded(modLib.parseModCache) -- Path of Slop #104
 	end
 
 	--[[ this does not work properly anymore see PR #7675

@@ -1,8 +1,9 @@
-//! Makes `src/Ext/Fixes/PassiveIds_1_0.lua`: the game's id of every passive on a PoB tree, by node id (issue #68).
+//! Makes a Lua table of the game's id of every passive on a PoB tree, by node id (issue #68).
 //!
-//! PoB's 1.0 tree (`src/TreeData/1_0/tree.lua`) gives every node its name where the game's id should be. This reads
-//! the ids from the game's own `PassiveSkills` table, in this PC's install, for the nodes of the tree file given.
-//! From `app/`:
+//! Until PoB 0.26.0, PoB's 1.0 tree (`src/TreeData/1_0/tree.lua`) gave every node its name where the game's id
+//! should be, and a fix of the fork's (`src/Ext/Fixes/PassiveIds.lua`, taken out since) put the ids on from this
+//! tool's table, `PassiveIds_1_0.lua`. The tool is kept for a tree that comes without ids. It reads the ids from the
+//! game's own `PassiveSkills` table, in this PC's install, for the nodes of the tree file given. From `app/`:
 //!
 //!   cargo run --release -p pob-gameart --example passive_ids -- ../src/TreeData/1_0/tree.lua ../src/Ext/Fixes/PassiveIds_1_0.lua --game "1.0.0, Steam build 27312575"
 //!

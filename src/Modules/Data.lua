@@ -27,6 +27,7 @@ local itemTypes = {
 	"axe",
 	"bow",
 	"claw",
+	"coin",
 	"crossbow",
 	"dagger",
 	"fishing",
@@ -50,7 +51,8 @@ local itemTypes = {
 	"belt",
 	"jewel",
 	"flask",
-	"incursionlimb"
+	"incursionlimb",
+	"traptool",
 }
 
 local function makeSkillMod(modName, modType, modVal, flags, keywordFlags, ...)
@@ -286,6 +288,7 @@ data.misc = { -- magic numbers
 	MineAuraRadiusBase = 35,
 	SurroundedRadiusBase = 30,
 	MinionRevivalTimeBase = data.characterConstants["global_resummon_time_ms"] / 1000,
+	CompanionRevivalTimeBase = data.characterConstants["global_companion_resummon_time_ms"] / 1000,
 	BrandAttachmentRangeBase = 30,
 	ProjectileDistanceCap = 150,
 	MinStunChanceNeeded = 20,
@@ -618,6 +621,7 @@ data.weaponTypeInfo = {
 	["Dagger"] = { oneHand = true, melee = true, flag = "Dagger" },
 	["Spear"] = { oneHand = true, melee = true, flag = "Spear" },
 	["Flail"] = { oneHand = true, melee = true, flag = "Flail" },
+	["Trap"] = { oneHand = false, melee = false, flag = "Trap" },
 	["Staff"] = { oneHand = false, melee = true, flag = "Staff", label = "Quarterstaff" },
 	["Warstaff"] = { oneHand = false, melee = true, flag = "Warstaff" },
 	["Wand"] = { oneHand = true, melee = false, flag = "Wand" },
@@ -737,6 +741,7 @@ data.itemMods = {
 	Item = LoadModule("Data/ModItem"),
 	Flask = LoadModule("Data/ModFlask"),
 	Charm = LoadModule("Data/ModCharm"),
+	["Prospero's Coin"] = LoadModule("Data/ModAssassinCoin"),
 	IncursionLimb = LoadModule("Data/ModIncursionLimb"),
 	Jewel = LoadModule("Data/ModJewel"),
 	Corruption = LoadModule("Data/ModCorrupted"),
@@ -972,6 +977,12 @@ for _, type in pairs(skillTypes) do
 end
 local data1_0 = LoadModule("Ext/Data1_0/Overlay", makeSkillMod, makeFlagMod, makeSkillDataMod) data1_0.skills(data.skills, skillTypes) -- Path of Slop #58
 for skillId, grantedEffect in pairs(data.skills) do
+	-- Supports granting both an Attack and a Spell version of a skill, e.g. "Mana Flare (<<support_context_spell>>)"
+	local name, context = grantedEffect.name:match("^(.-)%s*%(<<support_context_(%a+)>>%)$")
+	if name then
+		grantedEffect.name = name
+		grantedEffect.supportContext = context
+	end
 	grantedEffect.name = sanitiseText(grantedEffect.name)
 	grantedEffect.id = skillId
 	grantedEffect.modSource = "Skill:"..skillId
@@ -1102,10 +1113,9 @@ end
 
 local toAddGems = { }
 for gemId, gem in pairs(data.gems) do
-    gem.name = sanitiseText(gem.name)
-    setupGem(gem, gemId)
-    local loc, _ = gemId:find('Vaal')
-	if loc and gem.secondaryGrantedEffectId then
+  gem.name = sanitiseText(gem.name)
+  setupGem(gem, gemId)
+	if gem.vaalGem then
 		data.gemGrantedEffectIdForVaalGemId[gem.secondaryGrantedEffectId] = gemId
 		for otherGemId, otherGem in pairs(data.gems) do
 			if otherGem.grantedEffectId == gem.secondaryGrantedEffectId then
@@ -1122,12 +1132,27 @@ data1_0.gemNames(data.gems, data.gemForBaseName) -- Path of Slop #58
 
 -- Resolve exported default-attack gem IDs once. Keep missing entries as false so
 -- later entries are still processed when a skill is not implemented yet.
+local function gemByGameId(gameId)
+	local variants = data.gemsByGameId[gameId]
+	return variants and variants[next(variants)] or false
+end
+local weaponPairSkills = { }
 for _, offHandSkills in pairs(data.characterMeleeSkills) do
 	for _, gems in pairs(offHandSkills) do
 		for index, gameId in ipairs(gems) do
-			local variants = data.gemsByGameId[gameId]
-			gems[index] = variants and variants[next(variants)] or false
+			weaponPairSkills[gameId] = true
+			gems[index] = gemByGameId(gameId)
 		end
+	end
+end
+
+data.characterSkillDisplayMods = { }
+for itemType, skills in pairs(LoadModule("Data/CharacterSkillDisplayMods")) do
+	data.characterSkillDisplayMods[itemType] = { }
+	for line, display in pairs(skills) do
+		data.characterSkillDisplayMods[itemType][line:lower()] = display
+		display.gem = gemByGameId(display.gameId)
+		display.fromWeaponPair = weaponPairSkills[display.gameId]
 	end
 end
 
@@ -1192,6 +1217,10 @@ function data.getItemBase(name)
 	local list = name and (data.itemBasesByName[name] or data.itemBasesByName[name:gsub(" %(.+%)$", "")])
 	return list and list[1]
 end
+
+-- Map from old base names from before 1.0 to new base names
+---@type table<string, string>
+data.renamedBases = LoadModule("Data/RenamedBases_1_0")
 
 -- Returns a suffix that tells apart bases sharing a name: an implicit or level no other base has, or the base index
 function data.getItemBaseDistinction(base, others)
@@ -1263,6 +1292,10 @@ for type, list in pairs(data.itemBaseLists) do
 	end)
 end
 table.sort(data.itemBaseTypeList)
+-- Old names resolve to the renamed base, but stay out of the base lists
+for oldName, newName in pairs(data.renamedBases) do
+	data.itemBasesByName[oldName] = data.itemBasesByName[newName]
+end
 
 -- Rare templates
 data.rares = LoadModule("Data/Rares")

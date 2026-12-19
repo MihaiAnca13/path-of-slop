@@ -21,7 +21,9 @@ Everything lives in `src/Ext/LiveSync/`; upstream files only get one-line hooks 
 4. **Materialization:** while the linked build is open and no popup is showing, the Live tab takes the
    oldest pending snapshot, imports it into the build (`Importer.Apply`), recalculates, captures the
    stats, saves the build XML into the snapshot, and recomputes the summary with stat deltas. The build
-   file itself is saved after the last pending snapshot.
+   file itself is saved after the last pending snapshot. When PoB's importer opens a popup of its own
+   during this (since PoB 0.26.0 it lists gems it doesn't recognise), the Manager closes it and writes
+   what it said to the console: left open, it would hold back every later snapshot.
 5. **History panel** (Live tab): timeline newest first with headlines, the full summary of the
    selection, a diff between any two snapshots, and **Branch from here**, which writes the snapshot's
    XML as a normal editable build (LiveSync link removed, `branchOf` recorded) and opens it.

@@ -78,7 +78,7 @@ skills["AzmeriFabricationDespair"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/Despair.dds",
 	description = "Curse all targets in an area after a short delay, lowering their Chaos Resistance.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.Chaos] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.Chaos] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -98,7 +98,6 @@ skills["AzmeriFabricationDespair"] = {
 			},
 			baseFlags = {
 				spell = true,
-				curse = true,
 				area = true,
 				duration = true,
 			},
@@ -122,7 +121,7 @@ skills["AzmeriFabricationEnfeeble"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/enfeeble.dds",
 	description = "Curse all targets in an area after a short delay, making them deal less damage.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, [SkillType.Necrotic] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, [SkillType.Necrotic] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -145,7 +144,6 @@ skills["AzmeriFabricationEnfeeble"] = {
 			},
 			baseFlags = {
 				spell = true,
-				curse = true,
 				area = true,
 				duration = true,
 			},
@@ -170,7 +168,7 @@ skills["AzmeriFabricationTemporalChains"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/temporalchains.dds",
 	description = "Curse all enemies in an area, Slowing them and making other effects on them expire more slowly.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.UsableWhileMoving] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -185,7 +183,6 @@ skills["AzmeriFabricationTemporalChains"] = {
 			statDescriptionScope = "temporal_chains",
 			baseFlags = {
 				spell = true,
-				curse = true,
 				area = true,
 				duration = true,
 			},
@@ -210,7 +207,7 @@ skills["AzmeriPictBowRainOfSpores"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/RainOfSpores.dds",
 	description = "Fire arrows into the air that rain down around the targeted area, dealing damage to enemies they hit and creating spore pods where they land. Each spore pod deals chaos damage over time to nearby enemies and slows their movement speed. The pods last for a duration before bursting, dealing area damage.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Area] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Totemable] = true, [SkillType.Trappable] = true, [SkillType.Mineable] = true, [SkillType.Damage] = true, [SkillType.Chaos] = true, [SkillType.Duration] = true, [SkillType.DamageOverTime] = true, [SkillType.ProjectileNumber] = true, [SkillType.Chaos] = true, [SkillType.Triggerable] = true, [SkillType.Rain] = true, [SkillType.Bow] = true, [SkillType.GroundTargetedProjectile] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Area] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Totemable] = true, [SkillType.Chaos] = true, [SkillType.Duration] = true, [SkillType.DamageOverTime] = true, [SkillType.ProjectileNumber] = true, [SkillType.Chaos] = true, [SkillType.Triggerable] = true, [SkillType.Rain] = true, [SkillType.Bow] = true, [SkillType.GroundTargetedProjectile] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Bow"] = true,
 	},
@@ -263,8 +260,8 @@ skills["BloodMageBloodTendrils"] = {
 	name = "Exsanguinate",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/BloodTendrilsSkill.dds",
-	description = "Expel your own blood as Chaining blood tendrils in a cone in front of you. Enemies Hit by the tendrils take Physical damage and are inflicted with Bleeding.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Physical] = true, [SkillType.Unleashable] = true, [SkillType.DamageOverTime] = true, [SkillType.Duration] = true, [SkillType.UsableWhileMoving] = true, },
+	description = "Expel your own blood as Chaining blood tendrils in a cone in front of you. Enemies Hit by the tendrils take Physical damage and are inflicted with Corrupted Blood.",
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Totemable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Physical] = true, [SkillType.Unleashable] = true, [SkillType.UsableWhileMoving] = true, },
 	castTime = 1.67,
 	qualityStats = {
 	},
@@ -291,7 +288,11 @@ skills["BloodMageBloodTendrils"] = {
 				{ "base_skill_effect_duration", 1000 },
 				{ "number_of_chains", 1 },
 				{ "spell_maximum_action_distance_+%", -40 },
-				{ "active_skill_base_radius_+", -8 },
+				{ "exsanguinate_base_distance", 12 },
+				{ "exsanguinate_base_secondary_distance", 62 },
+				{ "exsanguinate_base_chain_distance", 50 },
+				{ "exsanguinate_angle", 160 },
+				{ "exsanguinate_secondary_angle", 55 },
 			},
 			stats = {
 				"spell_minimum_base_physical_damage",
@@ -314,7 +315,7 @@ skills["BoneCultistZealotFirestorm"] = {
 	name = "Firestorm",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3,
 	qualityStats = {
 	},
@@ -358,7 +359,7 @@ skills["BoneCultistZealotLightningstorm"] = {
 	name = "Lightning Storm",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -398,7 +399,7 @@ skills["BurdenedWretchSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 4.8,
 	qualityStats = {
 	},
@@ -435,7 +436,7 @@ skills["BurdenedWretchSlamUnique"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 4.8,
 	qualityStats = {
 	},
@@ -471,7 +472,7 @@ skills["CGEBloodPriestBoilingBlood"] = {
 	name = "Boiling Blood",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -511,7 +512,7 @@ skills["CGESanctifiedMonstrosityPusGround"] = {
 	name = "Pus Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -552,7 +553,7 @@ skills["CoffinWretchBabySoulrend1"] = {
 	name = "Soulrend",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Trappable] = true, [SkillType.Mineable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.3,
 	qualityStats = {
 	},
@@ -599,7 +600,7 @@ skills["CultistBeastSunder"] = {
 	name = "Sunder",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -635,7 +636,7 @@ skills["DeathKnightSlamEAA"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -672,7 +673,7 @@ skills["DTTKaruiBloodFeverButcherLeap"] = {
 	name = "Dash",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Movement] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Movement] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -707,7 +708,7 @@ skills["DTTHellscapeStabbySkyStab"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.5,
 	qualityStats = {
 	},
@@ -767,8 +768,8 @@ skills["DTTMantisRatLeap"] = {
 			},
 			constantStats = {
 				{ "walk_emerge_extra_distance", -7 },
-				{ "leap_slam_minimum_distance", 40 },
-				{ "spell_maximum_action_distance_+%", -32 },
+				{ "leap_slam_minimum_distance", 35 },
+				{ "spell_maximum_action_distance_+%", -35 },
 			},
 			stats = {
 				"action_attack_or_cast_time_uses_animation_length",
@@ -783,7 +784,7 @@ skills["EDSAbyssMorayClanFlamethrower"] = {
 	name = "Flamethrower",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -812,6 +813,8 @@ skills["EDSAbyssMorayClanFlamethrower"] = {
 				"spell_maximum_base_fire_damage",
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
+				"base_skill_can_be_avoided_by_dodge_roll",
+				"base_skill_cannot_be_parried",
 			},
 			notMinionStat = {
 				"spell_minimum_base_fire_damage",
@@ -827,7 +830,7 @@ skills["EDSGolemancerReapLeft"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -864,7 +867,7 @@ skills["EDSPyramidHandLightningLance"] = {
 	name = "",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -910,7 +913,7 @@ skills["EDSShellMonsterFlamethrower"] = {
 	name = "Flamethrower",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3,
 	qualityStats = {
 	},
@@ -941,6 +944,7 @@ skills["EDSShellMonsterFlamethrower"] = {
 				"is_area_damage",
 				"base_skill_can_be_blocked",
 				"base_skill_can_be_avoided_by_dodge_roll",
+				"base_skill_cannot_be_parried",
 			},
 			notMinionStat = {
 				"spell_minimum_base_fire_damage",
@@ -956,7 +960,7 @@ skills["EDSShellMonsterPoisonSpray"] = {
 	name = "Poison Spray",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3,
 	qualityStats = {
 	},
@@ -998,7 +1002,7 @@ skills["ExpeditionGroundLaser"] = {
 	name = "Ground Laser",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -1046,7 +1050,7 @@ skills["FarudinWarlockBugRend"] = {
 	name = "Rend",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Trappable] = true, [SkillType.Mineable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1090,7 +1094,7 @@ skills["FungalArtilleryMortar"] = {
 	name = "Mortar",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -1113,7 +1117,6 @@ skills["FungalArtilleryMortar"] = {
 			},
 			constantStats = {
 				{ "projectile_spread_radius", 5 },
-				{ "monster_projectile_variation", 1120 },
 				{ "spell_maximum_action_distance_+%", -35 },
 			},
 			stats = {
@@ -1123,8 +1126,8 @@ skills["FungalArtilleryMortar"] = {
 				"base_is_projectile",
 				"projectile_uses_contact_position",
 				"global_poison_on_hit",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"projectile_ballistic_angle_from_reference_event",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_physical_damage",
@@ -1140,7 +1143,7 @@ skills["GADeathKnightOverheadslamforward"] = {
 	name = "Overhead Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1177,7 +1180,7 @@ skills["GSArmourCasterVolatileExplode"] = {
 	name = "Volatile Mote",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1223,7 +1226,7 @@ skills["GSCenobiteBloaterOnDeath"] = {
 	name = "Death Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1265,7 +1268,7 @@ skills["GSMercurialCasterBlast"] = {
 	name = "Rune Blast",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.5,
 	qualityStats = {
 	},
@@ -1313,7 +1316,7 @@ skills["GACenobiteBloaterSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1339,7 +1342,8 @@ skills["GACenobiteBloaterSlam"] = {
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_cannot_be_blocked",
-				"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",
+				"base_cannot_be_parried",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -1351,7 +1355,7 @@ skills["GADrownedCrawlerSwipe"] = {
 	name = "Swipe",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1383,7 +1387,7 @@ skills["GAFigureheadSlamGhostFlame"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 4.8,
 	qualityStats = {
 	},
@@ -1420,7 +1424,7 @@ skills["GAFirebreatherFireSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1466,7 +1470,7 @@ skills["GAGullGoliathSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1502,7 +1506,7 @@ skills["GAKaruiSpiritTurtleSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1539,7 +1543,7 @@ skills["GASaltGolemMelee"] = {
 	name = "",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1570,14 +1574,14 @@ skills["GATwilightSoldierStab"] = {
 	name = "Stab",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { baseMultiplier = 1.2, cooldown = 4.5, levelRequirement = 0, storedUses = 1, },
+		[1] = { baseMultiplier = 1.35, cooldown = 4.5, levelRequirement = 0, storedUses = 1, },
 	},
 	statSets = {
 		[1] = {
@@ -1604,14 +1608,14 @@ skills["GATwilightOfficerSmite"] = {
 	name = "Smite",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { baseMultiplier = 1.15, cooldown = 5.5, levelRequirement = 0, storedUses = 1, },
+		[1] = { baseMultiplier = 1.2, cooldown = 5.5, levelRequirement = 0, storedUses = 1, },
 	},
 	statSets = {
 		[1] = {
@@ -1627,7 +1631,8 @@ skills["GATwilightOfficerSmite"] = {
 			},
 			constantStats = {
 				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 80 },
-				{ "damage_vs_tiki_totems_+%", 4000 },
+				{ "damage_vs_tiki_totems_+%", 3000 },
+				{ "voll_slam_damage_+%_final_at_centre", 20 },
 			},
 			stats = {
 				"is_area_damage",
@@ -1642,7 +1647,7 @@ skills["GATwilightOrderSoldierChargeImpact"] = {
 	name = "Charge Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1678,7 +1683,7 @@ skills["TCTwilghtOrderSoldierCharge"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconshieldcharge.dds",
 	description = "Charges at an enemy, bashing it with the character's shield and striking it. This knocks it back and stuns it. Enemies in the way are pushed to the side. Damage and stun are proportional to distance travelled. Cannot be supported by Multistrike.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Melee] = true, [SkillType.Strike] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Claw"] = true,
 		["Dagger"] = true,
@@ -1730,7 +1735,7 @@ skills["TCExcavatorOrbCharge"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconshieldcharge.dds",
 	description = "Charges at an enemy, bashing it with the character's shield and striking it. This knocks it back and stuns it. Enemies in the way are pushed to the side. Damage and stun are proportional to distance travelled. Cannot be supported by Multistrike.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Melee] = true, [SkillType.Strike] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Claw"] = true,
 		["Dagger"] = true,
@@ -1781,7 +1786,7 @@ skills["GSExcavatorOrbExplosion"] = {
 	name = "Orb Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1826,7 +1831,7 @@ skills["GSExcavatorOrbDonutExplosion"] = {
 	name = "Orb Donut Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1871,7 +1876,7 @@ skills["GAHellscapeFleshLeapImpact"] = {
 	name = "Leap Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1908,7 +1913,7 @@ skills["GAHellscapePaleEliteSkyStab"] = {
 	name = "Stab Attack",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -1942,14 +1947,14 @@ skills["GAMantisRatDualStrike"] = {
 	name = "Dual Strike",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { baseMultiplier = 1.05, levelRequirement = 0, },
+		[1] = { baseMultiplier = 1.15, levelRequirement = 0, },
 	},
 	statSets = {
 		[1] = {
@@ -1959,9 +1964,6 @@ skills["GAMantisRatDualStrike"] = {
 			baseFlags = {
 				triggerable = true,
 				attack = true,
-			},
-			constantStats = {
-				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 50 },
 			},
 			stats = {
 				"is_area_damage",
@@ -1976,7 +1978,7 @@ skills["GAMediumBeetleChargedSunder"] = {
 	name = "Charged Sunder",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -2014,7 +2016,7 @@ skills["GAMediumBeetleSunder"] = {
 	name = "Sunder",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -2048,7 +2050,7 @@ skills["GAMutewindWomanSpearStab1"] = {
 	name = "Spear Stab",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2079,7 +2081,7 @@ skills["GATwoHeadedTitanSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2114,7 +2116,7 @@ skills["GATwoHeadedTitanStomp"] = {
 	name = "Stomp",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2150,7 +2152,7 @@ skills["GoreChargerCharge"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconshieldcharge.dds",
 	description = "Charges at an enemy, bashing it with the character's shield and striking it. This knocks it back and stuns it. Enemies in the way are pushed to the side. Damage and stun are proportional to distance travelled. Cannot be supported by Multistrike.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Melee] = true, [SkillType.Strike] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Claw"] = true,
 		["Dagger"] = true,
@@ -2225,7 +2227,7 @@ skills["GraveyardSpookyGhostExplode"] = {
 	name = "Sword Barrage",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.5,
 	qualityStats = {
 	},
@@ -2268,7 +2270,7 @@ skills["GSAbyssPaleEliteBeam"] = {
 	name = "Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.333,
 	qualityStats = {
 	},
@@ -2312,7 +2314,7 @@ skills["MPSAbyssPaleEliteSnowBall"] = {
 	name = "Snowball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2336,7 +2338,6 @@ skills["MPSAbyssPaleEliteSnowBall"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -25 },
-				{ "monster_projectile_variation", 1426 },
 			},
 			stats = {
 				"base_is_projectile",
@@ -2357,7 +2358,7 @@ skills["MPSCrawGullSpit"] = {
 	name = "Spit",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.75,
 	qualityStats = {
 	},
@@ -2380,7 +2381,6 @@ skills["MPSCrawGullSpit"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1053 },
 				{ "spell_maximum_action_distance_+%", -45 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 25 },
 			},
@@ -2408,7 +2408,7 @@ skills["MPSKaruiCasterProjectile"] = {
 	name = "Basic Spell (Cold)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2432,7 +2432,6 @@ skills["MPSKaruiCasterProjectile"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -50 },
-				{ "monster_projectile_variation", 1060 },
 				{ "projectile_spread_radius", 3 },
 			},
 			stats = {
@@ -2458,7 +2457,7 @@ skills["MPSGoblinMinerRockThrow"] = {
 	name = "Rock Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2481,7 +2480,6 @@ skills["MPSGoblinMinerRockThrow"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1162 },
 				{ "projectile_spread_radius", 6 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 40 },
 				{ "spell_maximum_action_distance_+%", -40 },
@@ -2504,7 +2502,7 @@ skills["MPSSpearfisherSpearThrow"] = {
 	name = "Spear Throw",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2527,7 +2525,6 @@ skills["MPSSpearfisherSpearThrow"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1417 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_cold", 60 },
 			},
 			stats = {
@@ -2563,7 +2560,7 @@ skills["GPSPaleWalkerWave"] = {
 	name = "Wave",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2610,7 +2607,7 @@ skills["GSAbyssPaleEliteSnowBallImpact"] = {
 	name = "Snowball Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2652,7 +2649,7 @@ skills["GSAbyssPrimordialMonsterScreech"] = {
 	name = "Screech",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2696,7 +2693,7 @@ skills["GSDesertBatZap"] = {
 	name = "Zap",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2743,7 +2740,7 @@ skills["GSExpeditionBoneCultistEggExplosion"] = {
 	name = "Pustule",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2792,7 +2789,7 @@ skills["GSHellscapeDemonEliteBeamNuke"] = {
 	name = "Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -2835,7 +2832,7 @@ skills["GSHellscapePaleEliteBoltImpact"] = {
 	name = "Bolt Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -2879,7 +2876,7 @@ skills["GSHellscapePaleEliteOmegaBeam"] = {
 	name = "Omega Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.333,
 	qualityStats = {
 	},
@@ -2923,7 +2920,7 @@ skills["GSProwlingShadeIceBeam"] = {
 	name = "Ice Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3.2,
 	qualityStats = {
 	},
@@ -2967,7 +2964,7 @@ skills["GSRagingFireSpiritsVolatileSanctum"] = {
 	name = "Self-Destruct",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3011,7 +3008,7 @@ skills["GSRagingTimeSpiritsVolatileSanctum"] = {
 	name = "Self-Destruct",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3055,7 +3052,7 @@ skills["GSShrikeScreech"] = {
 	name = "Screech",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3100,7 +3097,7 @@ skills["GSVaalConstructSkitterbotGrenadeExplode"] = {
 	name = "Grenade Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3142,7 +3139,7 @@ skills["GSWarlockRaiseBugs"] = {
 	name = "Raise Bugs",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3174,7 +3171,7 @@ skills["HuhuGrubLarvaeMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.3,
 	qualityStats = {
 	},
@@ -3219,7 +3216,7 @@ skills["HellscapeDemonFodderFaceLaser"] = {
 	name = "Laser",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -3266,7 +3263,7 @@ skills["HyenaCentaurMeleeStab"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3301,7 +3298,7 @@ skills["HyenaCentaurMeleeSwipe"] = {
 	name = "Swipe",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3332,7 +3329,7 @@ skills["HyenaCentaurSpearThrow"] = {
 	name = "Spear Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3353,7 +3350,6 @@ skills["HyenaCentaurSpearThrow"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1020 },
 				{ "spell_maximum_action_distance_+%", -25 },
 				{ "projectile_spread_radius", 3 },
 				{ "main_hand_local_maim_on_hit_%", 30 },
@@ -3374,7 +3370,7 @@ skills["MASExtraAttackDistance6"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3412,7 +3408,7 @@ skills["MASExtraAttackDistance20"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3450,7 +3446,7 @@ skills["MASFireConvertAltArtFireArrow"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3491,7 +3487,7 @@ skills["MASStatueWretchPush"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3526,7 +3522,7 @@ skills["MASKelpDregCrossbow"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3553,6 +3549,7 @@ skills["MASKelpDregCrossbow"] = {
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
+				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
@@ -3569,7 +3566,7 @@ skills["MeleeAtAnimationSpeedBow"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3592,6 +3589,7 @@ skills["MeleeAtAnimationSpeedBow"] = {
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
+				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
@@ -3608,7 +3606,7 @@ skills["MeleeAtAnimationSpeedUnique"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3647,7 +3645,7 @@ skills["MeleeAtAnimationSpeedComboTEMP"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3664,6 +3662,9 @@ skills["MeleeAtAnimationSpeedComboTEMP"] = {
 			baseFlags = {
 				attack = true,
 				melee = true,
+			},
+			constantStats = {
+				{ "monster_penalty_against_minions_damage_+%_final_vs_player_minions", 100 },
 			},
 			stats = {
 				"skill_can_fire_arrows",
@@ -3682,7 +3683,7 @@ skills["MeleeAtAnimationSpeedFire"] = {
 	name = "Basic Attack (Fire)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3720,7 +3721,7 @@ skills["MeleeAtAnimationSpeedCold"] = {
 	name = "Basic Attack (Cold)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3758,7 +3759,7 @@ skills["MeleeAtAnimationSpeedFireCombo35"] = {
 	name = "Basic Attack (Fire)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3796,7 +3797,7 @@ skills["MeleeAtAnimationSpeedLightning"] = {
 	name = "Basic Attack (Lightning)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3834,7 +3835,7 @@ skills["MMSBaneSapling"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.77,
 	qualityStats = {
 	},
@@ -3859,7 +3860,6 @@ skills["MMSBaneSapling"] = {
 			constantStats = {
 				{ "projectile_spread_radius", 5 },
 				{ "spell_maximum_action_distance_+%", -40 },
-				{ "monster_projectile_variation", 1340 },
 			},
 			stats = {
 				"spell_minimum_base_physical_damage",
@@ -3887,7 +3887,7 @@ skills["MMSBoneRabbleMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -3940,7 +3940,7 @@ skills["MMSHellscapeDemonEliteTripleMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -3993,7 +3993,7 @@ skills["MMSVaalGuardGrenade"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/ExplosiveGrenade.dds",
 	description = "Fire a bouncing Grenade that unleashes a devastating fiery blast when its fuse expires.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.Area] = true, [SkillType.ProjectileNumber] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Cooldown] = true, [SkillType.Grenade] = true, [SkillType.Fire] = true, [SkillType.UsableWhileMoving] = true, [SkillType.DetonatesAfterTime] = true, [SkillType.Projectile] = true, [SkillType.Detonator] = true, [SkillType.MirageArcherCanUse] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.Area] = true, [SkillType.ProjectileNumber] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Cooldown] = true, [SkillType.Grenade] = true, [SkillType.Fire] = true, [SkillType.UsableWhileMoving] = true, [SkillType.DetonatesAfterTime] = true, [SkillType.Projectile] = true, [SkillType.Detonator] = true, [SkillType.MirageArcherCanUse] = true, },
 	weaponTypes = {
 		["Crossbow"] = true,
 	},
@@ -4042,7 +4042,7 @@ skills["MMSVaalGuardOilTrap"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/OilGrenade.dds",
 	description = "Fire a bouncing Grenade that bursts in a spray of Oil when the fuse expires or when it impacts an Enemy, dealing minimal damage but covering the ground and nearby enemies in Oil. Oil created this way can be Ignited by Detonator Skills or Ignited Ground.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.Area] = true, [SkillType.ProjectileNumber] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Cooldown] = true, [SkillType.Duration] = true, [SkillType.Grenade] = true, [SkillType.Fire] = true, [SkillType.UsableWhileMoving] = true, [SkillType.CreatesGroundEffect] = true, [SkillType.DetonatesAfterTime] = true, [SkillType.Projectile] = true, [SkillType.MirageArcherCanUse] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.Area] = true, [SkillType.ProjectileNumber] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Cooldown] = true, [SkillType.Duration] = true, [SkillType.Grenade] = true, [SkillType.Fire] = true, [SkillType.UsableWhileMoving] = true, [SkillType.CreatesGroundEffect] = true, [SkillType.DetonatesAfterTime] = true, [SkillType.Projectile] = true, [SkillType.MirageArcherCanUse] = true, },
 	weaponTypes = {
 		["Crossbow"] = true,
 	},
@@ -4093,7 +4093,7 @@ skills["MPSAbyssPaleEliteFireball"] = {
 	name = "Fireball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4117,7 +4117,6 @@ skills["MPSAbyssPaleEliteFireball"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -25 },
-				{ "monster_projectile_variation", 1430 },
 			},
 			stats = {
 				"spell_minimum_base_fire_damage",
@@ -4144,7 +4143,7 @@ skills["MPSAbyssPitArtillery"] = {
 	name = "Artillery",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4169,7 +4168,6 @@ skills["MPSAbyssPitArtillery"] = {
 			},
 			constantStats = {
 				{ "projectile_spread_radius", 5 },
-				{ "monster_projectile_variation", 1432 },
 				{ "spell_maximum_action_distance_+%", -38 },
 			},
 			stats = {
@@ -4179,9 +4177,9 @@ skills["MPSAbyssPitArtillery"] = {
 				"base_is_projectile",
 				"projectile_uses_contact_position",
 				"global_poison_on_hit",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"projectile_ballistic_angle_from_reference_event",
 				"base_deal_no_damage",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_lightning_damage",
@@ -4197,7 +4195,7 @@ skills["GSAbyssPitArtilleryMortarImpact"] = {
 	name = "Artillery Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4224,8 +4222,8 @@ skills["GSAbyssPitArtilleryMortarImpact"] = {
 				"spell_maximum_base_lightning_damage",
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"base_is_projectile",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_lightning_damage",
@@ -4241,7 +4239,7 @@ skills["MPSAbyssPaleWalker2Fireball"] = {
 	name = "Fireball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4262,9 +4260,6 @@ skills["MPSAbyssPaleWalker2Fireball"] = {
 				projectile = true,
 				triggerable = true,
 				hit = true,
-			},
-			constantStats = {
-				{ "monster_projectile_variation", 1431 },
 			},
 			stats = {
 				"spell_minimum_base_fire_damage",
@@ -4289,7 +4284,7 @@ skills["MPSAbyssCocoon3BallSpit"] = {
 	name = "Large Ball Spit",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4312,7 +4307,6 @@ skills["MPSAbyssCocoon3BallSpit"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1427 },
 				{ "projectile_spread_radius", 25 },
 				{ "projectile_speed_variation_+%", 40 },
 				{ "spell_maximum_action_distance_+%", -50 },
@@ -4345,7 +4339,7 @@ skills["GSAbyssCocoon3BallSpitImpact"] = {
 	name = "Large Ball Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4377,8 +4371,8 @@ skills["GSAbyssCocoon3BallSpitImpact"] = {
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_is_projectile",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"base_skill_can_be_blocked",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_fire_damage",
@@ -4394,7 +4388,7 @@ skills["CGEAbyssCocoon3FlameGeyser"] = {
 	name = "Large Ball Flame Geyser",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3.532,
 	qualityStats = {
 	},
@@ -4438,7 +4432,7 @@ skills["MPSAbyssCocoon3BallSpitSmall"] = {
 	name = "Small Ball Spit",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4460,7 +4454,6 @@ skills["MPSAbyssCocoon3BallSpitSmall"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1429 },
 				{ "spell_maximum_action_distance_+%", -45 },
 			},
 			stats = {
@@ -4487,7 +4480,7 @@ skills["GSAbyssCocoon3BallSpitSmallImpact"] = {
 	name = "Small Ball Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4514,8 +4507,8 @@ skills["GSAbyssCocoon3BallSpitSmallImpact"] = {
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_is_projectile",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"base_skill_can_be_blocked",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_fire_damage",
@@ -4531,7 +4524,7 @@ skills["MPSArmourCasterBasic"] = {
 	name = "Fireball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.17,
 	qualityStats = {
 	},
@@ -4554,7 +4547,6 @@ skills["MPSArmourCasterBasic"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 197 },
 				{ "spell_maximum_action_distance_+%", -30 },
 				{ "ignite_art_variation", 3 },
 				{ "base_number_of_projectiles", 1 },
@@ -4582,7 +4574,7 @@ skills["MPSAzmeriPictStaffProj"] = {
 	name = "Chaos Bolt",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4605,7 +4597,6 @@ skills["MPSAzmeriPictStaffProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 231 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -4632,7 +4623,7 @@ skills["MPSAzmeriPictStaffProj2"] = {
 	name = "Chaos Bolt",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4658,7 +4649,6 @@ skills["MPSAzmeriPictStaffProj2"] = {
 				mod("ProjectileCount", "BASE", 2),
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 231 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -4685,7 +4675,7 @@ skills["MPSBloodMageBloodProjectile"] = {
 	name = "Blood Projectile",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.57,
 	qualityStats = {
 	},
@@ -4708,7 +4698,6 @@ skills["MPSBloodMageBloodProjectile"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1041 },
 				{ "number_of_additional_projectiles", 2 },
 			},
 			stats = {
@@ -4734,7 +4723,7 @@ skills["MPSBoneRabbleBurningArrow"] = {
 	name = "Burning Arrow",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -4755,7 +4744,6 @@ skills["MPSBoneRabbleBurningArrow"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1032 },
 				{ "ignite_chance_+%", 50 },
 				{ "non_skill_base_physical_damage_%_to_gain_as_fire", 30 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 60 },
@@ -4776,7 +4764,7 @@ skills["MPSBoneCultistNecromancerLightning"] = {
 	name = "Basic Spell (Lightning)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -4799,7 +4787,6 @@ skills["MPSBoneCultistNecromancerLightning"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1019 },
 				{ "spell_maximum_action_distance_+%", -40 },
 				{ "active_skill_shock_chance_+%_final", 20 },
 			},
@@ -4826,7 +4813,7 @@ skills["MPSBoneCultistZealotFire"] = {
 	name = "Basic Spell (Fire)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -4849,7 +4836,6 @@ skills["MPSBoneCultistZealotFire"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1017 },
 				{ "spell_maximum_action_distance_+%", -50 },
 			},
 			stats = {
@@ -4874,7 +4860,7 @@ skills["MPSBoneCultistZealotLightning"] = {
 	name = "Basic Spell (Lightning)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -4897,7 +4883,6 @@ skills["MPSBoneCultistZealotLightning"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1018 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -4922,7 +4907,7 @@ skills["MPSBreachEliteBoneProjectile"] = {
 	name = "Basic Spell (Cold)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4945,7 +4930,6 @@ skills["MPSBreachEliteBoneProjectile"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1361 },
 				{ "spell_maximum_action_distance_+%", -30 },
 				{ "monster_breaks_brequel_npc_concentration", 1 },
 			},
@@ -4971,7 +4955,7 @@ skills["MPSBreachEliteFallenLunarisMonsterChaosSpark"] = {
 	name = "Chaos Spark",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -4995,7 +4979,6 @@ skills["MPSBreachEliteFallenLunarisMonsterChaosSpark"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1360 },
 				{ "number_of_additional_projectiles", 5 },
 				{ "projectile_spread_radius", 12 },
 				{ "projectile_ballistic_angle_override", 1 },
@@ -5024,7 +5007,7 @@ skills["MPSChaosGodTriHeadLizardBasicProjectile"] = {
 	name = "Basic Spell (Chaos)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5047,7 +5030,6 @@ skills["MPSChaosGodTriHeadLizardBasicProjectile"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1370 },
 				{ "spell_maximum_action_distance_+%", -30 },
 				{ "projectile_spread_radius", 3 },
 				{ "projectile_speed_variation_+%", 25 },
@@ -5075,7 +5057,7 @@ skills["MPSElectricStingRayProjectile"] = {
 	name = "Basic Spell (Lightning)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.47,
 	qualityStats = {
 	},
@@ -5099,7 +5081,6 @@ skills["MPSElectricStingRayProjectile"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -36 },
-				{ "monster_projectile_variation", 1057 },
 			},
 			stats = {
 				"spell_minimum_base_lightning_damage",
@@ -5126,7 +5107,7 @@ skills["MPSExpeditionBoneCultistProjectiles"] = {
 	name = "Basic Spell (Cold)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -5151,7 +5132,6 @@ skills["MPSExpeditionBoneCultistProjectiles"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 192 },
 				{ "spell_maximum_action_distance_+%", -35 },
 				{ "active_skill_base_cold_damage_%_to_convert_to_chaos", 40 },
 			},
@@ -5177,7 +5157,7 @@ skills["MPSHellscapeDemonFodderProj"] = {
 	name = "Fireball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.25,
 	qualityStats = {
 	},
@@ -5200,7 +5180,6 @@ skills["MPSHellscapeDemonFodderProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 206 },
 				{ "spell_maximum_action_distance_+%", -38 },
 				{ "active_skill_ignite_chance_+%_final", 100 },
 			},
@@ -5228,7 +5207,7 @@ skills["MPSHellscapeFleshEliteBasicProj"] = {
 	name = "Basic Spell (Physical)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.166,
 	qualityStats = {
 	},
@@ -5251,7 +5230,6 @@ skills["MPSHellscapeFleshEliteBasicProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 207 },
 				{ "projectile_ballistic_gravity_override", -40 },
 			},
 			stats = {
@@ -5276,7 +5254,7 @@ skills["MPSHellscapePaleHammerhead"] = {
 	name = "Basic Spell (Physical)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.166,
 	qualityStats = {
 	},
@@ -5299,7 +5277,6 @@ skills["MPSHellscapePaleHammerhead"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 205 },
 				{ "spell_maximum_action_distance_+%", -40 },
 				{ "base_chance_to_inflict_bleeding_%", 50 },
 			},
@@ -5324,7 +5301,7 @@ skills["MPSMercurialCasterEnrage"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.33,
 	qualityStats = {
 	},
@@ -5347,7 +5324,6 @@ skills["MPSMercurialCasterEnrage"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 199 },
 				{ "spell_maximum_action_distance_+%", -30 },
 			},
 			stats = {
@@ -5376,7 +5352,7 @@ skills["MPSRedSkeletonCaster"] = {
 	name = "Basic Spell (Cold)",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -5399,7 +5375,6 @@ skills["MPSRedSkeletonCaster"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1024 },
 				{ "spell_maximum_action_distance_+%", -35 },
 			},
 			stats = {
@@ -5423,7 +5398,7 @@ skills["MPSSkeletonMancerBasicProj"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5444,7 +5419,6 @@ skills["MPSSkeletonMancerBasicProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1103 },
 				{ "spell_maximum_action_distance_+%", -30 },
 			},
 			stats = {
@@ -5474,7 +5448,7 @@ skills["MPSVaalBloodPriestProj"] = {
 	name = "Blood Projectile",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5497,7 +5471,6 @@ skills["MPSVaalBloodPriestProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1047 },
 				{ "spell_maximum_action_distance_+%", -35 },
 			},
 			stats = {
@@ -5523,7 +5496,7 @@ skills["MPSVaalConstructCannon"] = {
 	name = "Cannon",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5546,7 +5519,6 @@ skills["MPSVaalConstructCannon"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1088 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 40 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
@@ -5574,7 +5546,7 @@ skills["MPAVaalHumanoidCannon"] = {
 	name = "Cannon",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5595,7 +5567,6 @@ skills["MPAVaalHumanoidCannon"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1094 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 40 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
@@ -5618,7 +5589,7 @@ skills["MPSVaalHumanoidCannonNapalmMiniBlob"] = {
 	name = "Napalm Cannon",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5641,7 +5612,6 @@ skills["MPSVaalHumanoidCannonNapalmMiniBlob"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1128 },
 				{ "number_of_additional_projectiles", 2 },
 				{ "projectile_spread_radius", 15 },
 				{ "active_skill_projectile_speed_+%_variation_final", 25 },
@@ -5667,7 +5637,7 @@ skills["MPSVaalSunApparitionBasicProj"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5690,7 +5660,6 @@ skills["MPSVaalSunApparitionBasicProj"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1042 },
 				{ "spell_maximum_action_distance_+%", -40 },
 				{ "movement_speed_+%_final_while_performing_action", -70 },
 				{ "movement_speed_acceleration_+%_per_second_while_performing_action", -70 },
@@ -5719,7 +5688,7 @@ skills["MPWAzmeriPitifulFabricationSkullThrow"] = {
 	name = "Skull Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5738,7 +5707,6 @@ skills["MPWAzmeriPitifulFabricationSkullThrow"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 161 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -5760,7 +5728,7 @@ skills["MPWCleansedMonstrosityRailgun"] = {
 	name = "Railgun",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5780,7 +5748,6 @@ skills["MPWCleansedMonstrosityRailgun"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1157 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -5802,7 +5769,7 @@ skills["MPWDrudgeExplosiveGrenade"] = {
 	name = "Explosive Grenade",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5822,7 +5789,6 @@ skills["MPWDrudgeExplosiveGrenade"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1121 },
 				{ "spell_maximum_action_distance_+%", -30 },
 				{ "projectile_spread_radius", 18 },
 				{ "number_of_additional_projectiles", 1 },
@@ -5848,7 +5814,7 @@ skills["MPWExpeditionArbalestProjectile"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -5868,7 +5834,6 @@ skills["MPWExpeditionArbalestProjectile"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 145 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_cold", 60 },
 			},
 			stats = {
@@ -5886,7 +5851,7 @@ skills["MPWExpeditionArbalestSnipe"] = {
 	name = "Snipe",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -5906,7 +5871,6 @@ skills["MPWExpeditionArbalestSnipe"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 146 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_cold", 60 },
 				{ "number_of_projectiles_override", 1 },
 			},
@@ -5926,7 +5890,7 @@ skills["MPWFarudinSpearThrow"] = {
 	name = "Spear Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3,
 	qualityStats = {
 	},
@@ -5951,7 +5915,6 @@ skills["MPWFarudinSpearThrow"] = {
 			constantStats = {
 				{ "number_of_projectiles_override", 1 },
 				{ "melee_range_+", 40 },
-				{ "monster_projectile_variation", 1026 },
 			},
 			stats = {
 				"use_scaled_contact_offset",
@@ -5970,7 +5933,7 @@ skills["MPWGoblinSpearThrow"] = {
 	name = "Spear Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -5990,7 +5953,6 @@ skills["MPWGoblinSpearThrow"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1082 },
 				{ "spell_maximum_action_distance_+%", -15 },
 				{ "projectile_spread_radius", 15 },
 				{ "projectile_ballistic_gravity_override", 2000 },
@@ -6012,7 +5974,7 @@ skills["MPWKelpDregPuncture"] = {
 	name = "Puncture",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6032,7 +5994,6 @@ skills["MPWKelpDregPuncture"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1055 },
 				{ "chance_to_poison_on_hit_with_attacks_%", 100 },
 				{ "projectile_speed_variation_+%", 25 },
 			},
@@ -6052,7 +6013,7 @@ skills["MPWVaalSavageBlowDart"] = {
 	name = "Blow Dart",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -6072,7 +6033,6 @@ skills["MPWVaalSavageBlowDart"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1031 },
 				{ "melee_range_+", 35 },
 				{ "spell_maximum_action_distance_+%", -50 },
 			},
@@ -6095,7 +6055,7 @@ skills["MutewindBanditWomanLeap"] = {
 	name = "Leap Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6129,7 +6089,7 @@ skills["QuillCrabSpikeBurst"] = {
 	name = "Spike Burst",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6148,7 +6108,6 @@ skills["QuillCrabSpikeBurst"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1000 },
 				{ "projectile_angle_variance", 0 },
 				{ "monster_reverse_point_blank_damage_-%_at_minimum_range", 20 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 40 },
@@ -6172,7 +6131,7 @@ skills["QuillCrabSpikeBurstPoison"] = {
 	name = "Spike Burst",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6191,7 +6150,6 @@ skills["QuillCrabSpikeBurstPoison"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1004 },
 				{ "projectile_angle_variance", 0 },
 				{ "monster_reverse_point_blank_damage_-%_at_minimum_range", 20 },
 				{ "projectile_spread_radius", 13 },
@@ -6215,7 +6173,7 @@ skills["QuillCrabSpikeBurstTropical"] = {
 	name = "Spike Burst",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6234,7 +6192,6 @@ skills["QuillCrabSpikeBurstTropical"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1049 },
 				{ "projectile_angle_variance", 0 },
 				{ "monster_reverse_point_blank_damage_-%_at_minimum_range", 20 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_cold", 40 },
@@ -6258,7 +6215,7 @@ skills["RisenArbalestBasicProjectile"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6276,9 +6233,6 @@ skills["RisenArbalestBasicProjectile"] = {
 				attack = true,
 				projectile = true,
 			},
-			constantStats = {
-				{ "monster_projectile_variation", 1023 },
-			},
 			stats = {
 				"base_is_projectile",
 			},
@@ -6292,7 +6246,7 @@ skills["RisenArbalestSnipe"] = {
 	name = "Snipe",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -6314,7 +6268,6 @@ skills["RisenArbalestSnipe"] = {
 				projectile = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1021 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 60 },
 			},
 			stats = {
@@ -6332,7 +6285,7 @@ skills["RisenArbalestRainOfArrows"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/rainofarrows.dds",
 	description = "Fires a large number of arrows into the air, to land in an area around the target after a short delay. Consumes a Frenzy Charge on use to fire additional arrows.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Area] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Totemable] = true, [SkillType.Trappable] = true, [SkillType.Mineable] = true, [SkillType.Triggerable] = true, [SkillType.Rain] = true, [SkillType.Barrageable] = true, [SkillType.Sustained] = true, [SkillType.UsableWhileMoving] = true, [SkillType.SkillConsumesFrenzyChargesOnUse] = true, [SkillType.Bow] = true, [SkillType.GroundTargetedProjectile] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Area] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Totemable] = true, [SkillType.Triggerable] = true, [SkillType.Rain] = true, [SkillType.Barrageable] = true, [SkillType.Sustained] = true, [SkillType.UsableWhileMoving] = true, [SkillType.SkillConsumesFrenzyChargesOnUse] = true, [SkillType.Bow] = true, [SkillType.GroundTargetedProjectile] = true, },
 	weaponTypes = {
 		["Bow"] = true,
 	},
@@ -6369,7 +6322,7 @@ skills["SerpentClanCurse"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/vulnerability.dds",
 	description = "Curse all targets in an area after a short delay, making Hits against them ignore a portion of their Armour.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.Physical] = true, [SkillType.UsableWhileMoving] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Cascadable] = true, [SkillType.AppliesCurse] = true, [SkillType.Unleashable] = true, [SkillType.AreaSpell] = true, [SkillType.Physical] = true, [SkillType.UsableWhileMoving] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6395,7 +6348,6 @@ skills["SerpentClanCurse"] = {
 			baseFlags = {
 				area = true,
 				duration = true,
-				curse = true,
 			},
 			constantStats = {
 				{ "base_skill_effect_duration", 4000 },
@@ -6416,7 +6368,7 @@ skills["SerpentClanTailWhip"] = {
 	name = "Tail Whip",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6443,8 +6395,8 @@ skills["SerpentClanTailWhip"] = {
 			},
 			stats = {
 				"action_attack_or_cast_time_uses_animation_length",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"base_skill_can_be_blocked",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -6458,7 +6410,7 @@ skills["ShellMonsterDeathMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6509,7 +6461,7 @@ skills["ShellMonsterDeathMortarPoison"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6560,7 +6512,7 @@ skills["ShellMonsterFirehose"] = {
 	name = "Firehose",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3,
 	qualityStats = {
 	},
@@ -6606,7 +6558,7 @@ skills["ShellMonsterSprayMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6641,8 +6593,8 @@ skills["ShellMonsterSprayMortar"] = {
 				"maintain_projectile_direction_when_using_contact_position",
 				"projectile_uses_contact_direction",
 				"base_skill_can_be_blocked",
-				"base_skill_can_be_avoided_by_dodge_roll",
 				"number_of_projectiles_cannot_be_modified",
+				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			notMinionStat = {
 				"spell_minimum_base_fire_damage",
@@ -6659,7 +6611,7 @@ skills["ShellMonsterSprayMortarPoison"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6711,7 +6663,7 @@ skills["SkelemancerSkelenado"] = {
 	name = "",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Hit] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6748,6 +6700,7 @@ skills["SkelemancerSkelenado"] = {
 				"base_is_projectile",
 				"projectiles_not_offset",
 				"always_pierce",
+				"projectiles_should_collide_with_flying_monsters",
 			},
 			notMinionStat = {
 				"spell_minimum_base_physical_damage",
@@ -6765,7 +6718,7 @@ skills["SpookyGhostLightningBounce"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.5,
 	qualityStats = {
 	},
@@ -6789,7 +6742,6 @@ skills["SpookyGhostLightningBounce"] = {
 			constantStats = {
 				{ "ballistic_bounce_behavior_variation", 7 },
 				{ "number_of_chains", 10 },
-				{ "monster_projectile_variation", 1091 },
 				{ "shock_chance_+%", 50 },
 			},
 			stats = {
@@ -6814,7 +6766,7 @@ skills["SpookyWraithProjectileExplosionCold"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, [SkillType.Projectile] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, [SkillType.Projectile] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6857,7 +6809,7 @@ skills["TBAbyssCarrionWingBeam"] = {
 	name = "Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6901,7 +6853,7 @@ skills["GSAbyssCarrionWingBeamImpact"] = {
 	name = "Beam Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -6943,7 +6895,7 @@ skills["TBBreachElitePaleLightningBoltSpammableLeft"] = {
 	name = "Lightning Bolt",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -6977,7 +6929,7 @@ skills["TBHellscapePaleLightningBoltSpammableLeft"] = {
 	name = "Lightning Bolt",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.333,
 	qualityStats = {
 	},
@@ -7022,7 +6974,7 @@ skills["TBVaalPyramidBeam"] = {
 	name = "Pyramid Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7065,7 +7017,7 @@ skills["TCHellscapePaleElite2Charge"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconshieldcharge.dds",
 	description = "Charges at an enemy, bashing it with the character's shield and striking it. This knocks it back and stuns it. Enemies in the way are pushed to the side. Damage and stun are proportional to distance travelled. Cannot be supported by Multistrike.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Melee] = true, [SkillType.Strike] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Claw"] = true,
 		["Dagger"] = true,
@@ -7107,7 +7059,7 @@ skills["UrchinSlingProjectile"] = {
 	name = "Sling Rock",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7127,7 +7079,6 @@ skills["UrchinSlingProjectile"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1001 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -7146,7 +7097,7 @@ skills["VaalBloodPriestDetonateDead"] = {
 	name = "Detonate Dead",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.25,
 	qualityStats = {
 	},
@@ -7190,8 +7141,8 @@ skills["VaalBloodPriestExsanguinate"] = {
 	name = "Exsanguinate",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/BloodTendrilsSkill.dds",
-	description = "Expel your own blood as Chaining blood tendrils in a cone in front of you. Enemies Hit by the tendrils take Physical damage and are inflicted with Bleeding.",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Physical] = true, [SkillType.Unleashable] = true, [SkillType.DamageOverTime] = true, [SkillType.Duration] = true, [SkillType.UsableWhileMoving] = true, },
+	description = "Expel your own blood as Chaining blood tendrils in a cone in front of you. Enemies Hit by the tendrils take Physical damage and are inflicted with Corrupted Blood.",
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Totemable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Physical] = true, [SkillType.Unleashable] = true, [SkillType.UsableWhileMoving] = true, },
 	castTime = 2.2,
 	qualityStats = {
 	},
@@ -7218,7 +7169,11 @@ skills["VaalBloodPriestExsanguinate"] = {
 				{ "base_skill_effect_duration", 1000 },
 				{ "number_of_chains", 1 },
 				{ "spell_maximum_action_distance_+%", -40 },
-				{ "active_skill_base_radius_+", -8 },
+				{ "exsanguinate_base_distance", 12 },
+				{ "exsanguinate_base_secondary_distance", 62 },
+				{ "exsanguinate_base_chain_distance", 50 },
+				{ "exsanguinate_angle", 160 },
+				{ "exsanguinate_secondary_angle", 55 },
 			},
 			stats = {
 				"spell_minimum_base_physical_damage",
@@ -7241,7 +7196,7 @@ skills["VaalBloodPriestSoulrend"] = {
 	name = "Soulrend",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Trappable] = true, [SkillType.Mineable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Duration] = true, [SkillType.Projectile] = true, [SkillType.DamageOverTime] = true, [SkillType.Chaos] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Totemable] = true, [SkillType.DegenOnlySpellDamage] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 3.7,
 	qualityStats = {
 	},
@@ -7284,7 +7239,7 @@ skills["VaalHumanoidShockRifle"] = {
 	name = "Shock Rifle",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 4,
 	qualityStats = {
 	},
@@ -7332,7 +7287,7 @@ skills["VaalZealotLightningSpark"] = {
 	name = "Spark",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Hit] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.2,
 	qualityStats = {
 	},
@@ -7369,6 +7324,7 @@ skills["VaalZealotLightningSpark"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
+				"projectiles_should_collide_with_flying_monsters",
 			},
 			notMinionStat = {
 				"spell_minimum_base_lightning_damage",
@@ -7384,7 +7340,7 @@ skills["VaalZealotLightningSparkNova"] = {
 	name = "Spark Nova",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Duration] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Hit] = true, [SkillType.Duration] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.Invokable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7420,6 +7376,7 @@ skills["VaalZealotLightningSparkNova"] = {
 				"projectiles_nova",
 				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
+				"projectiles_should_collide_with_flying_monsters",
 			},
 			notMinionStat = {
 				"spell_minimum_base_lightning_damage",
@@ -7435,7 +7392,7 @@ skills["GSVaalZealotLightningBlast"] = {
 	name = "Lightning Blast",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.2,
 	qualityStats = {
 	},
@@ -7483,7 +7440,7 @@ skills["JellyfishNettlerArc"] = {
 	name = "Arc",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconarc.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.Totemable] = true, [SkillType.Chains] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Lightning] = true, [SkillType.Unleashable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -7531,7 +7488,7 @@ skills["SSMJellyfishNettlerMinions"] = {
 	name = "Summon Minions",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.Totemable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -7569,7 +7526,7 @@ skills["MeleeGiantStarfishTentacle1"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7604,7 +7561,7 @@ skills["MPSStarfishVomit"] = {
 	name = "Vomit",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7626,7 +7583,6 @@ skills["MPSStarfishVomit"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1058 },
 				{ "projectile_spread_radius", 5 },
 				{ "projectile_ballistic_gravity_override", 2500 },
 			},
@@ -7656,7 +7612,7 @@ skills["GSStarFishSpitImpact"] = {
 	name = "Vomit Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7696,7 +7652,7 @@ skills["CGEStarFishSpitCausticGround"] = {
 	name = "Vomit Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7737,7 +7693,7 @@ skills["MPSBrineMaidenIceProjectile"] = {
 	name = "Ice Projectile",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7760,7 +7716,6 @@ skills["MPSBrineMaidenIceProjectile"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -30 },
-				{ "monster_projectile_variation", 1059 },
 				{ "projectile_spread_radius", 3 },
 				{ "active_skill_hit_damage_freeze_multiplier_+%_final", 50 },
 			},
@@ -7788,7 +7743,7 @@ skills["GAKaruiTuataraTailSlam"] = {
 	name = "Tail Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.4,
 	qualityStats = {
 	},
@@ -7822,7 +7777,7 @@ skills["GSExcavatorRaptorTriangleSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7861,7 +7816,7 @@ skills["TBExcavatorSceptreErraticBeam"] = {
 	name = "Beam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7900,7 +7855,7 @@ skills["MASKelpDregCrossbow"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -7929,6 +7884,7 @@ skills["MASKelpDregCrossbow"] = {
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
+				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
@@ -7945,14 +7901,14 @@ skills["MASKelpDregCrossbowPhys"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { levelRequirement = 0, },
+		[1] = { baseMultiplier = 1.15, levelRequirement = 0, },
 	},
 	statSets = {
 		[1] = {
@@ -7968,11 +7924,12 @@ skills["MASKelpDregCrossbowPhys"] = {
 			},
 			constantStats = {
 				{ "arrow_projectile_variation", 1006 },
-				{ "main_hand_local_chance_to_bleed_on_hit_%", 20 },
+				{ "main_hand_local_chance_to_bleed_on_hit_%", 50 },
 			},
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
+				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
@@ -7989,7 +7946,7 @@ skills["MASKelpDregCrossbowIce"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8017,6 +7974,7 @@ skills["MASKelpDregCrossbowIce"] = {
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
+				"base_is_projectile",
 				"action_attack_or_cast_time_uses_animation_length",
 				"projectile_uses_contact_position",
 				"use_scaled_contact_offset",
@@ -8033,7 +7991,7 @@ skills["MPWKelpDregPunctureIce"] = {
 	name = "Puncture",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8054,7 +8012,6 @@ skills["MPWKelpDregPunctureIce"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1173 },
 				{ "active_skill_hit_damage_freeze_multiplier_+%_final", 100 },
 				{ "projectile_speed_variation_+%", 25 },
 			},
@@ -8074,7 +8031,7 @@ skills["MPWKelpDregPuncture"] = {
 	name = "Puncture",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8095,7 +8052,6 @@ skills["MPWKelpDregPuncture"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1055 },
 				{ "chance_to_poison_on_hit_with_attacks_%", 100 },
 				{ "projectile_speed_variation_+%", 25 },
 			},
@@ -8115,19 +8071,19 @@ skills["MPSTwilightSorcerorFireball"] = {
 	name = "Fireball",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { levelRequirement = 0, },
+		[1] = { critChance = 5, levelRequirement = 0, },
 	},
 	statSets = {
 		[1] = {
 			label = "Projectile",
-			baseEffectiveness = 2.5,
+			baseEffectiveness = 2.75,
 			incrementalEffectiveness = 0.10000000149012,
 			damageIncrementalEffectiveness = 0.017500000074506,
 			statDescriptionScope = "skill_stat_descriptions",
@@ -8138,7 +8094,6 @@ skills["MPSTwilightSorcerorFireball"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1067 },
 				{ "spell_maximum_action_distance_+%", -40 },
 			},
 			stats = {
@@ -8164,7 +8119,7 @@ skills["MPSTwilightClericProjectile"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8176,7 +8131,7 @@ skills["MPSTwilightClericProjectile"] = {
 	statSets = {
 		[1] = {
 			label = "Projectile",
-			baseEffectiveness = 2.5999999046326,
+			baseEffectiveness = 3,
 			incrementalEffectiveness = 0.10000000149012,
 			damageIncrementalEffectiveness = 0.017500000074506,
 			statDescriptionScope = "skill_stat_descriptions",
@@ -8187,23 +8142,22 @@ skills["MPSTwilightClericProjectile"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1095 },
 				{ "spell_maximum_action_distance_+%", -37 },
 			},
 			stats = {
-				"spell_minimum_base_physical_damage",
-				"spell_maximum_base_physical_damage",
+				"spell_minimum_base_lightning_damage",
+				"spell_maximum_base_lightning_damage",
 				"base_is_projectile",
 				"projectile_uses_contact_position",
 				"maintain_projectile_direction_when_using_contact_position",
 				"action_attack_or_cast_time_uses_animation_length",
 			},
 			notMinionStat = {
-				"spell_minimum_base_physical_damage",
-				"spell_maximum_base_physical_damage",
+				"spell_minimum_base_lightning_damage",
+				"spell_maximum_base_lightning_damage",
 			},
 			levels = {
-				[1] = { 0.80000001192093, 1.2000000476837, statInterpolation = { 3, 3, }, actorLevel = 1, },
+				[1] = { 0.5, 1.5, statInterpolation = { 3, 3, }, actorLevel = 1, },
 			},
 		},
 	}
@@ -8212,7 +8166,7 @@ skills["MPSRaptorDefenderExplosiveShot"] = {
 	name = "Explosive Shot",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8235,7 +8189,6 @@ skills["MPSRaptorDefenderExplosiveShot"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1479 },
 				{ "spell_maximum_action_distance_+%", -30 },
 			},
 			stats = {
@@ -8270,7 +8223,7 @@ skills["GSRaptorDefenderRailShot"] = {
 	name = "Rail Shot",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8315,7 +8268,7 @@ skills["MPSGoblinShamanBasicProj"] = {
 	name = "Basic Spell",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8339,7 +8292,6 @@ skills["MPSGoblinShamanBasicProj"] = {
 			},
 			constantStats = {
 				{ "spell_maximum_action_distance_+%", -40 },
-				{ "monster_projectile_variation", 1056 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 40 },
 			},
 			stats = {
@@ -8366,7 +8318,7 @@ skills["MAASExpedition2ShakariBasicMelee"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8404,7 +8356,7 @@ skills["MAASExpedition2ShakariTailSwipe"] = {
 	name = "Tail Swipe",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8442,7 +8394,7 @@ skills["GAExpeditionShakariMonsterSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8479,7 +8431,7 @@ skills["GARathbreakerEnrageSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8503,7 +8455,10 @@ skills["GARathbreakerEnrageSlam"] = {
 			},
 			stats = {
 				"action_attack_or_cast_time_uses_animation_length",
-				"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",
+				"is_area_damage",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8516,7 +8471,7 @@ skills["TCRathbreakerDrivebyCharge"] = {
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconshieldcharge.dds",
 	description = "Charges at an enemy, bashing it with the character's shield and striking it. This knocks it back and stuns it. Enemies in the way are pushed to the side. Damage and stun are proportional to distance travelled. Cannot be supported by Multistrike.",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Melee] = true, [SkillType.Strike] = true, [SkillType.Movement] = true, [SkillType.Travel] = true, [SkillType.AttackInPlace] = true, },
 	weaponTypes = {
 		["Claw"] = true,
 		["Dagger"] = true,
@@ -8564,7 +8519,7 @@ skills["MeleeAtAnimationSpeedBoss"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8583,6 +8538,9 @@ skills["MeleeAtAnimationSpeedBoss"] = {
 				melee = true,
 				area = true,
 			},
+			constantStats = {
+				{ "monster_penalty_against_minions_damage_+%_final_vs_player_minions", 100 },
+			},
 			stats = {
 				"skill_can_fire_arrows",
 				"skill_can_fire_wand_projectiles",
@@ -8600,7 +8558,7 @@ skills["GAQuadrillaBossRectSlam"] = {
 	name = "Pillar Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8620,13 +8578,15 @@ skills["GAQuadrillaBossRectSlam"] = {
 				area = true,
 			},
 			constantStats = {
-				{ "voll_slam_damage_+%_final_at_centre", 0 },
+				{ "voll_slam_damage_+%_final_at_centre", 20 },
 				{ "monster_penalty_against_minions_damage_+%_final_vs_player_minions", 150 },
 			},
 			stats = {
 				"is_area_damage",
 				"base_skill_can_be_blocked",
-				"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8638,7 +8598,7 @@ skills["GAIcyQuadrillaBossRectSlam"] = {
 	name = "Pillar Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8665,7 +8625,9 @@ skills["GAIcyQuadrillaBossRectSlam"] = {
 			stats = {
 				"is_area_damage",
 				"base_skill_can_be_blocked",
-				"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8678,7 +8640,7 @@ skills["MeleeMudBurrowerLeftCleave"] = {
 	name = "Left Cleave",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8713,7 +8675,7 @@ skills["MeleeMudBurrowerRightCleave"] = {
 	name = "Right Cleave",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8748,7 +8710,7 @@ skills["MeleeMudBurrowerBite"] = {
 	name = "Bite",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8783,7 +8745,7 @@ skills["MPAMudBurrowerBloodProj"] = {
 	name = "Blood Spit",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8804,7 +8766,6 @@ skills["MPAMudBurrowerBloodProj"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1115 },
 				{ "projectile_ballistic_gravity_override", 3000 },
 				{ "projectile_spread_radius", 7 },
 				{ "attack_maximum_action_distance_+", 11 },
@@ -8829,7 +8790,7 @@ skills["GAMudBurrowerBloodProj"] = {
 	name = "Blood Spit Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8866,7 +8827,7 @@ skills["MPAMudBurrowerSprayProj"] = {
 	name = "Blood Spray",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8886,7 +8847,6 @@ skills["MPAMudBurrowerSprayProj"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1118 },
 				{ "projectile_ballistic_gravity_override", 0 },
 				{ "projectile_spread_radius", 8 },
 			},
@@ -8897,6 +8857,9 @@ skills["MPAMudBurrowerSprayProj"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_deal_no_damage",
 				"projectile_ballistic_angle_from_target_distance",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8908,7 +8871,7 @@ skills["GAMudBurrowerSpraySmallImpact"] = {
 	name = "Blood Spray Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8935,6 +8898,9 @@ skills["GAMudBurrowerSpraySmallImpact"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"global_poison_on_hit",
 				"base_is_projectile",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8946,7 +8912,7 @@ skills["MPAMudBurrowerGoopSmallBall"] = {
 	name = "Goop Ball",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -8966,7 +8932,6 @@ skills["MPAMudBurrowerGoopSmallBall"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1116 },
 				{ "projectile_ballistic_gravity_override", 0 },
 				{ "projectile_spread_radius", 10 },
 			},
@@ -8978,6 +8943,9 @@ skills["MPAMudBurrowerGoopSmallBall"] = {
 				"base_deal_no_damage",
 				"projectile_ballistic_angle_from_target_distance",
 				"projectile_uses_contact_direction",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -8989,7 +8957,7 @@ skills["GAMudBurrowerGoopSmallImpact"] = {
 	name = "Goop Ball Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9013,6 +8981,9 @@ skills["GAMudBurrowerGoopSmallImpact"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"global_poison_on_hit",
 				"base_is_projectile",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9024,7 +8995,7 @@ skills["MPAMudBurrowerGoopBigBall"] = {
 	name = "Large Goop Ball",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9044,7 +9015,6 @@ skills["MPAMudBurrowerGoopBigBall"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1117 },
 				{ "projectile_ballistic_gravity_override", 0 },
 				{ "projectile_spread_radius", 3 },
 			},
@@ -9055,6 +9025,9 @@ skills["MPAMudBurrowerGoopBigBall"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_deal_no_damage",
 				"projectile_ballistic_angle_from_target_distance",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9066,7 +9039,7 @@ skills["MudBurrowerGoopExplode"] = {
 	name = "Goop Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9102,7 +9075,7 @@ skills["GAMudBurrowerHeadSlam"] = {
 	name = "Head Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9140,7 +9113,7 @@ skills["GAMudBurrowerDivePush"] = {
 	name = "Dive",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9167,11 +9140,12 @@ skills["GAMudBurrowerDivePush"] = {
 				"is_area_damage",
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_deal_no_damage",
-				"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",
 				"base_cannot_be_blocked",
 				"global_always_hit",
 				"global_knockback",
 				"disable_visual_hit_effect",
+				"base_cannot_be_parried",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9183,7 +9157,7 @@ skills["CGEMudBurrowerVomit"] = {
 	name = "Vomit Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9223,7 +9197,7 @@ skills["MPAMudBurrowerVomitProj"] = {
 	name = "Vomit",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9242,9 +9216,6 @@ skills["MPAMudBurrowerVomitProj"] = {
 				projectile = true,
 				triggerable = true,
 			},
-			constantStats = {
-				{ "monster_projectile_variation", 1118 },
-			},
 			stats = {
 				"base_is_projectile",
 				"projectile_uses_contact_position",
@@ -9252,6 +9223,9 @@ skills["MPAMudBurrowerVomitProj"] = {
 				"action_attack_or_cast_time_uses_animation_length",
 				"base_deal_no_damage",
 				"projectile_ballistic_angle_from_reference_event",
+				"base_cannot_be_parried",
+				"base_cannot_be_blocked",
+				"cannot_be_light_stunned_during_action",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9300,7 +9274,7 @@ skills["GPAPorcupineAntSpikeNova"] = {
 	name = "Spike Nova",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9323,9 +9297,13 @@ skills["GPAPorcupineAntSpikeNova"] = {
 				{ "projectile_speed_variation_+%", 30 },
 				{ "projectile_spread_radius", 20 },
 				{ "base_skill_area_of_effect_+%", -60 },
+				{ "projectile_ballistic_angle_override", 70 },
+				{ "projectile_ballistic_gravity_override", 3000 },
+				{ "base_number_of_projectiles", 7 },
 			},
 			stats = {
 				"base_is_projectile",
+				"projectiles_nova",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9338,7 +9316,7 @@ skills["MMAPorcupineAntSpikeball"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.2,
 	qualityStats = {
 	},
@@ -9377,7 +9355,7 @@ skills["GPAPorcupineAntSpikeNovaSanctum"] = {
 	name = "Spike Nova",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9401,9 +9379,13 @@ skills["GPAPorcupineAntSpikeNovaSanctum"] = {
 				{ "projectile_spread_radius", 20 },
 				{ "base_skill_area_of_effect_+%", -60 },
 				{ "base_chance_to_poison_on_hit_%", 100 },
+				{ "projectile_ballistic_angle_override", 70 },
+				{ "projectile_ballistic_gravity_override", 3000 },
+				{ "base_number_of_projectiles", 7 },
 			},
 			stats = {
 				"base_is_projectile",
+				"projectiles_nova",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -9416,7 +9398,7 @@ skills["MMAPorcupineAntSpikeballSanctum"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1.2,
 	qualityStats = {
 	},
@@ -9457,7 +9439,7 @@ skills["MPWBlackStriderWebProjectile"] = {
 	name = "Web Projectile",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9477,7 +9459,6 @@ skills["MPWBlackStriderWebProjectile"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1150 },
 				{ "projectile_ballistic_gravity_override", 1500 },
 			},
 			stats = {
@@ -9499,14 +9480,14 @@ skills["GABlackStriderWebMortarImpact"] = {
 	name = "Web Impact",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
 	altQualityStats = {
 	},
 	levels = {
-		[1] = { baseMultiplier = 0.45, levelRequirement = 0, },
+		[1] = { baseMultiplier = 0.5, levelRequirement = 0, },
 	},
 	statSets = {
 		[1] = {
@@ -9519,12 +9500,11 @@ skills["GABlackStriderWebMortarImpact"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "base_skill_effect_duration", 3000 },
+				{ "base_skill_effect_duration", 6000 },
 			},
 			stats = {
 				"is_area_damage",
 				"base_is_projectile",
-				"base_skill_can_be_blocked",
 				"base_skill_can_be_avoided_by_dodge_roll",
 			},
 			levels = {
@@ -9538,7 +9518,7 @@ skills["BlackStriderMassMortar"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9578,7 +9558,7 @@ skills["MPWBlackStriderWebProjectileSanctum"] = {
 	name = "Web Projectile",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9598,7 +9578,6 @@ skills["MPWBlackStriderWebProjectileSanctum"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1151 },
 				{ "projectile_ballistic_gravity_override", 1300 },
 				{ "number_of_additional_projectiles", 3 },
 				{ "projectile_spread_radius", 20 },
@@ -9622,7 +9601,7 @@ skills["CGESanctumBlackStriderWeb"] = {
 	name = "Web Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9660,7 +9639,7 @@ skills["QuillCrabSpikeShrapnel"] = {
 	name = "Spike Shrapnel",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9680,7 +9659,6 @@ skills["QuillCrabSpikeShrapnel"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1003 },
 				{ "projectile_angle_variance", 0 },
 				{ "monster_reverse_point_blank_damage_-%_at_minimum_range", 20 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_fire", 40 },
@@ -9704,7 +9682,7 @@ skills["QuillCrabSpikeShrapnelPoison"] = {
 	name = "Spike Shrapnel",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9724,7 +9702,6 @@ skills["QuillCrabSpikeShrapnelPoison"] = {
 				triggerable = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1005 },
 				{ "projectile_angle_variance", 0 },
 				{ "monster_reverse_point_blank_damage_-%_at_minimum_range", 20 },
 				{ "projectile_spread_radius", 0 },
@@ -9748,7 +9725,7 @@ skills["CGEQuillCrabFireGround"] = {
 	name = "Burning Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9791,7 +9768,7 @@ skills["CGEQuillCrabCausticGround"] = {
 	name = "Caustic Ground",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9833,7 +9810,7 @@ skills["GSBeetleLightningNova"] = {
 	name = "Lightning Nova",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9874,7 +9851,7 @@ skills["GSCaveDwellerSonicPulse"] = {
 	name = "Sonic Pulse",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2.266,
 	qualityStats = {
 	},
@@ -9916,7 +9893,7 @@ skills["GSCaveDwellerSuperProjectile"] = {
 	name = "Sonic Projectile",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -9958,7 +9935,7 @@ skills["GPSCaveDwellerSuperProjectileSanctum"] = {
 	name = "Sonic Projectile",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 2,
 	qualityStats = {
 	},
@@ -10005,7 +9982,7 @@ skills["GSPlagueNymphLaser"] = {
 	name = "Laser",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10046,7 +10023,7 @@ skills["MPSPlagueNymphRailGun"] = {
 	name = "Rail Gun",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10069,7 +10046,6 @@ skills["MPSPlagueNymphRailGun"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1125 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 60 },
 				{ "spell_maximum_action_distance_+%", -50 },
 				{ "monster_penalty_against_minions_damage_+%_final_vs_player_minions", -60 },
@@ -10097,7 +10073,7 @@ skills["GSTwilightOrderPlagueNymphLaser"] = {
 	name = "Laser",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10138,7 +10114,7 @@ skills["MPSTwilightOrderPlagueNymphRailGun"] = {
 	name = "Rail Gun",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/passives/MaceNotable2.dds",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10161,7 +10137,6 @@ skills["MPSTwilightOrderPlagueNymphRailGun"] = {
 				hit = true,
 			},
 			constantStats = {
-				{ "monster_projectile_variation", 1125 },
 				{ "active_skill_base_physical_damage_%_to_convert_to_lightning", 60 },
 				{ "spell_maximum_action_distance_+%", -50 },
 				{ "monster_penalty_against_minions_damage_+%_final_vs_player_minions", -60 },
@@ -10190,7 +10165,7 @@ skills["GSSerpentClanAcidSpit"] = {
 	name = "Acid Spit",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Damage] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Spell] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10231,7 +10206,7 @@ skills["HyenaCentaurSpearThrowCliff"] = {
 	name = "Spear Throw",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10274,7 +10249,7 @@ skills["MeleeAtAnimationSpeed2"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10310,7 +10285,7 @@ skills["MAASBaronEndgameBasic"] = {
 	name = "Basic Attack",
 	hidden = true,
 	icon = "Art/2DArt/SkillIcons/iconbasicattack.dds",
-	skillTypes = { [SkillType.Attack] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.MeleeSingleTarget] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.MirageArcherCanUse] = true, [SkillType.Projectile] = true, [SkillType.Strike] = true, [SkillType.Melee] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10351,7 +10326,7 @@ skills["GAArenaBeastSlam"] = {
 	name = "Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10388,7 +10363,7 @@ skills["GAArenaBeastSlamEmpowered"] = {
 	name = "Empowered Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10408,6 +10383,7 @@ skills["GAArenaBeastSlamEmpowered"] = {
 				area = true,
 			},
 			stats = {
+				"is_area_damage",
 			},
 			levels = {
 				[1] = { actorLevel = 1, },
@@ -10419,7 +10395,7 @@ skills["GAGoblinArenaBeastHeadbutt"] = {
 	name = "Headbutt",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10438,7 +10414,7 @@ skills["GAGoblinArenaBeastHeadbutt"] = {
 				melee = true,
 			},
 			constantStats = {
-				{ "hit_damage_stun_multiplier_+%", 100 },
+				{ "active_skill_hit_damage_stun_multiplier_+%_final", 100 },
 			},
 			stats = {
 				"is_area_damage",
@@ -10453,7 +10429,7 @@ skills["GAGoblinArenaBeastHeadbuttEmpowered"] = {
 	name = "Empowered Headbutt",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10483,7 +10459,7 @@ skills["GAGoblinArenaBeastGroundSlash"] = {
 	name = "Ground Slash",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10520,7 +10496,7 @@ skills["GAGoblinArenaBeastGroundSlashLightning"] = {
 	name = "Lightning Ground Slash",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10557,7 +10533,7 @@ skills["GAArenaBeastBossBigSlam"] = {
 	name = "Big Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10593,7 +10569,7 @@ skills["GAArenaBeastBossShockwave"] = {
 	name = "Shockwave",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10625,7 +10601,7 @@ skills["GAArenaBeastBossPunchLeft"] = {
 	name = "Punch",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10662,7 +10638,7 @@ skills["GAArenaBeastBossPunchLeftEmpowered"] = {
 	name = "Empowered Punch",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10692,7 +10668,7 @@ skills["GAArenaBeastBossPunchRight"] = {
 	name = "Punch",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10729,7 +10705,7 @@ skills["GAArenaBeastBossPunchRightEmpowered"] = {
 	name = "Empowered Punch",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10759,7 +10735,7 @@ skills["GAArenaBeastBossFissureDamage"] = {
 	name = "Fissure",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10794,7 +10770,7 @@ skills["GAArenaBeastBossFissureExplosion"] = {
 	name = "Fissure Explosion",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10829,7 +10805,7 @@ skills["CGEArenaBeastBossSulpurGas"] = {
 	name = "Sulphur Gas",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Spell] = true, [SkillType.Area] = true, [SkillType.Hit] = true, [SkillType.Triggerable] = true, [SkillType.Duration] = true, [SkillType.AreaSpell] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10870,7 +10846,7 @@ skills["GAArenaBeastLeapSlam"] = {
 	name = "Leap Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10903,7 +10879,7 @@ skills["GAArenaBeastLeapSlamEnraged"] = {
 	name = "Enraged Leap Slam",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -10939,7 +10915,7 @@ skills["GAArenaBeastLeapSlamEnragedKick"] = {
 	name = "Enraged Kick",
 	hidden = true,
 	icon = "",
-	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Triggerable] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},
@@ -11039,7 +11015,7 @@ skills["BlackStriderWebProjectile"] = {
 	hidden = true,
 	icon = "",
 	description = "Generic monster mortar skill. Like Monster Projectile but has an impact effect.",
-	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Damage] = true, [SkillType.Area] = true, [SkillType.Trappable] = true, [SkillType.Totemable] = true, [SkillType.Mineable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
+	skillTypes = { [SkillType.Projectile] = true, [SkillType.ProjectilesFromUser] = true, [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Area] = true, [SkillType.Totemable] = true, [SkillType.Multicastable] = true, [SkillType.Triggerable] = true, [SkillType.AttackInPlace] = true, },
 	castTime = 1,
 	qualityStats = {
 	},

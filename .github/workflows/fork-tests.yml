@@ -36,10 +36,16 @@ jobs:
           # Upstream's own specs that are broken upstream. They still run, but a failure is a warning, not a
           # failure, and a pass says the spec can come off this list. Never list the fork's specs here
           # (TestEngine*, TestLiveSync*, TestSlopFix*). Add the cause next to each entry.
-          # - TestPowerReport_spec: CalcsTab's powerCacheKey reads env.radiusJewelList, which the spec's mock
-          #   lacks. Also fails on pure upstream dev since PathOfBuildingCommunity/PathOfBuilding-PoE2 f17b2ddb6
-          #   (2026-12-10).
-          known_broken="spec/System/TestPowerReport_spec.lua"
+          # - TestSkills_spec ("Test corrupted blood config", "Flame Breath attack speed scales DPS and is not
+          #   capped by its channel cooldown") and TestIdolatry_spec ("enables only Idol Bonded modifiers from Fox
+          #   Idol locally"): fail in upstream's own CI on dev at 3d6df1a66 (2026-12-14, PoB 0.26.0).
+          # - TestItemParse_spec ("infers body armour augments from an advanced copy of Darkness Enthroned") and
+          #   TestItemsTab_spec ("selects inferred augments from an advanced copy of Darkness Enthroned"): the
+          #   1.0 export (d6633d642, 2026-12-11) changed Fox Idol's line to "Other Idols socketed in this item
+          #   gain the benefits of their Bonded modifiers"; the specs' item has the old wording, so Fox Idol is
+          #   not found. The specs, Item.lua and the rune data are upstream's, unchanged. Upstream's CI never
+          #   gets to these specs: its shard stops at TestIdolatry_spec.
+          known_broken="spec/System/TestSkills_spec.lua spec/System/TestIdolatry_spec.lua spec/System/TestItemParse_spec.lua spec/System/TestItemsTab_spec.lua"
           index=0
           found=0
           for spec in $(find spec/System -name '*_spec.lua' | sort); do
