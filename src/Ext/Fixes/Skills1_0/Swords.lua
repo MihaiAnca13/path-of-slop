@@ -315,28 +315,7 @@ return {
 
 		-- Shock and Awe: a buff of added Lightning damage for Attacks, and Charged Bolts Triggered on Melee Hit
 		tune("ShockAndAwePlayer", function(sets)
-			-- The export lines the per-level values up with the wrong stats: at level 20 it has "0, 2, 47" for four stats,
-			-- so the buff reads "47 to 1". The game's text is "Buff grants (1-2) to (28-47) added Attack Lightning damage"
-			-- (levels 13 to 20, poe2db.tw): the last two values of each level are the buff's minimum and maximum. The skill's
-			-- own added Lightning damage is 0, since it deals no damage.
 			local set = sets[1]
-			local stats = { "skill_buff_minimum_added_attack_lightning_damage_to_grant", "skill_buff_maximum_added_attack_lightning_damage_to_grant" }
-			for _, stat in ipairs(set.stats) do
-				if stat ~= "attack_minimum_added_lightning_damage" and stat ~= "attack_maximum_added_lightning_damage"
-					and stat ~= stats[1] and stat ~= stats[2] then
-					table.insert(stats, stat)
-				end
-			end
-			set.stats = stats
-			for _, level in pairs(set.levels) do
-				local n = #level
-				local min, max = level[n - 1], level[n]
-				for i = n, 1, -1 do
-					level[i] = nil
-				end
-				level[1], level[2] = min, max
-				level.statInterpolation = { 1, 1 }
-			end
 			local function buffMod(name)
 				return mod(name, "BASE", nil, 0, KeywordFlag.Attack, { type = "GlobalEffect", effectType = "Buff", effectName = "Shock and Awe" })
 			end

@@ -147,15 +147,12 @@ describe("1.0 data", function()
 			["parry"] = "SkillGemParry",
 			["sword slash"] = "SkillGemPlayerDefault1HSword",
 			["dagger stab"] = "SkillGemPlayerDefaultDagger",
-			["storm caster"] = "SkillGemByrnabasTornadoCold",
 		}) do
 			assert.are.equals(gemsDir .. gemId, data.gemForBaseName[name], name)
 		end
 		local err, gemData = build.skillsTab:FindSkillGem("Withering Presence")
 		assert.is_nil(err)
 		assert.are.equals(gemsDir .. "SkillGemWitheringPresence", gemData.id)
-		-- Apron of Emiran's own Withering Presence is still there for what grants it
-		assert.are.equals(gemsDir .. "SkillGemUniqueWitheringPresence", data.gemForSkill[data.skills["UniqueWitheringPresencePlayer"]])
 	end)
 
 	it("knows the skill types 1.0 names", function()
@@ -164,7 +161,7 @@ describe("1.0 data", function()
 			assert.are.equals(name, SkillTypeName[SkillType[name]])
 		end
 		-- No two skill types share a number, but for the renamed ones
-		local aliases = { Hit = true, Strike = true, TriggersOtherSkill = true }
+		local aliases = { Hit = true, ShieldSkill = true, Strike = true, TriggersOtherSkill = true, TriggeredByTrap = true }
 		local seen = { }
 		for name, id in pairs(SkillType) do
 			if not aliases[name] then
@@ -174,6 +171,7 @@ describe("1.0 data", function()
 		end
 		-- 1.0 renamed these; PoB's calculations look for the old names
 		assert.are.equals(SkillType.Damage, SkillType.Hit)
+		assert.are.equals(SkillType.RequiresShield, SkillType.ShieldSkill)
 		assert.are.equals(SkillType.MeleeSingleTarget, SkillType.Strike)
 		assert.are.equals(SkillType.Triggers, SkillType.TriggersOtherSkill)
 	end)

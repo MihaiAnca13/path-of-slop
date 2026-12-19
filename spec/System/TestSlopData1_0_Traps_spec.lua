@@ -87,9 +87,9 @@ describe("1.0 traps", function()
 		assert.is_nil(mainSkill.disableReason)
 		assert.is_true(flags(mainSkill).trap)
 		assert.is_true(flags(mainSkill).attack)
-		-- 6-9 x 127%
-		assert.are.equals(8, output.MainHand.PhysicalMin)
-		assert.are.equals(11, output.MainHand.PhysicalMax)
+		-- Shrapnel Trap is now granted by the weapon at level 1: 6-9 x 35%.
+		assert.are.equals(2, output.MainHand.PhysicalMin)
+		assert.are.equals(3, output.MainHand.PhysicalMax)
 		-- One trap every 3 seconds: the weapon throws 1.8 a second, the cooldown lets one through every 3
 		assert.are.equals(3, output.Cooldown)
 		assert.are.equals(4, output.StoredUses)
@@ -150,7 +150,7 @@ describe("1.0 traps", function()
 	it("needs a trap weapon", function()
 		local dagger = firstBase("Dagger")
 		equip(dagger)
-		local mainSkill = useGem("Shrapnel Trap 20/0  1")
+		local mainSkill = useGem("Null Trap 20/0  1")
 		assert.is_not_nil(mainSkill.disableReason)
 	end)
 

@@ -128,6 +128,9 @@ describe("1.0 sword skills", function()
 
 	it("Arcane Parry: Arcane Wave isn't based on the weapon's damage", function()
 		-- "(12-94) to (18-141) base Physical Damage", Attack Damage 398% at level 20: 94 to 141 times 3.98
+		local shield = new("Item"):Item("New Item\nSplintered Tower Shield")
+		build.itemsTab:AddItem(shield, true)
+		build.itemsTab.slots["Weapon 2"]:SetSelItemId(shield.id)
 		local output = calculate("Arcane Parry", { skill = 2 })
 		near(374, output.PhysicalMin, "Physical minimum")
 		near(561, output.PhysicalMax, "Physical maximum")

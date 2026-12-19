@@ -32,6 +32,9 @@ return function(cache)
 	for _, file in ipairs(PATTERN_FILES) do
 		LoadModule(file)(lists)
 	end
+	for pattern, mods in pairs(LoadModule("Ext/Fixes/Traps").modLines(none, none)) do
+		lists.specialModList[pattern] = mods
+	end
 	-- The parser looks for names as plain text, and for the rest as Lua patterns
 	local names, patterns = { }, { }
 	for name in pairs(lists.modNameList) do

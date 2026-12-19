@@ -55,25 +55,22 @@ describe("1.0 Occult, Elemental and Primal skills", function()
 			assert.are.near(3.5 * hit, output.AverageHit, 1e-3 * hit)
 		end)
 
-		it("Soul Extraction deals +1516 Chaos damage per second to a target that has Decay", function()
-			local gem = useGem("Soul Extraction 20/0  1")
+		it("Soul Extraction deals +1516 Chaos damage per second while Decay lasts", function()
+			useGem("Soul Extraction 20/0  1")
 			local soulExtraction, output = result()
-			-- "Deals 151.6 Chaos damage per second"
-			assert.are.equals("Target without Decay", soulExtraction.skillPartName)
 			assert.are.near(9096 / 60, soulExtraction.skillData.ChaosDot, 1e-9)
 			local dot = output.TotalDot
 			assert.is_true(dot > 0)
 
-			-- "Deals +1516 Chaos damage per second if target has Decay": 1667.6 in all
-			gem.skillPart = 2
+			build.configTab.input.conditionEnemyAlwaysDecayed = true
+			build.configTab:BuildModList()
 			soulExtraction, output = result()
-			assert.are.equals("Target has Decay", soulExtraction.skillPartName)
-			assert.are.near((9096 + 90958) / 60, soulExtraction.skillData.ChaosDot, 1e-9)
+			assert.are.near(90958 / 60, soulExtraction.skillData.ChaosDotIfDecay, 1e-9)
 			assert.are.near(dot * (9096 + 90958) / 9096, output.TotalDot, 1e-6 * dot)
 
-			-- Calculating again doesn't add the bonus twice
-			soulExtraction, output = result()
-			assert.are.near((9096 + 90958) / 60, soulExtraction.skillData.ChaosDot, 1e-9)
+			-- Calculating again doesn't add the bonus twice.
+			soulExtraction = result()
+			assert.are.near(90958 / 60, soulExtraction.skillData.ChaosDotIfDecay, 1e-9)
 		end)
 	end)
 

@@ -191,3 +191,6 @@ The source is MIT, like upstream. `oozextract` (used in `app/gameart/src/oodle.r
 port of `ooz`, which is GPL-3.0-or-later, so built copies of `path-of-slop.exe` are distributed under the
 GPL-3.0-or-later, with the licence text and the source link in every release. Replacing the decoder would make
 builds MIT again: it is one function and one line in `app/gameart/Cargo.toml`.
+
+The integration also removes the old Soul Extraction Decay override and Shock and Awe level rewrite. Upstream now
+handles both. The parser cache is invalidated for the fork's trap modifiers as well as its passive modifiers.

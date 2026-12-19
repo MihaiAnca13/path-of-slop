@@ -152,11 +152,6 @@ local function statMaps(mod, flag, skill)
 		["support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target"] = perElementalAilment("Damage", "MORE", ModFlag.Attack),
 	})
 
-	-- Excoriate: "Supported Skills deal 10% more Melee Damage for each Elemental Ailment on Enemies they Hit"
-	add("SupportExcoriatePlayer", {
-		["support_elemental_assault_melee_damage_+%_final_per_elemental_ailment_on_target"] = perElementalAilment("Damage", "MORE", ModFlag.Melee),
-	})
-
 	-- Fresh Clip: "Supported Crossbow Skills deal 1% more Damage for each bolt Reloaded by that Skill in the past 8
 	-- seconds" (0.x: 6 seconds). Rapid Clip: "2% more Damage for each bolt Reloaded ... in the past 4 seconds"
 	-- (0.x: 8 seconds).
@@ -340,13 +335,6 @@ local function statMaps(mod, flag, skill)
 		},
 	})
 
-	-- Premeditation: "Skills Empowered by Supported Skills deal 15% more Damage"
-	add("SupportEmpoweredDamagePlayer", {
-		["support_empowered_damage_+%_final"] = {
-			mod("Damage", "MORE", nil, 0, 0, { type = "Condition", var = "Empowered" }, buff("Premeditation")),
-		},
-	})
-
 	-- Volt: "Supported Skills gain 1% of Damage as extra Lightning Damage per Voltaic Charge consumed", "Supported
 	-- Skills Chain 1 time per 40 Voltaic Charge consumed", "Supported Skills have 40 maximum Voltaic Charge" (Voltaic
 	-- Charge consumed on the Configuration tab). PoB 0.x didn't calculate it.
@@ -487,21 +475,6 @@ local function statMaps(mod, flag, skill)
 		},
 	})
 
-	-- Prolonged Duration III: "Supported Skills have 60% more Skill Effect Duration"
-	add("ProlongedDurationSupportPlayerThree", {
-		["support_more_duration_skill_effect_duration_+%_final"] = {
-			mod("Duration", "MORE", nil),
-		},
-	})
-
-	-- Potential: "Supported Skills will consume a Power Charge on use if possible", "Supported Skills have 40% more
-	-- chance to Critically Hit when consuming Power Charges": counted while you have a Power Charge
-	add("SupportPotentialPlayer", {
-		["skill_consume_power_charge_to_gain_critical_strike_chance_+%_final"] = {
-			mod("CritChance", "MORE", nil, 0, 0, { type = "MultiplierThreshold", var = "PowerCharge", threshold = 1 }),
-		},
-	})
-
 	-- Pin II: "Hits against Enemies Pinned by Supported Skills have 30% increased Critical Hit Chance" (0.x: against
 	-- Immobilised enemies)
 	add("SupportPinPlayerTwo", {
@@ -539,20 +512,6 @@ local function statMaps(mod, flag, skill)
 		["support_apply_exposure_for_X_ms_on_freeze"] = {
 			mod("ExposureDuration", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
 			flag("InflictExposure", { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
-		},
-	})
-
-	-- Rime: "30% less effect of Chill inflicted by Supported Skills"
-	add("SupportRimePlayer", {
-		["support_winterblast_chill_effect_+%_final"] = {
-			mod("EnemyChillMagnitude", "MORE", nil),
-		},
-	})
-
-	-- Dazzle: "Dazed Enemies cannot Evade Hits from Supported Skills"
-	add("SupportDazzlePlayer", {
-		["consume_enemy_daze_to_always_hit"] = {
-			flag("CannotBeEvaded", { type = "ActorCondition", actor = "enemy", var = "Dazed" }),
 		},
 	})
 

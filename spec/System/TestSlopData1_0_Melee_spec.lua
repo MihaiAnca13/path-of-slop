@@ -60,11 +60,12 @@ describe("1.0 Mace, Spear and Quarterstaff skills", function()
 		assert.are.near(4.45, output().MainHand.AverageHit / notFrozen, 0.05)
 	end)
 
-	it("gives Flicker Strike's strikes 185% more attack speed", function()
-		-- 1.0.0 patch notes: "Fixed a bug where Flicker Strike described its additional strikes as having 285% more
-		-- attack speed, when they actually had 185%". Wrapped Quarterstaff: 1.4 attacks per second; Flicker Strike
-		-- attacks at 50% of it.
+	it("speeds up only Flicker Strike's additional strikes from Power Charges", function()
 		setup("Flicker Strike 20/0  1", "Wrapped Quarterstaff")
-		assert.are.near(1.4 * 0.5 * 2.85, output().Speed, 0.0001)
+		assert.are.near(1.4 * 0.5, output().Speed, 0.0001)
+		setup("Flicker Strike 20/0  1", "Wrapped Quarterstaff", { usePowerCharges = true, overridePowerCharges = 1 })
+		-- One initial strike at base speed, two repeats at 185% more speed.
+		-- PoB rounds the sequence's speed modifier to 76% more.
+		assert.are.near(1.4 * 0.5 * 1.76, output().Speed, 0.0001)
 	end)
 end)

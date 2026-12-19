@@ -7,7 +7,9 @@ Gems, skills, item bases and stat descriptions now come directly from upstream.
 issue number (#58–65). `SupportsConfig.lua` is loaded separately from `Modules/ConfigOptions.lua`.
 
 The old Added Attack Time patches, Flicker Strike repeat speed override and Bone Shrapnel fallback were removed
-because upstream supplies them. The Ice Fragments triggered by Escape Shot still inherit their parent's added time.
+because upstream supplies them. Soul Extraction now uses upstream's Decay uptime calculation, and Shock and Awe
+keeps upstream's corrected level tables. Maps for supports absent from the upstream catalogue were retired.
+The Ice Fragments triggered by Escape Shot still inherit their parent's added time.
 Remove further patches when upstream implements the same behavior; keep the regression specs.
 
 ## What a file looks like

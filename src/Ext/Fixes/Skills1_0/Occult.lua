@@ -19,27 +19,5 @@ return {
 			mod("AreaOfEffect", "MORE", nil, 0, 0, { type = "SkillPart", skillPart = 2 }),
 		}
 
-		-- Soul Extraction (new in 1.0): its damage over time is much higher on an enemy that has Decay, which
-		-- Contagion, Essence Drain and Profane Ritual inflict. Stat text at level 20 (poe2db.tw): "Deals 151.6 Chaos
-		-- damage per second" and "Deals +1516 Chaos damage per second if target has Decay". PoB doesn't track Decay on
-		-- the enemy, so the two cases are skill parts. The bonus is added to the base damage over time, as the "+"
-		-- says. How long the Decay lasts while Soul Extraction removes it isn't calculated.
-		local soulExtraction = skills["SoulExtractionPlayer"]
-		soulExtraction.parts = {
-			{ name = "Target without Decay" },
-			{ name = "Target has Decay" },
-		}
-		soulExtraction.statSets[1].statMap = soulExtraction.statSets[1].statMap or { }
-		soulExtraction.statSets[1].statMap["base_chaos_damage_to_deal_per_minute_if_target_has_decay"] = {
-			skill("ChaosDotIfDecay", nil, { type = "SkillPart", skillPart = 2 }),
-			div = 60,
-		}
-		-- PoB keeps one value per skill data key, so the bonus can't be a second ChaosDot: add it here, before the
-		-- damage over time is calculated. The base is kept, so calculating the skill again gives the same result.
-		soulExtraction.preDotFunc = function(activeSkill, output, breakdown)
-			local skillData = activeSkill.skillData
-			skillData.ChaosDotWithoutDecay = skillData.ChaosDotWithoutDecay or skillData.ChaosDot or 0
-			skillData.ChaosDot = skillData.ChaosDotWithoutDecay + (skillData.ChaosDotIfDecay or 0)
-		end
 	end,
 }
