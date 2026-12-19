@@ -298,7 +298,7 @@ end
 -- (ItemDBControl:ListBuilder): the best of the item in each slot it fits, in the weapon set in use, a flask or charm
 -- switched on. { stat, rows = { { name, value? } } } in the order asked; `value` is absent where PoB has none. Any
 -- slice of the list can be asked for, so that several engines can share one sort. Changes nothing.
-function Items.Power(build, request)
+local function powerOnce(build, request)
 	local db, control = database(build, request.db)
 	if request.db ~= "unique" then
 		error("PoB sorts only its uniques by a stat", 0)
@@ -356,6 +356,40 @@ function Items.Power(build, request)
 		rows[index] = { name = item.name, value = item.measuredPower }
 	end
 	return { stat = entry.stat, rows = jsonArray(rows) }
+end
+
+-- With a combat profile or uptimes, sorts the uniques in every state and averages each unique's value by share of
+-- time.
+function Items.Power(build, request)
+	local Combat = LoadModule("Ext/Engine/Combat")
+	local profile = Combat.Get(build)
+	local states = Combat.States(build, profile)
+	if #states == 1 and next(states[1].values) == nil then
+		return powerOnce(build, request)
+	end
+	local weights = { }
+	local results = Combat.WithStates(build, profile, function(_, weight, index)
+		weights[index] = weight
+		return powerOnce(build, request)
+	end)
+	local merged = { stat = results[1].stat, rows = { } }
+	local byName, order = { }, { }
+	for index, result in ipairs(results) do
+		local weight = weights[index] or 1
+		for _, row in ipairs(result.rows) do
+			local target = byName[row.name]
+			if not target then
+				target = { name = row.name }
+				byName[row.name] = target
+				t_insert(order, target)
+			end
+			if row.value ~= nil then
+				target.value = (target.value or 0) + weight * row.value
+			end
+		end
+	end
+	merged.rows = jsonArray(order)
+	return merged
 end
 
 -- PoB's tooltip for an item, as its lists show it when the pointer is on the item, ending with what equipping it would

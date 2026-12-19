@@ -159,8 +159,8 @@ impl Pool {
         Ok(())
     }
 
-    /// Sends a starting engine the build as it was loaded, the edits made since, and the requests that say what it
-    /// holds then. It answers once PoB has loaded in it.
+    /// Sends a starting engine the build as it was loaded, the edits and saved settings made since, and the
+    /// requests that say what it holds then. It answers once PoB has loaded in it.
     fn bring_up(&self, starting: &mut Starting) {
         let Some(origin) = &self.origin else { return };
         let send = |request: String| {

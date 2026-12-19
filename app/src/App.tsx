@@ -1,7 +1,7 @@
 import { open as pickFile, save as pickSavePath } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GameArtProvider } from "./gameart";
-import { api, errorText, type Attribute, type BuildList as Builds, type Edited, type EditOp, type EngineStatus, type GemSocket, type NodePreview, type Opened, type Power, type PowerPart, type PowerStat, type Sheet, type Summary, type TreeState, type Uptime, type Weighted } from "./api";
+import { api, errorText, type Attribute, type BuildList as Builds, type CharacterAuth, type Edited, type EditOp, type EngineStatus, type GemSocket, type NodePreview, type Opened, type Power, type PowerPart, type PowerStat, type Sheet, type Summary, type TreeState, type Uptime, type Weighted } from "./api";
 import { BuildList } from "./panels/BuildList";
 import { buildsApi } from "./panels/buildmanager/api";
 import { CharacterBar } from "./panels/buildmanager/CharacterBar";
@@ -11,6 +11,7 @@ import { ConfigView } from "./panels/ConfigView";
 import { GearPane } from "./panels/GearPane";
 import { roman } from "./panels/gear/model";
 import { GemPicker } from "./panels/GemPicker";
+import { Planner } from "./panels/Planner";
 import { PowerPanel, type PowerPrefs } from "./panels/PowerPanel";
 import { Sidebar } from "./panels/Sidebar";
 import { SkillsView } from "./panels/SkillsView";
@@ -82,7 +83,11 @@ export function App() {
   const [treeState, setTreeState] = useState<TreeState | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [buildsOpen, setBuildsOpen] = useState(false);
-  /** Counts the edits of the open build; node power is worked out again for each. */
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [account, setAccount] = useState<CharacterAuth>({ loggedIn: false, name: null });
+  /** Counts the edits of the open build and changes to its uptimes; node power and rankings are worked out again for each. */
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -172,6 +177,14 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let stop = false;
+    api.characterAuthStatus().then((status) => !stop && setAccount(status), () => undefined);
+    return () => {
+      stop = true;
+    };
+  }, []);
+
   /** A build is loading, for `change`, which can't wait for a render to know it. */
   const loadingNow = useRef(false);
   /** The class and ascendancy the tree's positions are for (see treeKey). */
@@ -188,6 +201,7 @@ export function App() {
     setPicker(null);
     setHeld(null);
     setBench(null);
+    setPlannerOpen(false);
     try {
       const opened = await action();
       setBuild({ key: ++buildKey.current, name: opened.name, path: opened.path, model: buildModel(opened.tree), powerStats: opened.powerStats, baseline: opened.summary });
@@ -302,6 +316,35 @@ export function App() {
   uptimesNow.current = sheet?.uptimes ?? [];
 
   /** Sends one change to the engines and takes the build as it is afterwards. */
+  const login = async () => {
+    if (loggingIn) return;
+    setLoggingIn(true);
+    setNotice(null);
+    try {
+      const status = await api.characterLogin();
+      setAccount({ loggedIn: status.loggedIn, name: status.name });
+      setDone(status.name ? `Hi, ${status.name} — logged in to Path of Exile.` : "Logged in to Path of Exile.");
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const logout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setNotice(null);
+    try {
+      setAccount(await api.characterLogout());
+      setDone("Logged out of Path of Exile.");
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
   const change = useCallback((action: () => Promise<Edited>): Promise<boolean> => {
     // Aimed at the build that is going away: a pane in a pop-out still shows it while another loads
     if (loadingNow.current) return Promise.resolve(false);
@@ -351,6 +394,24 @@ export function App() {
     return result;
   }, []);
 
+  /** Pulls a character from the Path of Exile API and applies it to the open build, or a new build if none is open. */
+  const grabCharacter = useCallback(async (name: string, realm: string): Promise<boolean> => {
+    setNotice(null);
+    try {
+      const character = await api.characterFetch(name, realm);
+      if (!build) await load(() => buildsApi.newBuild());
+      const ok = await change(() => api.characterApply(character, true, realm));
+      if (ok) {
+        setBuildsOpen(false);
+        setDone(`Grabbed ${name} from Path of Exile.`);
+      }
+      return ok;
+    } catch (error) {
+      setNotice(errorText(error));
+      return false;
+    }
+  }, [build, change, load]);
+
   /** PoB's own window edited the build in engine 0: the new panes show the build as it is now. */
   const pobEdited = useCallback((edited: Edited) => {
     setSummary(edited.summary);
@@ -392,7 +453,7 @@ export function App() {
   }, [held, change]);
 
   /** Sets or clears (null) the uptime of one option, in its turn among the changes. Not an edit of the build: PoB's own
-   *  numbers stay, and undo doesn't take it back. */
+   *  numbers stay, and undo doesn't take it back. Counts as a new revision so rankings that average over uptimes refresh. */
   const setUptime = useCallback((name: string, uptime: Uptime | null): Promise<boolean> => {
     if (loadingNow.current) return Promise.resolve(false);
     const result = queue.current.then(async () => {
@@ -404,6 +465,7 @@ export function App() {
         const kept = await api.setUptimes(next);
         uptimesNow.current = kept;
         setSheet((current) => (current ? { ...current, uptimes: kept } : current));
+        setRevision((count) => count + 1);
         return true;
       } catch (error) {
         setNotice(errorText(error));
@@ -543,7 +605,7 @@ export function App() {
         setPowerBusy(false);
       }
     });
-    // Runs for a new build, an edit, another stat or another reach, and for nothing else
+    // Runs for a new build, an edit or uptime change, another stat or another reach, and for nothing else
   }, [build?.key, revision, prefs.stat, prefs.maxDepth, powerWanted]);
 
   // Off, the tree has no marks for it and a node's tooltip no rank, as in PoB with "Show Node Power" off
@@ -664,13 +726,22 @@ export function App() {
           <BuildList
             status={status}
             list={manager.list}
+            loggedIn={account.loggedIn}
             disabled={status.state !== "ready" || loading}
             onPickFile={pick}
             onImport={(code) => manager.replace(() => load(() => api.importCode(code), true))}
             onRefresh={refreshBuilds}
+            onGrab={grabCharacter}
           />
         }
         character={summary && build && <CharacterBar summary={summary} busy={changing} ask={manager.ask} change={change} onProblem={setNotice} />}
+        loggedIn={account.loggedIn}
+        accountName={account.name}
+        loggingIn={loggingIn}
+        loggingOut={loggingOut}
+        onLogin={login}
+        onLogout={logout}
+        onPlanner={() => setPlannerOpen(true)}
         onBuilds={setBuildsOpen}
         ui={ui}
         onUi={setUi}
@@ -811,6 +882,9 @@ export function App() {
       {/* Not while another build loads: a pop-out's Skills pane still shows the old one */}
       {picker && build && summary && sheet && !loading && (
         <GemPicker key={picker.id} socket={picker.socket} win={picker.win} skills={sheet.skills} summary={summary} busy={changing} startingEngines={status.growing} uptimes={uptimes.length > 0} revision={revision} buildKey={build.key} onChange={change} onClose={closePicker} />
+      )}
+      {plannerOpen && build && summary && treeState && sheet && !loading && (
+        <Planner buildKey={build.key} revision={revision} busy={changing} summary={summary} sheet={sheet} onChange={change} onClose={() => setPlannerOpen(false)} />
       )}
       {manager.dialogs}
       {bench && build && !loading && (

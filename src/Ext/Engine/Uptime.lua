@@ -99,7 +99,7 @@ end
 -- A value the option can take, as the Configuration tab takes it (Ext/Engine/Sheet's SetConfig)
 local function checkNumber(varData, value)
 	local number = tonumber(value)
-	if not isFinite(number) or (varData.type ~= "float" and number ~= m_floor(number)) or (varData.type == "count" and number < 0) then
+	if not isFinite(number) or (varData.type ~= "float" and number ~= m_floor(number)) or ((varData.type == "count" or varData.type == "countAllowZero") and number < 0) then
 		error(tostring(value).." isn't a number "..varData.var.." can take", 0)
 	end
 	return number

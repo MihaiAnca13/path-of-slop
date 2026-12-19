@@ -26,7 +26,7 @@ interface Props {
   /** Some of the other engines are starting: engine 0 works meanwhile, and the others join as they come up. */
   startingEngines: boolean;
   error: string | null;
-  /** The build has uptimes: node power doesn't average over them, and says so. */
+  /** The build has uptimes: node power averages over them. */
   uptimes?: boolean;
   stats: PowerStat[];
   prefs: PowerPrefs;
@@ -147,7 +147,7 @@ export function PowerPanel({ ranking, power, busy, startingEngines, error, uptim
           ) : power ? (
             <>
               {format.number(power.nodes.length)} nodes in {format.seconds(power.ms)} on {power.engines} engines · {rows.length} improve this
-              {uptimes && " · for the options as set in Configuration, not averaged over their uptimes"}
+              {uptimes && " · averaged over the configured uptimes"}
             </>
           ) : null}
         </p>

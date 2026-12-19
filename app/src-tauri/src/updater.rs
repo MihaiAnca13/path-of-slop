@@ -853,7 +853,7 @@ pub fn open_release_notes(state: tauri::State<'_, State>) -> Result<(), String> 
     open_in_browser(&url).map_err(|error| format!("can't open the browser: {error}"))
 }
 
-fn open_in_browser(url: &str) -> io::Result<()> {
+pub(crate) fn open_in_browser(url: &str) -> io::Result<()> {
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;

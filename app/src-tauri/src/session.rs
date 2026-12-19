@@ -180,6 +180,10 @@ pub struct Shared {
     gem_requests: AtomicU64,
     /// And for the numbers averaged over the states of uptimes.
     uptime_requests: AtomicU64,
+    /// A second pool of one engine for experiments and comparisons: builds loaded there never touch the open build.
+    scratch: Mutex<Option<Pool>>,
+    /// The user's documents folder, for PoB's installed Settings.xml.
+    documents: Mutex<Option<PathBuf>>,
     /// When the engines after engine 0 stop, while they run.
     idle: IdleTimer,
     /// Raised by the pool when an engine that is starting is ready to join.
@@ -210,6 +214,8 @@ impl Shared {
             power_requests: AtomicU64::new(0),
             gem_requests: AtomicU64::new(0),
             uptime_requests: AtomicU64::new(0),
+            scratch: Mutex::new(None),
+            documents: Mutex::new(None),
             idle: IdleTimer::default(),
             engine_ready: Arc::default(),
             notify: Mutex::new(None),
@@ -285,14 +291,25 @@ impl Shared {
     pub fn stop_idle_engines(&self) {
         loop {
             self.idle.wait_until_due();
+            // Wait for the scratch pool without holding the session, which window commands need. Node power
+            // may have run while this waited, so check the deadline again after either lock.
+            let mut scratch = lock(&self.scratch);
+            if !self.idle.is_due() {
+                continue;
+            }
             let mut guard = lock(&self.session);
-            // Node power may have run while this waited for the engines
             if !self.idle.is_due() {
                 continue;
             }
             self.idle.clear();
+            let had_scratch = scratch.take().is_some();
             if let Some(session) = guard.as_mut() {
                 session.pool.stop_extra_engines();
+                self.update_status(|status| {
+                    status.engines = 1;
+                    status.growing = false;
+                });
+            } else if had_scratch {
                 self.update_status(|status| {
                     status.engines = 1;
                     status.growing = false;
@@ -308,6 +325,15 @@ impl Shared {
     /// The PoB checkout the engines run, once they have started.
     pub fn pob_root(&self) -> Option<PathBuf> {
         lock(&self.status).pob_root.as_ref().map(PathBuf::from)
+    }
+
+    /// The user's documents folder, where PoB's installed Settings.xml lives.
+    pub fn set_documents_dir(&self, dir: PathBuf) {
+        *lock(&self.documents) = Some(dir);
+    }
+
+    pub fn documents_dir(&self) -> Option<PathBuf> {
+        lock(&self.documents).clone()
     }
 
     /// Starts engine 0 and waits until PoB has loaded in it, then tells the window (if it listens yet: see
@@ -560,6 +586,67 @@ impl Shared {
         session.pool.request(0, request)
     }
 
+    /// A read-only or analysis request about the open build, asked of engine 0. Answers without `ok`.
+    pub fn build_request(&self, request: &Value) -> Result<Value> {
+        let mut answer = self.ask_engine(request)?;
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("ok");
+        }
+        Ok(answer)
+    }
+
+    /// The open build, edits included, as the XML PoB saves. Does not change the build.
+    pub fn open_xml(&self) -> Result<String> {
+        let guard = lock(&self.session);
+        let session = guard.as_ref().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        let answer = session.pool.request(0, &json!({ "cmd": "save" }))?;
+        answer["xml"].as_str().map(str::to_string).ok_or_else(|| Error::new("the engine answered without the build's XML"))
+    }
+
+    /// Runs `work` with a pool of one engine kept apart from the open build. It is started on first use and stops
+    /// when the ordinary extra engines stop after idling.
+    pub fn with_scratch<T>(&self, work: impl FnOnce(&mut Pool) -> Result<T>) -> Result<T> {
+        let root = self.pob_root().ok_or_else(not_ready)?;
+        let mut guard = lock(&self.scratch);
+        if guard.is_none() {
+            let mut config = PoolConfig::new(root);
+            config.engines = 1;
+            config.lazy = false;
+            config.idle_gc = true;
+            config.on_engine_ready = None;
+            *guard = Some(Pool::start(config)?);
+        }
+        let result = work(guard.as_mut().expect("the scratch pool was just started"));
+        self.idle.restart(IDLE_STOP);
+        result
+    }
+
+    /// An edit on every engine whose answer carries extra fields (a character import report, the setup list). Also
+    /// takes the sheet, state and summary as the window wants them afterwards.
+    pub fn edit_value(&self, request: &Value) -> Result<Value> {
+        let mut guard = lock(&self.session);
+        let session = guard.as_mut().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        let began = Instant::now();
+        let answer = session.pool.edit(request)?;
+        let mut after = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
+        if let Some(fields) = after.as_object_mut() {
+            fields.remove("ok");
+            fields.insert("ms".into(), json!(millis(began)));
+            for key in ["character", "setups", "errors"] {
+                if let Some(value) = answer.get(key) {
+                    fields.insert(key.into(), value.clone());
+                }
+            }
+        }
+        Ok(after)
+    }
+
     /// The power of every passive node for `stat` (None: PoB's combined offence/defence view).
     /// Returns None when a newer request arrived while this one waited for the engines.
     /// `ticket` is the caller's own name for the request and comes back with the answer. While engines are starting,
@@ -672,6 +759,7 @@ impl Shared {
     /// Stops every engine (the update replaces the program file they run from). Waits for a request in progress.
     pub fn stop_engines(&self) {
         *lock(&self.session) = None;
+        *lock(&self.scratch) = None;
     }
     /// An edit of the list view, which works PoB's Skills and Items tabs as their own controls do: `cmd` is one
     /// of [`LIST_EDITS`] and `args` holds the request's other fields (see `src/Ext/Engine/Engine.lua`).
@@ -699,16 +787,16 @@ impl Shared {
         Ok(answer)
     }
 
-    /// Replaces the build's uptimes: `uptime.set` in `src/Ext/Engine/Uptime.lua`. They aren't an edit of the build
-    /// and change none of PoB's numbers, so engine 0 alone keeps them, and saves them with the build. Answers with
-    /// the uptimes as the engine keeps them.
+    /// Replaces the build's uptimes: `uptime.set` in `src/Ext/Engine/Uptime.lua`. The rankings average over the
+    /// states of the uptimes on every engine, so it goes to all of them through the edit path and is recorded for
+    /// engines that start later. Answers with the uptimes as the engine keeps them.
     pub fn set_uptimes(&self, uptimes: Value) -> Result<Value> {
-        let guard = lock(&self.session);
-        let session = guard.as_ref().ok_or_else(not_ready)?;
+        let mut guard = lock(&self.session);
+        let session = guard.as_mut().ok_or_else(not_ready)?;
         if session.build.is_none() {
             return Err(Error::new("no build is open"));
         }
-        Ok(session.pool.request(0, &json!({ "cmd": "uptime.set", "uptimes": uptimes }))?["uptimes"].take())
+        Ok(session.pool.edit(&json!({ "cmd": "uptime.set", "uptimes": uptimes }))?["uptimes"].take())
     }
 
     /// The build's numbers averaged over the states of its uptimes, each state worked out on an engine of its own

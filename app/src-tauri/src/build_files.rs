@@ -143,11 +143,16 @@ fn existing(path: &Path, roots: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// A folder in a builds folder, or the builds folder itself.
+/// A folder in a builds folder, or the builds folder itself. A builds folder that doesn't exist yet is made on the
+/// first save or folder created in it, so a fresh install without PoB's own folder can still save builds.
 fn folder(path: &Path, roots: &[PathBuf]) -> Result<()> {
-    root_of(path, roots, true)?;
+    let root = root_of(path, roots, true)?;
     if !path.is_dir() {
-        return Err(Error::new(format!("{} isn't a folder", path.display())));
+        if path == root.as_path() {
+            fs::create_dir_all(path).map_err(|e| Error::new(format!("can't make {}: {e}", path.display())))?;
+        } else {
+            return Err(Error::new(format!("{} isn't a folder", path.display())));
+        }
     }
     Ok(())
 }
@@ -450,6 +455,16 @@ mod tests {
         assert!(!archive.exists());
         // Back to the top of the builds folder
         assert_eq!(move_into(&roots, &moved_folder, &folder.root()).unwrap(), archive);
+    }
+
+    #[test]
+    fn saving_creates_a_missing_builds_folder() {
+        let folder = Folder::new("missing-root");
+        let root = folder.root();
+        fs::remove_dir_all(&root).unwrap();
+        let saved = save_path(&[root.clone()], &root, "First build", false).unwrap();
+        assert_eq!(saved, root.join("First build.xml"));
+        assert!(root.is_dir());
     }
 
     #[test]

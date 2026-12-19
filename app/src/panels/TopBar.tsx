@@ -78,14 +78,22 @@ interface Props {
   onRedo(): void;
   onReset(): void;
   onSave(): void;
+  loggedIn: boolean;
+  accountName: string | null;
+  loggingIn: boolean;
+  loggingOut: boolean;
+  onLogin(): void;
+  onLogout(): void;
   /** The open build's class, ascendancy and level, to change (panels/buildmanager/CharacterBar). */
   character?: ReactNode;
+  /** Opens the Planner: checks, upgrades, setups, trade, crafting, comparisons and assistant access. */
+  onPlanner?(): void;
   /** PoB's Save: to the build's file, or asking for a name and a folder. */
   onSaveFile?(): void;
 }
 
 /** The bar across the top: which build is open, and what was done to it. */
-export function TopBar({ status, name, summary, state, editing, buildsOpen, builds, onBuilds, layout, onUndo, onRedo, onReset, onSave, character, onSaveFile, ui, onUi }: Props) {
+export function TopBar({ status, name, summary, state, editing, buildsOpen, builds, onBuilds, loggedIn, accountName, loggingIn, loggingOut, onLogin, onLogout, layout, onUndo, onRedo, onReset, onSave, character, onPlanner, onSaveFile, ui, onUi }: Props) {
   const engines = status.state === "ready" ? (status.growing ? `Starting engines… ${status.engines} of ${status.capacity}` : `${status.engines} ${status.engines === 1 ? "engine" : "engines"} · PoB ${status.pobVersion ?? "?"}`) : status.state === "failed" ? "Engines failed" : "Starting engines…";
   return (
     <header className="topbar">
@@ -98,6 +106,16 @@ export function TopBar({ status, name, summary, state, editing, buildsOpen, buil
           </>
         )}
       </div>
+      {loggedIn ? (
+        <>
+          <span className="topbar-user" title="Path of Exile account">Hi, {accountName ?? "Exile"}</span>
+          <button className="btn" disabled={loggingOut} onClick={onLogout} title="Log out of Path of Exile">{loggingOut ? "Logging out…" : "Log out"}</button>
+        </>
+      ) : (
+        <button className="btn" disabled={loggingIn} onClick={onLogin} title="Log in to your Path of Exile account in the browser (read-only) to pull your characters">
+          {loggingIn ? "Waiting for login…" : "Log in"}
+        </button>
+      )}
       <div className="topbar-build">
         {name && summary ? (
           <>
@@ -115,6 +133,7 @@ export function TopBar({ status, name, summary, state, editing, buildsOpen, buil
       {layout && <LayoutTabs />}
       {layout && <LookSwitch />}
       <div className="topbar-actions">
+        {onPlanner && <button className="btn" disabled={!name} onClick={onPlanner} title="Checks, upgrades, saved setups, trade, crafting, comparisons and assistant access">Planner</button>}
         <UpdateNotice />
         {layout && <LayoutMenu {...layout} />}
         <button className="btn" disabled={!state?.canUndo || editing} onClick={onUndo} title="Undo (Ctrl+Z)">Undo</button>

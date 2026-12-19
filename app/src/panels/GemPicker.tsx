@@ -38,7 +38,7 @@ export interface GemPickerProps {
   busy: boolean;
   /** The other engines are starting for the ranking. */
   startingEngines: boolean;
-  /** The build has uptimes: the ranking doesn't average over them, and says so. */
+  /** The build has uptimes: the ranking averages over them. */
   uptimes?: boolean;
   /** Counts the changes made to the build since it was opened: a ranking made at another count is out of date. */
   revision: number;
@@ -649,7 +649,7 @@ export function GemPicker({ socket, win, skills, summary, busy, startingEngines,
                     &middot; now <b>{figure(power.base)}</b>
                   </>
                 )}
-                {uptimes && <span title="Gem rankings are worked out for the options as set in Configuration"> &middot; not averaged over uptimes</span>}
+                {uptimes && <span title="Gem rankings average over the build's configured uptimes and shared combat profile"> &middot; averaged over uptimes</span>}
               </span>
               <div className="gc-search">
                 <input

@@ -136,79 +136,135 @@ end
 -- opts.cluster: also work out the cluster notables; set it for one slice only.
 -- Returns { nodes = { { id, name, type, ascendancy, alloc, distance, singleStat, pathPower, offence, defence }, ... }, powerMax = { ... } }.
 function NodePower.RunSlice(build, ids, opts)
-	opts = opts or { }
-	local calcsTab, spec = build.calcsTab, build.spec
-	local allNodes = spec.nodes
-	-- PowerBuilder walks the tree with pairs(), which sees only the slice; lookups by id still reach every node
-	local slice = setmetatable({ }, { __index = allNodes })
-	for _, nodeId in ipairs(ids) do
-		if not allNodes[nodeId] then
-			error("node "..tostring(nodeId).." is not in this tree: the engines hold different builds", 0)
+	local Combat = LoadModule("Ext/Engine/Combat")
+	local profile = Combat.Get(build)
+	local states = Combat.States(build, profile)
+	local function runOnce()
+		local calcsTab, spec = build.calcsTab, build.spec
+		local allNodes = spec.nodes
+		-- PowerBuilder walks the tree with pairs(), which sees only the slice; lookups by id still reach every node
+		local slice = setmetatable({ }, { __index = allNodes })
+		for _, nodeId in ipairs(ids) do
+			if not allNodes[nodeId] then
+				error("node "..tostring(nodeId).." is not in this tree: the engines hold different builds", 0)
+			end
+			slice[nodeId] = allNodes[nodeId]
 		end
-		slice[nodeId] = allNodes[nodeId]
+
+		local savedStat, savedDepth, savedMax = calcsTab.powerStat, calcsTab.nodePowerMaxDepth, calcsTab.powerMax
+		local savedInit, savedCluster = calcsTab.powerBuilderInitialized, spec.tree.clusterNodeMap
+		local savedQueue = calcsTab.pathPowerQueue
+		calcsTab.pathPowerQueue = nil
+		calcsTab.powerStat = NodePower.FindStat(opts.stat)
+		calcsTab.nodePowerMaxDepth = opts.maxDepth
+		calcsTab.powerMax = nil
+		spec.nodes = slice
+		if not opts.cluster then
+			spec.tree.clusterNodeMap = { }
+		end
+
+		-- PowerBuilder yields when it runs inside a coroutine, so give it one and run it to the end
+		local builder = coroutine.create(calcsTab.PowerBuilder)
+		local ok, err = runBuilder(builder, calcsTab)
+		-- The queued path calculations only read the queue, not the tree, so they can run after PowerBuilder
+		if ok and calcsTab.pathPowerQueue then
+			ok, err = runBuilder(coroutine.create(calcsTab.PathPowerBuilder), calcsTab)
+		end
+		local powerMax = calcsTab.powerMax
+
+		spec.nodes = allNodes
+		spec.tree.clusterNodeMap = savedCluster
+		calcsTab.powerStat, calcsTab.nodePowerMaxDepth, calcsTab.powerMax = savedStat, savedDepth, savedMax
+		calcsTab.powerBuilderInitialized = savedInit
+		calcsTab.pathPowerQueue = savedQueue
+		if not ok then
+			error(err, 0)
+		end
+
+		local result = { nodes = { }, powerMax = { } }
+		for _, field in ipairs(NodePower.MAX_FIELDS) do
+			result.powerMax[field] = powerMax[field]
+		end
+		for _, nodeId in ipairs(ids) do
+			local node = allNodes[nodeId]
+			local power = node.power
+			if next(power) ~= nil then
+				t_insert(result.nodes, {
+					id = nodeId,
+					name = node.dn,
+					type = node.type,
+					ascendancy = node.ascendancyName,
+					alloc = node.alloc and true or false,
+					distance = power.distance,
+					singleStat = power.singleStat,
+					pathPower = power.pathPower,
+					offence = power.offence,
+					defence = power.defence,
+				})
+			end
+		end
+		if opts.cluster then
+			for name, node in pairs(savedCluster) do
+				if node.power and next(node.power) ~= nil then
+					result.cluster = result.cluster or { }
+					t_insert(result.cluster, { name = name, singleStat = node.power.singleStat })
+				end
+			end
+		end
+		return result
 	end
 
-	local savedStat, savedDepth, savedMax = calcsTab.powerStat, calcsTab.nodePowerMaxDepth, calcsTab.powerMax
-	local savedInit, savedCluster = calcsTab.powerBuilderInitialized, spec.tree.clusterNodeMap
-	local savedQueue = calcsTab.pathPowerQueue
-	calcsTab.pathPowerQueue = nil
-	calcsTab.powerStat = NodePower.FindStat(opts.stat)
-	calcsTab.nodePowerMaxDepth = opts.maxDepth
-	calcsTab.powerMax = nil
-	spec.nodes = slice
-	if not opts.cluster then
-		spec.tree.clusterNodeMap = { }
+	if #states == 1 and next(states[1].values) == nil then
+		return runOnce()
 	end
-
-	-- PowerBuilder yields when it runs inside a coroutine, so give it one and run it to the end
-	local builder = coroutine.create(calcsTab.PowerBuilder)
-	local ok, err = runBuilder(builder, calcsTab)
-	-- The queued path calculations only read the queue, not the tree, so they can run after PowerBuilder
-	if ok and calcsTab.pathPowerQueue then
-		ok, err = runBuilder(coroutine.create(calcsTab.PathPowerBuilder), calcsTab)
-	end
-	local powerMax = calcsTab.powerMax
-
-	spec.nodes = allNodes
-	spec.tree.clusterNodeMap = savedCluster
-	calcsTab.powerStat, calcsTab.nodePowerMaxDepth, calcsTab.powerMax = savedStat, savedDepth, savedMax
-	calcsTab.powerBuilderInitialized = savedInit
-	calcsTab.pathPowerQueue = savedQueue
-	if not ok then
-		error(err, 0)
-	end
-
-	local result = { nodes = { }, powerMax = { } }
+	local weights = { }
+	local results = Combat.WithStates(build, profile, function(_, weight, index)
+		weights[index] = weight
+		return runOnce()
+	end)
+	local merged = { nodes = { }, powerMax = { } }
 	for _, field in ipairs(NodePower.MAX_FIELDS) do
-		result.powerMax[field] = powerMax[field]
+		merged.powerMax[field] = 0
 	end
-	for _, nodeId in ipairs(ids) do
-		local node = allNodes[nodeId]
-		local power = node.power
-		if next(power) ~= nil then
-			t_insert(result.nodes, {
-				id = nodeId,
-				name = node.dn,
-				type = node.type,
-				ascendancy = node.ascendancyName,
-				alloc = node.alloc and true or false,
-				distance = power.distance,
-				singleStat = power.singleStat,
-				pathPower = power.pathPower,
-				offence = power.offence,
-				defence = power.defence,
-			})
+	local byId, order, clusterOrder, clusterByName = { }, { }, { }, { }
+	for index, result in ipairs(results) do
+		local weight = weights[index] or 1
+		for _, entry in ipairs(result.nodes) do
+			local target = byId[entry.id]
+			if not target then
+				target = {
+					id = entry.id, name = entry.name, type = entry.type, ascendancy = entry.ascendancy,
+					alloc = entry.alloc, distance = entry.distance,
+				}
+				byId[entry.id] = target
+				t_insert(order, target)
+			end
+			for _, field in ipairs({ "singleStat", "pathPower", "offence", "defence" }) do
+				if entry[field] ~= nil then
+					target[field] = (target[field] or 0) + weight * entry[field]
+				end
+			end
 		end
-	end
-	if opts.cluster then
-		for name, node in pairs(savedCluster) do
-			if node.power and next(node.power) ~= nil then
-				result.cluster = result.cluster or { }
-				t_insert(result.cluster, { name = name, singleStat = node.power.singleStat })
+		for _, field in ipairs(NodePower.MAX_FIELDS) do
+			merged.powerMax[field] = merged.powerMax[field] + weight * (result.powerMax[field] or 0)
+		end
+		for _, entry in ipairs(result.cluster or { }) do
+			local target = clusterByName[entry.name]
+			if not target then
+				target = { name = entry.name }
+				clusterByName[entry.name] = target
+				t_insert(clusterOrder, target)
+			end
+			if entry.singleStat ~= nil then
+				target.singleStat = (target.singleStat or 0) + weight * entry.singleStat
 			end
 		end
 	end
-	return result
+	merged.nodes = order
+	if #clusterOrder > 0 then
+		merged.cluster = clusterOrder
+	end
+	return merged
 end
 
 -- The whole tree in this one engine

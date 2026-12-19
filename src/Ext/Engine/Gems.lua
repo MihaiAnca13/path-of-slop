@@ -426,45 +426,72 @@ local function currentId(gem)
 	end
 end
 
+-- The base a ranking reports across states, averaged as Gems.Run averages each row's value
+local function weightedBase(results, weights)
+	local base = 0
+	for index, result in ipairs(results) do
+		if result.base ~= nil then
+			base = base + (weights[index] or 1) * result.base
+		end
+	end
+	return base
+end
+
 -- The gems that could go into a socket, for gems.run. `ids` holds every gem of the socket's kind that PoB's gem list
 -- offers (legacy gems only when the build shows them): first the ones that get a calculation, then the rest, each
 -- part sorted by id. For a support socket, the ones that get a calculation are those that can support a skill of the
 -- group, `canSupport`; the others can't change anything.
 function Gems.Candidates(build, request)
-	return atSocket(build, request, function(at)
-		local sortCache = at.control.sortCache
-		local wantSupport = at.socket.kind == "support"
-		local calculated, others, canSupport = { }, { }, { }
-		for key, gemData in pairs(at.control.gems) do
-			if isSupport(gemData) == wantSupport and (at.tab.showLegacyGems or not gemData.grantedEffect.legacy) then
-				if not wantSupport or sortCache.canSupport[key] then
-					t_insert(calculated, gemData.id)
-					if wantSupport then
-						t_insert(canSupport, gemData.id)
+	local Combat = LoadModule("Ext/Engine/Combat")
+	local profile = Combat.Get(build)
+	local states = Combat.States(build, profile)
+	local function candidates()
+		return atSocket(build, request, function(at)
+			local sortCache = at.control.sortCache
+			local wantSupport = at.socket.kind == "support"
+			local calculated, others, canSupport = { }, { }, { }
+			for key, gemData in pairs(at.control.gems) do
+				if isSupport(gemData) == wantSupport and (at.tab.showLegacyGems or not gemData.grantedEffect.legacy) then
+					if not wantSupport or sortCache.canSupport[key] then
+						t_insert(calculated, gemData.id)
+						if wantSupport then
+							t_insert(canSupport, gemData.id)
+						end
+					else
+						t_insert(others, gemData.id)
 					end
-				else
-					t_insert(others, gemData.id)
 				end
 			end
-		end
-		t_sort(calculated)
-		t_sort(others)
-		t_sort(canSupport)
-		for _, id in ipairs(others) do
-			t_insert(calculated, id)
-		end
-		return {
-			kind = at.socket.kind,
-			group = at.socket.index or "new",
-			slot = at.socket.slot,
-			current = currentId(at.current),
-			stat = at.stat,
-			measure = at.measure,
-			base = sortCache.baseDPS,
-			ids = jsonArray(calculated),
-			canSupport = jsonArray(canSupport),
-		}
+			t_sort(calculated)
+			t_sort(others)
+			t_sort(canSupport)
+			for _, id in ipairs(others) do
+				t_insert(calculated, id)
+			end
+			return {
+				kind = at.socket.kind,
+				group = at.socket.index or "new",
+				slot = at.socket.slot,
+				current = currentId(at.current),
+				stat = at.stat,
+				measure = at.measure,
+				base = sortCache.baseDPS,
+				ids = jsonArray(calculated),
+				canSupport = jsonArray(canSupport),
+			}
+		end)
+	end
+	if #states == 1 and next(states[1].values) == nil then
+		return candidates()
+	end
+	local weights = { }
+	local results = Combat.WithStates(build, profile, function(_, weight, index)
+		weights[index] = weight
+		return candidates()
 	end)
+	local merged = results[1]
+	merged.base = weightedBase(results, weights)
+	return merged
 end
 
 -- Whether a calculated active gem works in its socket: one of the skills it gives in that calculation is not disabled.
@@ -600,7 +627,7 @@ end
 -- (value: the stat as it is), an active gem whose skill PoB disables (value: what PoB worked out, often 0), an
 -- active gem PoB makes no skill of (value: the stat of PoB's default attack, which the group is left with), or a gem
 -- PoB's list doesn't offer at this gem level (value: the stat as it is).
-function Gems.Run(build, request)
+local function runOnce(build, request)
 	if type(request.ids) ~= "table" then
 		error("gems.run needs 'ids', the gems to work out (from gems.candidates)", 0)
 	end
@@ -653,6 +680,47 @@ function Gems.Run(build, request)
 		t_sort(rows, rowBefore)
 		return { base = sortCache.baseDPS, stat = at.stat, measure = at.measure, rows = jsonArray(rows) }
 	end, true)
+end
+
+-- Public entry: with a combat profile or uptimes, ranks in every state and averages the values by share of time.
+function Gems.Run(build, request)
+	local Combat = LoadModule("Ext/Engine/Combat")
+	local profile = Combat.Get(build)
+	local states = Combat.States(build, profile)
+	if #states == 1 and next(states[1].values) == nil then
+		return runOnce(build, request)
+	end
+	local weights = { }
+	local results = Combat.WithStates(build, profile, function(_, weight, index)
+		weights[index] = weight
+		return runOnce(build, request)
+	end)
+	local merged = { base = weightedBase(results, weights), stat = results[1].stat, measure = results[1].measure, rows = { } }
+	local byId, order = { }, { }
+	for index, result in ipairs(results) do
+		local weight = weights[index] or 1
+		for _, row in ipairs(result.rows) do
+			local target = byId[row.id]
+			if not target then
+				target = { id = row.id, usable = row.usable, reason = row.reason }
+				byId[row.id] = target
+				t_insert(order, target)
+			end
+			if row.usable then
+				target.usable = true
+				target.reason = nil
+			elseif target.usable == nil then
+				target.usable = false
+				target.reason = row.reason
+			end
+			if row.value ~= nil and (target.usable or row.usable) then
+				target.value = (target.value or 0) + weight * row.value
+			end
+		end
+	end
+	merged.rows = jsonArray(order)
+	t_sort(merged.rows, rowBefore)
+	return merged
 end
 
 -- A gem that isn't in a socket, as PoB's gem list makes one for the tooltip of the gem under the pointer

@@ -23,6 +23,12 @@ What it does today:
   and folders are named and placed as PoB's own window does it, so each window sees what the other made.
   Delete asks first and sends to the recycle bin. Builds also open from a build file anywhere or from a pasted
   build code. The build the tests use is always listed as "Sample build".
+- **Logs in to Path of Exile.** The Log in button in the top bar opens GGG's OAuth page in the browser and
+  saves the read-only tokens and account name in PoB's Settings.xml, with the same login PoB uses. While logged
+  in it shows `Hi, <name>` and a Log out button, and stays logged in between starts until you log out or the
+  refresh token expires (about a week). Under Builds, **Grab my character** lists your characters and applies
+  the chosen one to the open build (or a new build), keeping planned changes; the Character tab and the
+  assistant's `pull_character` tool read the same login.
 - **Sets the class, ascendancy and level** of the open build, in the top bar, as PoB's top bar does: a class
   change that would cut the tree off asks whether to reset the tree or connect a path to the new start, as PoB
   asks. A new build (New) is PoB's empty build, at level 1 without an ascendancy.
@@ -192,8 +198,40 @@ What it does today:
   share of the time. A note over the numbers lists the uptimes, and "≈" marks each number that differs from
   PoB's own. Life, defences and everything that isn't per second stay as the options are set. It is an
   approximation: the uptimes are taken to hold independently of each other, and some effects don't add up
-  linearly. Node power and gem rankings don't use the uptimes, and say so. Uptimes are saved with the build
+  linearly. Node power, gem rankings and item rankings average over the same uptimes (and the Planner's shared
+  combat profile). Uptimes are saved with the build
   (see "Uptimes" below) and aren't part of undo.
+- **Has a Planner** (the Planner button in the top bar) with ten tools:
+  - **What's wrong?** flags missing attributes, uncapped resistances, supports that apply to nothing, unread item
+    lines, disabled skills and mechanics PoB approximates (triggered skills assumed self-cast, averaged uptimes,
+    custom configuration mods).
+  - **Best upgrade** ranks passive nodes, stash or named items and (optionally) gems by the gain in a chosen stat and
+    cost, under a budget and limits: keep or cap resistances, keep block, life or effective hit pool, and a simple
+    playstyle that avoids triggers or temporary conditions. Item prices are entered as name/id = cost; listings
+    from the Trade tab can be priced too.
+  - **Saved setups** stores the whole build — gear, gems, tree, configuration, uptimes and combat profile — under a
+    name ("current", "cheap upgrade", "goal"…) in the build's own `<SlopSetups>` section. Switching applies the build
+    parts (tree, items, skills, configuration, level) in one undo step; uptimes and combat profile switch with it but
+    aren't part of undo.
+  - **Transition** plans an ordered route from the open build to a saved setup: passive refunds first, levels needed
+    for the target tree, items to get and equip before switching, passives nearest the current tree, gems and
+    configuration.
+  - **Trade** turns an upgrade target (a slot or pasted item text) into PoE 2 trade filters and a shareable search
+    URL, then simulates pasted listings in that slot with PoB's calculator before buying.
+  - **Crafting** reads an actual item and lists useful next steps, rune and affix outcomes calculated on the build,
+    unread lines, and when buying a finished item makes more sense.
+  - **Compare** loads poe.ninja, pobb.in, Maxroll or other links/codes into an isolated engine under your
+    Configuration tab and shows the gap's causes by swapping items, tree/class, skills and level one at a time.
+  - **Character** refreshes gear, gems and passives from your Path of Exile 2 character (using the login saved in
+    PoB's Settings.xml, or pasted character JSON). The first refresh records the character as the base; later
+    refreshes reapply changes you made since (items, passives, gem shapes and rolls, configuration, level). The
+    assistant's `pull_character` tool reads the same character through the API without changing the open build.
+  - **Combat settings** picks one mapping/boss (Pinnacle or Uber) profile and optional Configuration overrides for
+    node power, gem rankings and unique comparisons; the Config pane's uptimes are averaged into all three.
+  - **Assistant** shows the local-only HTTP/MCP endpoint (`GET /build`, `POST /experiment`, `POST /mcp`) that lets an
+    assistant inspect the open build's structured data, pull your latest Path of Exile 2 character read-only with the
+    `pull_character` tool (or `experiment` with `character` to experiment on that character in an isolated copy) and
+    run PoB experiments without build codes or XML editing. It never changes the open build.
 - **Saves the result** as a normal build file that PoB opens. Save (`Ctrl+S`) writes the open build to its
   file; a build without one (new, imported, the sample) asks for a name and a folder, as PoB's Save does.
   "Save as..." writes it anywhere. A `*` after the name means changes not saved yet. Before such a build is
@@ -335,6 +373,15 @@ uses your real one, so it opens your own build and arrangement (`--forget-layout
   while it scrolls; a picture a pane only needs on hover or on a click (the gem picker's glow, its selected tab)
   is loaded when the pane opens (`gameart/preload.ts`). Nothing is loaded at start, and nothing while the window
   is idle.
+  The Planner's engine modules are `src/Ext/Engine/Checks.lua` (`planner.checks`), `Combat.lua` (`combat.get`,
+  `combat.set`), `Parts.lua` (`parts.export`, `parts.apply`), `Setups.lua` (`setups.*`), `Planner.lua`
+  (`planner.upgrades`, `planner.transition`), `Trade.lua` (`trade.build`, `trade.simulate`), `Craft.lua`
+  (`craft.help`) and `Character.lua` (`character.apply`, `character.info`). Node power, gem rankings and item power
+  run through `Combat.WithStates`, so the same mapping/boss profile and uptimes apply to all three. The Rust side
+  (`tools.rs`, `compare.rs`, `character.rs`, `assistant.rs`) adds the scratch engine used only for comparisons and
+  assistant experiments, the character login (OAuth, saving tokens to PoB's Settings.xml) and download (refreshing
+  and rotating the saved tokens), the comparisons and the local assistant HTTP server. Its regression
+  spec is `spec/System/TestEnginePlanner_spec.lua`.
 - Everything shown comes from the engines, which got requests for it. `src/Ext/Engine/Tree.lua`: `tree` (every
   node with position, text and artwork, the connections, what is allocated, how to reach the rest),
   `tree.alloc`, `tree.dealloc`, and `tree.preview` (what allocating or removing one node would change, for the
@@ -785,7 +832,7 @@ is kept for a tree that comes without them.
   some of PoB's Skills tab: skill sets, the Corrupt and Count columns, dragging groups into another order, and
   the S and A buttons of PoB's gem list (searching by `:tag` works). The Stash has no list view yet. Not there
   yet: the breakdown behind each
-  number in the Calcs pane, notes, custom modifiers, importing a character from the game, weapon set passives,
+  number in the Calcs pane, notes, custom modifiers, weapon set passives,
   creating, renaming or deleting tree specs. The build is calculated with them as saved.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) has places on the paper doll when the build has
   it, drawn with a "III" plaque in the same style as sets I and II. The look is inferred from sets I and II and
@@ -803,8 +850,9 @@ is kept for a tree that comes without them.
 - Node power, the gem picker's rankings, sorting the uniques by a stat and the states of uptimes are split across
   engines. Item comparisons (the tooltips) are not.
 - Uptimes are averaged over the options as they are set, one value per uptime per state, taken to hold
-  independently. Node power and gem rankings don't use them, and nor does the DPS beside each skill in the Skills
-  pane. An option picked from a list can't have one yet. Saving the build in PoB's classic window drops them.
+  independently. Node power, gem rankings and item rankings average over them too; the DPS beside each skill in the
+  Skills pane does not. An option picked from a list can't have one yet. Saving the build in PoB's classic window
+  drops them.
 - Pinning is Windows only. LuaJIT and `lua-utf8` are built into the program on every platform, so nothing has
   to be installed.
 - On a Mac one engine starts per performance core. `POB_ENGINES` can override it. On arm64 macOS LuaJIT's JIT is off:

@@ -7,15 +7,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod assistant;
 mod build_files;
 mod builds;
 mod character;
+mod compare;
 mod gameart;
 mod idle;
 mod items;
 mod links;
 mod popout;
 mod session;
+mod tools;
 mod updater;
 mod tree_specs;
 
@@ -248,6 +251,7 @@ fn main() {
     updater::run_helper_if_requested();
 
     let shared = Arc::new(Shared::new());
+    assistant::start(shared.clone());
     // PoB takes a few seconds to load in the first engine: start it before anything else, and open the window
     // meanwhile. The window hears when it is up (on_status below), or asks if it was up before the window listened
     let starter = shared.clone();
@@ -260,6 +264,9 @@ fn main() {
         // Every web view the app makes gets the scheme, the pop-outs' too
         .register_asynchronous_uri_scheme_protocol(gameart::SCHEME, gameart::protocol)
         .setup(move |app| {
+            if let Ok(dir) = app.path().document_dir() {
+                shared.set_documents_dir(dir);
+            }
             // The game's pictures are cached per game version, in the app's cache folder
             let cache = app.path().app_cache_dir().map(|dir| dir.join("gameart")).unwrap_or_else(|_| std::env::temp_dir().join("path-of-slop-gameart"));
             app.manage(Arc::new(gameart::GameArt::new(cache)));
@@ -303,7 +310,12 @@ fn main() {
             items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item, items::item_bench, items::keep_item,
             // The build manager (build_files.rs) and the build's class, ascendancy and level (character.rs)
             build_files::make_build_folder, build_files::copy_build, build_files::rename_build, build_files::move_build, build_files::delete_build, build_files::save_build_in,
-            character::new_build, character::build_classes, character::build_tree, character::set_class, character::set_ascendancy, character::set_level])
+            character::new_build, character::build_classes, character::build_tree, character::set_class, character::set_ascendancy, character::set_level,
+            character::character_fetch, character::character_apply, character::character_info, character::character_login,
+            character::character_list, character::character_auth_status, character::character_logout,
+            // The Planner: checks, upgrades, setups, transition, trade, crafting, combat settings, comparisons and the assistant endpoint
+            tools::planner_checks, tools::planner_upgrades, tools::planner_transition, tools::setups_list, tools::setups_save, tools::setups_apply, tools::setups_delete,
+            tools::trade_build, tools::trade_simulate, tools::craft_help, tools::combat_get, tools::combat_set, tools::compare_builds, tools::assistant_info])
         .run(tauri::generate_context!())
         .expect("the window couldn't be opened");
 }

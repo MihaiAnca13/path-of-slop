@@ -112,6 +112,18 @@
 --                                                              values of options); the build is as it was afterwards
 --   uptime.combine { outputs }              -> { states, uptimes, stats, sidebar, changed, calcs }   the numbers of the
 --                                                              states averaged by how much of the time each holds
+--   combat.get                              -> { profile, presets, active, states, uptimes }   the shared ranking profile; see Ext/Engine/Combat.lua
+--   combat.set   { profile }                -> { profile }  mapping/boss/custom conditions saved with the build
+--   parts.export                            -> { parts }    tree, items, skills, config, level, uptimes and combat profile; see Ext/Engine/Parts.lua
+--   parts.apply  { data | parts, which? }   -> { errors }   puts any of those parts back
+--   setups.list, setups.save { name, from? }, setups.apply { name }, setups.delete { name }   whole-build setups; see Ext/Engine/Setups.lua
+--   planner.checks                          -> { problems, counts }   what's wrong; see Ext/Engine/Checks.lua
+--   planner.upgrades { ... }                -> { stat, base, rows }   budget upgrade ranking; see Ext/Engine/Planner.lua
+--   planner.transition { target }           -> { steps, counts, ... } ordered route to a saved setup
+--   trade.build  { slot | item | raw, ... } -> { query, url, filters, ... }   trade search builder; see Ext/Engine/Trade.lua
+--   trade.simulate { slot?, listings, ... } -> { rows, base, ... }   pasted listings calculated in the slot
+--   craft.help   { slot | raw | item, ... } -> { analysis, steps, outcomes, buyInstead }   crafting helper; see Ext/Engine/Craft.lua
+--   character.info, character.apply { character, preserve?, meta? }   refresh from a character keeping planned changes; see Ext/Engine/Character.lua
 -- Every answer has ok = true, or ok = false and error = "...".
 -- JSON has no NaN or infinity: such numbers are left out of the answer.
 --
@@ -131,6 +143,14 @@ local Screen = LoadModule("Ext/Engine/Screen")
 local BuildFile = LoadModule("Ext/Engine/BuildFile")
 local TreeSpecs = LoadModule("Ext/Engine/TreeSpecs")
 local Uptime = LoadModule("Ext/Engine/Uptime")
+local Combat = LoadModule("Ext/Engine/Combat")
+local Parts = LoadModule("Ext/Engine/Parts")
+local Setups = LoadModule("Ext/Engine/Setups")
+local Character = LoadModule("Ext/Engine/Character")
+local Checks = LoadModule("Ext/Engine/Checks")
+local Planner = LoadModule("Ext/Engine/Planner")
+local Trade = LoadModule("Ext/Engine/Trade")
+local Craft = LoadModule("Ext/Engine/Craft")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -253,6 +273,9 @@ handlers["load"] = function(request)
 	build.itemsTab:ResetUndo()
 	Journal.Reset(build)
 	Uptime.Attach(build)
+	Combat.Attach(build)
+	Setups.Attach(build)
+	Character.Attach(build)
 	countGems()
 	return { summary = Engine.Summary() }
 end
@@ -668,6 +691,112 @@ handlers["screen.frame"] = function(request)
 		local after = handlers["sheet.state"]()
 		answer.summary, answer.state, answer.sheet = after.summary, after.state, after.sheet
 	end
+	return answer
+end
+
+-- Combat profile shared by the rankings (Ext/Engine/Combat). Saved with the build; not an undo step.
+handlers["combat.get"] = function()
+	requireBuild()
+	return Combat.Info(build)
+end
+
+handlers["combat.set"] = function(request)
+	requireBuild()
+	return { profile = Combat.Set(build, request.profile) }
+end
+
+-- Whole-build parts for saved setups, comparisons and experiments (Ext/Engine/Parts)
+handlers["parts.export"] = function()
+	requireBuild()
+	return { parts = Parts.Snapshot(build) }
+end
+
+handlers["parts.apply"] = function(request)
+	requireBuild()
+	local data = request.data or request.parts
+	if type(data) ~= "table" then
+		error("parts.apply needs 'data' or 'parts', a build's parts", 0)
+	end
+	local errors = Parts.Apply(build, data, request.which)
+	return { errors = jsonArray(errors or { }) }
+end
+
+-- Named whole-build setups (Ext/Engine/Setups)
+handlers["setups.list"] = function()
+	requireBuild()
+	return Setups.List(build)
+end
+
+handlers["setups.save"] = function(request)
+	requireBuild()
+	Setups.Save(build, request.name, request.from)
+	local answer = edited()
+	answer.setups = Setups.List(build)
+	return answer
+end
+
+handlers["setups.apply"] = function(request)
+	requireBuild()
+	local errors = Setups.Apply(build, request.name)
+	local answer = edited()
+	answer.setups = Setups.List(build)
+	answer.errors = jsonArray(errors or { })
+	return answer
+end
+
+handlers["setups.delete"] = function(request)
+	requireBuild()
+	Setups.Delete(build, request.name)
+	local answer = edited()
+	answer.setups = Setups.List(build)
+	return answer
+end
+
+-- "What's wrong?" checks (Ext/Engine/Checks)
+handlers["planner.checks"] = function()
+	requireBuild()
+	return Checks.Run(build)
+end
+
+-- Budget upgrade ranking and transition route (Ext/Engine/Planner)
+handlers["planner.upgrades"] = function(request)
+	requireBuild()
+	return Planner.Upgrades(build, request)
+end
+
+handlers["planner.transition"] = function(request)
+	requireBuild()
+	return Planner.Transition(build, request.target)
+end
+
+-- Trade search and listing simulation (Ext/Engine/Trade)
+handlers["trade.build"] = function(request)
+	requireBuild()
+	return Trade.Build(build, request)
+end
+
+handlers["trade.simulate"] = function(request)
+	requireBuild()
+	return Trade.Simulate(build, request)
+end
+
+-- Crafting helper (Ext/Engine/Craft)
+handlers["craft.help"] = function(request)
+	requireBuild()
+	return Craft.Help(build, request)
+end
+
+-- Refreshing from a character (Ext/Engine/Character)
+handlers["character.info"] = function()
+	requireBuild()
+	return Character.Info(build)
+end
+
+handlers["character.apply"] = function(request)
+	requireBuild()
+	local report = Character.Apply(build, request.character, request.preserve, request.meta)
+	local answer = edited()
+	answer.character = report
 	return answer
 end
 

@@ -950,6 +950,229 @@ export function artUrl(art: GameArt, path: string): string | null {
   return art.available && art.key ? convertFileSrc(`${art.key}/${path}`, "gameart") : null;
 }
 
+// --- the Planner: checks, upgrades, setups, transition, trade, crafting, combat settings, comparisons and assistant ---
+
+export interface PlannerProblem {
+  key: string;
+  severity: "error" | "warning" | "info";
+  title: string;
+  detail: string;
+  slot?: string;
+  item?: string;
+  group?: number;
+}
+
+export interface PlannerChecks {
+  problems: PlannerProblem[];
+  counts: { error: number; warning: number; info: number };
+}
+
+export interface UpgradeConstraints {
+  keepResistances?: boolean;
+  cappedResistances?: boolean;
+  keepBlock?: boolean;
+  keepLife?: boolean;
+  keepEHP?: boolean;
+  keepAttributes?: boolean;
+  simplePlaystyle?: boolean;
+  minLife?: number;
+  minBlock?: number;
+}
+
+export interface UpgradeRow {
+  kind: "node" | "item" | "gem";
+  name: string;
+  benefit: number;
+  cost: number;
+  costKnown: boolean;
+  /** Absent when the cost is unknown. */
+  ratio?: number;
+  eligible: boolean;
+  withinBudget?: boolean | null;
+  reasons?: string[];
+  warnings?: string[];
+  id?: number;
+  points?: number;
+  slot?: string | number;
+  ref?: ItemRef;
+  itemId?: number;
+  group?: number;
+  gemId?: string;
+  detail?: string;
+  value?: number;
+  baseValue?: number;
+}
+
+export interface UpgradeRanking {
+  stat: string;
+  base: number;
+  budget?: number | null;
+  rows: UpgradeRow[];
+}
+
+export interface SetupRow {
+  name: string;
+  active: boolean;
+  stats: Record<string, number | undefined>;
+}
+
+export interface SetupsList {
+  setups: SetupRow[];
+  active: string | null;
+}
+
+export interface TransitionStep {
+  kind: "refund" | "level" | "buy" | "equip" | "unequip" | "alloc" | "gem" | "config" | "class" | "done";
+  title: string;
+  detail: string;
+  nodeId?: number;
+  slot?: string;
+  item?: string;
+  var?: string;
+  requires?: string[];
+  levels?: number;
+}
+
+export interface TransitionPlan {
+  target: string;
+  currentLevel: number;
+  requiredLevel: number;
+  targetLevel: number;
+  steps: TransitionStep[];
+  counts: Record<string, number>;
+}
+
+export interface TradeSearch {
+  slot: string;
+  item: StashItem;
+  rarity: "unique" | "rare";
+  category?: string;
+  query: unknown;
+  url: string;
+  filters: { text: string; ids: string[]; value?: Record<string, number>; type?: string; unsupported?: boolean }[];
+}
+
+export interface TradeListingRow {
+  index: number;
+  name?: string;
+  raw?: string;
+  price?: number;
+  currency?: string;
+  slot?: string;
+  fits?: boolean;
+  ok?: boolean;
+  value?: number;
+  delta?: number;
+  reasons?: string[];
+  withinBudget?: boolean;
+  error?: string;
+  item?: StashItem;
+}
+
+export interface TradeSimulation {
+  slot?: string;
+  stat: string;
+  base: number;
+  rows: TradeListingRow[];
+}
+
+export interface CraftOutcome {
+  socket?: number;
+  rune?: string;
+  label?: string;
+  lines?: string[];
+  modId?: string;
+  affix?: string;
+  side?: string;
+  level?: number;
+  value?: number;
+  gain?: number;
+}
+
+export interface CraftHelp {
+  slot: string;
+  stat: string;
+  item: StashItem;
+  value: number;
+  analysis: {
+    rarity?: string;
+    type?: string;
+    base?: string;
+    itemLevel?: number;
+    quality?: number;
+    corrupted: boolean;
+    crafted: boolean;
+    prefixes: number;
+    suffixes: number;
+    affixLimit: number;
+    openPrefixes: number;
+    openSuffixes: number;
+    open: number;
+    emptyRunes: number[];
+    runeSockets: number;
+    unread: string[];
+  };
+  steps: { step: string; detail: string; kind?: string }[];
+  outcomes: { runes: CraftOutcome[]; affixes: CraftOutcome[] };
+  buyInstead: { recommended: boolean; reasons: string[] };
+}
+
+export interface CombatInfo {
+  profile: { preset: string; overrides: Record<string, boolean | number | string> };
+  presets: { id: string; label: string; detail: string; overrides: Record<string, boolean | number | string> }[];
+  active: boolean;
+  states: number;
+  maxStates: number;
+  uptimes: Uptime[];
+}
+
+export interface CompareResult {
+  stat: string;
+  yours: { name: string; summary: Summary; stats: Summary["stats"] };
+  comparisons: {
+    name: string;
+    source: string;
+    summary: Summary;
+    gap: number;
+    causes: Record<string, number>;
+    diff: {
+      items: { slot: string; yours?: string; theirs?: string }[];
+      tree: { yours: number; theirs: number; added: number[]; removed: number[]; class?: number; ascendancy?: number };
+      skills: { yours: string[]; theirs: string[] };
+      level: { yours?: number; theirs?: number };
+    };
+  }[];
+  note: string;
+}
+
+export interface AssistantInfo {
+  running: boolean;
+  port: number | null;
+  url: string | null;
+  mcp: string | null;
+  build?: string;
+  experiment?: string;
+  tools: string[];
+}
+
+/** The saved Path of Exile login: whether tokens are present, and the account name from the last login. */
+export interface CharacterAuth {
+  loggedIn: boolean;
+  name: string | null;
+}
+
+export interface CharacterRow {
+  name: string;
+  realm?: string;
+  league?: string | null;
+  class?: string | null;
+  level?: number | null;
+}
+
+export interface CharacterList {
+  characters: CharacterRow[];
+}
+
 export const api = {
   status: () => invoke<EngineStatus>("status"),
   onStatus: (handler: (status: EngineStatus) => void) => listen<EngineStatus>("engine-status", (event) => handler(event.payload)),
@@ -1068,6 +1291,29 @@ export const api = {
   pobFile: (name: string) => invoke<ArrayBuffer>("pob_file", { name }),
   /** One frame of PoB's own window (the top bar's "PoB UI"), after its input (see pob/screen.ts). */
   pobFrame: (request: PobFrameRequest) => invoke<ArrayBuffer>("pob_frame", { request }),
+  // --- the Planner ---
+  plannerChecks: () => invoke<PlannerChecks>("planner_checks"),
+  plannerUpgrades: (request: Record<string, unknown>) => invoke<UpgradeRanking>("planner_upgrades", { request }),
+  plannerTransition: (target: string) => invoke<TransitionPlan>("planner_transition", { target }),
+  setupsList: () => invoke<SetupsList>("setups_list"),
+  setupsSave: (name: string, from: string | null = null) => invoke<Edited & { setups: SetupsList }>("setups_save", { name, from }),
+  setupsApply: (name: string) => invoke<Edited & { setups: SetupsList; errors: string[] }>("setups_apply", { name }),
+  setupsDelete: (name: string) => invoke<Edited & { setups: SetupsList }>("setups_delete", { name }),
+  tradeBuild: (request: Record<string, unknown>) => invoke<TradeSearch>("trade_build", { request }),
+  tradeSimulate: (request: Record<string, unknown>) => invoke<TradeSimulation>("trade_simulate", { request }),
+  craftHelp: (request: Record<string, unknown>) => invoke<CraftHelp>("craft_help", { request }),
+  combatGet: () => invoke<CombatInfo>("combat_get"),
+  combatSet: (profile: { preset: string; overrides: Record<string, boolean | number | string> }) => invoke<Edited>("combat_set", { profile }),
+  compareBuilds: (references: string[], stat: string | null = null) => invoke<CompareResult>("compare_builds", { references, stat }),
+  characterFetch: (name: string, realm: string | null = null) => invoke<unknown>("character_fetch", { name, realm }),
+  characterApply: (character: unknown, preserve: boolean | null = null, realm: string | null = null, league: string | null = null) =>
+    invoke<Edited & { character: Record<string, unknown> }>("character_apply", { character, preserve, realm, league }),
+  characterInfo: () => invoke<Record<string, unknown>>("character_info"),
+  characterLogin: () => invoke<CharacterAuth & { expiresIn: number; tokenExpiry: number }>("character_login"),
+  characterAuthStatus: () => invoke<CharacterAuth>("character_auth_status"),
+  characterLogout: () => invoke<CharacterAuth>("character_logout"),
+  characterList: (realm: string | null = null) => invoke<CharacterList>("character_list", { realm }),
+  assistantInfo: () => invoke<AssistantInfo>("assistant_info"),
 };
 
 export interface PobFrameRequest {

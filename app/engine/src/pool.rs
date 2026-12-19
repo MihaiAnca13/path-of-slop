@@ -613,9 +613,10 @@ impl Pool {
         Ok(summary)
     }
 
-    /// Sends an edit of the build (`tree.alloc`, `tree.dealloc`, `tree.undo`, `tree.redo`) to
-    /// every engine, so that they keep holding the same build, and returns what the build is
-    /// now: `summary` and `state`. An edit PoB refuses is an error and changes nothing. Engines
+    /// Sends an edit of the build (`tree.alloc`, `tree.dealloc`, `tree.undo`, `tree.redo`) or a
+    /// setting saved with it (`combat.set`, `uptime.set`) to every engine, so that they keep
+    /// holding the same build and settings, and returns the answer from engine 0 (`summary` and
+    /// `state` for build edits). A request PoB refuses is an error and changes nothing. Engines
     /// that answer differently are an error that says which, and where their answers first differ.
     ///
     pub fn edit(&mut self, request: &Value) -> Result<Value> {
