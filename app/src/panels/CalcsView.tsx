@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import type { CalcRow, CalcSection } from "../api";
+import type { CalcRow, CalcSection, Uptime, Weighted } from "../api";
 import { PobText, plainText } from "../text/PobText";
 import "./calcs.css";
+import { UptimeNote } from "./UptimeNote";
 
 /** A section's colour code ("^xE07030") as CSS; undefined for anything else. */
 function cssColour(code: string): string | undefined {
@@ -19,7 +20,7 @@ function Rows({ rows }: { rows: CalcRow[] }) {
   return (
     <div className="calc-rows">
       {rows.map((row, index) => (
-        <div key={index} className="calc-row">
+        <div key={index} className={row.weighted ? "calc-row weighted" : "calc-row"}>
           <span className="calc-row-label"><PobText text={(row.colour ?? "") + (row.label ?? "")} /></span>
           <span className="calc-row-value"><PobText text={row.cells[0] ?? ""} /></span>
         </div>
@@ -37,7 +38,7 @@ function Table({ rows }: { rows: CalcRow[] }) {
         <tbody>
           {rows.map((row, index) =>
             row.label ? (
-              <tr key={index}>
+              <tr key={index} className={row.weighted ? "weighted" : undefined}>
                 <td className="calc-cell-label"><PobText text={(row.colour ?? "") + row.label} /></td>
                 {cellsOf(row).map((cell, column) => <td key={column}><PobText text={cell} /></td>)}
               </tr>
@@ -60,7 +61,7 @@ function Section({ section, open, onToggle }: { section: CalcSection; open: bool
       <button type="button" className="calc-head" aria-expanded={open} onClick={onToggle}>
         <span className="calc-chevron" aria-hidden="true" />
         <span className="calc-name">{plainText(section.name)}</span>
-        {section.extra && <span className="calc-extra"><PobText text={section.extra} /></span>}
+        {section.extra && <span className={section.weightedExtra ? "calc-extra weighted" : "calc-extra"}><PobText text={section.extra} /></span>}
       </button>
       {open && (isTable(section.rows) ? <Table rows={section.rows} /> : <Rows rows={section.rows} />)}
     </section>
@@ -68,7 +69,18 @@ function Section({ section, open, onToggle }: { section: CalcSection; open: bool
 }
 
 /** PoB's Calcs tab for the main skill: its sections, each one opened or closed on its header. */
-export function CalcsView({ sections }: { sections: CalcSection[] }) {
+interface Props {
+  sections: CalcSection[];
+  /** As the Stats pane has them: the uptimes, the averaged numbers for the build as it is now, and their state. */
+  uptimes?: Uptime[];
+  weighted?: Weighted | null;
+  weighing?: boolean;
+  uptimeError?: string | null;
+}
+
+export function CalcsView({ sections: own, uptimes = [], weighted = null, weighing = false, uptimeError = null }: Props) {
+  // With uptimes, PoB's Calcs tab with the averaged numbers once they are there
+  const sections = weighted ? weighted.calcs : own;
   const [filter, setFilter] = useState("");
   // What the user opened or closed, by section name: it outlives the sections, which come anew after every edit
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -130,6 +142,7 @@ export function CalcsView({ sections }: { sections: CalcSection[] }) {
         />
       </div>
       <div className="calc-list">
+        {uptimes.length > 0 && <UptimeNote uptimes={uptimes} weighted={weighted} weighing={weighing} error={uptimeError} where="calcs" />}
         {shown.length === 0 ? (
           <p className="calc-empty">Nothing matches the filter.</p>
         ) : (

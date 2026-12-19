@@ -1,4 +1,4 @@
-//! A deadline that a thread can sleep until, without polling: the engines that only node power and gem power
+//! A deadline that a thread can sleep until, without polling: the engines that only node power, gem power and uptimes
 //! need stop when nobody asked for either for a while.
 
 use std::sync::{Condvar, Mutex, MutexGuard};

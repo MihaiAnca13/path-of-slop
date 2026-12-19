@@ -6,12 +6,12 @@ import { listen } from "@tauri-apps/api/event";
 
 export interface EngineStatus {
   state: "starting" | "ready" | "failed";
-  /** The engines running now: one until node power or gem power starts the others, and again after they stop. */
+  /** The engines running now: one until node power, gem power or uptimes start the others, and again after they stop. */
   engines: number;
-  /** The engines that run for node power and gem power. */
+  /** The engines that run for node power, gem power and uptimes. */
   capacity: number;
-  /** Some of the other engines are starting because node power or gem power asked for them. Neither waits: the
-   *  engines join the work as they come up, and `engines` counts up. */
+  /** Some of the other engines are starting because node power, gem power or uptimes asked for them. They don't
+   *  wait: the engines join the work as they come up, and `engines` counts up. */
   growing: boolean;
   pinned: boolean;
   bootMs: number;
@@ -346,6 +346,8 @@ export interface Sheet {
   slots: SlotRow[];
   stock: StockItem[];
   gemOptions: GemOptions;
+  /** How much of the time options of the Configuration tab hold; empty when the build has no uptimes. */
+  uptimes: Uptime[];
 }
 
 /** One row of a section of PoB's Calcs tab. A row without a label holds the headings of the section's columns. */
@@ -355,6 +357,8 @@ export interface CalcRow {
   colour?: string;
   /** The text of each cell, with PoB's colour codes left in; "" for an empty cell. */
   cells: string[];
+  /** In the Calcs tab averaged over uptimes (`Weighted.calcs`): a cell differs from PoB's own. */
+  weighted?: true;
 }
 
 /** A section of PoB's Calcs tab, as it shows it for the main skill. */
@@ -367,6 +371,8 @@ export interface CalcSection {
   /** PoB starts with this section closed. */
   collapsed: boolean;
   rows: CalcRow[];
+  /** In the Calcs tab averaged over uptimes: `extra` differs from PoB's own. */
+  weightedExtra?: true;
 }
 
 /** One option of PoB's Configuration tab, with PoB's colour codes left in its label. */
@@ -389,6 +395,48 @@ export interface ConfigOption {
 export interface ConfigSection {
   name: string;
   options: ConfigOption[];
+}
+
+/**
+ * How much of the time an option of the Configuration tab holds (src/Ext/Engine/Uptime.lua): an option that is
+ * ticked or not for a percent of the time, or a number spread over several values. The window then shows DPS and the
+ * other per-second numbers averaged over those states (`Weighted`).
+ */
+export interface Uptime {
+  /** The option's name, as `ConfigOption.var`. */
+  var: string;
+  /** The option's label in the Configuration tab, with PoB's colour codes. Only in what the engine sends. */
+  label?: string;
+  /** An option that is ticked or not: how much of the time it is ticked, 0 to 100. */
+  percent?: number;
+  /** A number: the values it takes and how much of the time each holds, adding up to 100. */
+  spread?: { value: number; percent: number }[];
+}
+
+/** The build's numbers averaged over the states its uptimes make, each state worked out by PoB. */
+export interface Weighted {
+  /** How many states were averaged. */
+  states: number;
+  uptimes: Uptime[];
+  /** As `Summary.stats`: the per-second ones averaged, the others as the Configuration tab has them. */
+  stats: Record<string, number | undefined>;
+  /** PoB's sidebar with the averaged numbers, in the shape of `Summary.sidebar`. */
+  sidebar: Summary["sidebar"];
+  /** For each row of `sidebar`: its number differs from PoB's own for the build as it is. */
+  changed: boolean[];
+  /** The Calcs tab with the averaged numbers; rows that differ from PoB's own have `weighted`. */
+  calcs: CalcSection[];
+}
+
+export interface UptimeNumbers {
+  ticket: number;
+  /** Null when the build has no uptimes. */
+  weighted: Weighted | null;
+  /** The states there are, and how many were worked out: the build's own state needs no calculation. */
+  states: number;
+  ran: number;
+  ms: number;
+  engines: number;
 }
 
 export interface PowerStat {
@@ -1003,6 +1051,12 @@ export const api = {
   /** Puts the viewer's item in the build ("Add to build"), or back in place of the build's item `id` ("Save"); with
    *  `slot`, equips it there too. */
   keepItem: (raw: string, id: number | null, slot: string | null) => invoke<Edited>("keep_item", { raw, id, slot }),
+  /** Replaces the build's uptimes (empty for none); answers with them as the engine keeps them, labels included. Not an
+   *  edit: PoB's own numbers stay as they are, and undo doesn't take them back. Saved with the build. */
+  setUptimes: (uptimes: Uptime[]) => invoke<Uptime[]>("set_uptimes", { uptimes }),
+  /** The build's numbers averaged over the states of its uptimes, worked out on the engines. Null when a newer request
+   *  overtook this one while it waited for the engines. */
+  uptimeNumbers: (ticket: number) => invoke<UptimeNumbers | null>("uptime_numbers", { ticket }),
   /** One file of the tree's artwork: a DDS texture, already decompressed, or a PNG. */
   treeArt: (version: string, file: string) => invoke<ArrayBuffer>("tree_art", { version, file }),
   /** The game's pictures of items and gems (see GameArt). The first call after a patch or a PoB update takes a second

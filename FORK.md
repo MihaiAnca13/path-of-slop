@@ -70,9 +70,9 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   into other boxes, share a box as tabs, float, or pop out into windows of their own, and the arrangement is
   saved. The tree is drawn with the game's artwork, with the build's ascendancy in the middle circle. Node
   power (a mark on every node for what it would add, and the best next nodes) is off until asked for with the
-  Power button or the `P` key. One engine runs the build; the others start when node power or gem power is
-  asked for (the work starts at once on the first engine, and the others join it as they come up), and stop
-  after 5 minutes without either, so the window stays light next to the game. Gear is shown as the game's inventory, and skills as rows in the style of the
+  Power button or the `P` key. One engine runs the build; the others start when node power, gem power or
+  uptimes are asked for (the work starts at once on the first engine, and the others join it as they come up),
+  and stop after 5 minutes without them, so the window stays light next to the game. Gear is shown as the game's inventory, and skills as rows in the style of the
   game's Skills panel, with a gem picker in the shape of the game's Gemcutting window that shows what each gem
   would change in its socket. Skills and Gear can also be shown as plain lists in the shape of PoB's own Skills
   and Items tabs, where skill groups, gems, the Gem Options and the items in each slot can be changed; the PoB
@@ -89,7 +89,14 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   Specs: `spec/System/TestEngineTree_spec.lua`, `spec/System/TestEngineSheet_spec.lua`,
   `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`,
   `spec/System/TestEngineLists_spec.lua`, `spec/System/TestEngineItems_spec.lua`,
-  `spec/System/TestEngineBuildInfo_spec.lua`, `spec/System/TestEngineCraft_spec.lua`, `spec/System/TestEngineScreen_spec.lua`, and `cargo test --release` in `app/`.
+  `spec/System/TestEngineBuildInfo_spec.lua`, `spec/System/TestEngineCraft_spec.lua`, `spec/System/TestEngineScreen_spec.lua`,
+  `spec/System/TestEngineUptime_spec.lua`, and `cargo test --release` in `app/`.
+- **Uptimes** (`src/Ext/Engine/Uptime.lua`, `app/engine/src/uptime.rs`, the window's Config pane). An option of
+  the Configuration tab can hold for part of the time: a ticked option for a percent, a number as a spread of
+  values. The window works the build out in each state on the engine pool, with PoB's own calculation, and
+  shows DPS and the other per-second numbers as the average weighted by the time each state holds, saying
+  which numbers are averaged. No new calculation. Saved in the build file in a `<SlopUptime>` section that
+  PoB's classic window skips. Spec: `spec/System/TestEngineUptime_spec.lua`.
 
 - **Path of Exile 2 1.0 skill fixes** (`src/Ext/Fixes/Skills1_0/`). Gems, skills, bases and stat descriptions
   come from upstream PoB. The old exported overlay from parent PR #72 has been retired. The remaining patches

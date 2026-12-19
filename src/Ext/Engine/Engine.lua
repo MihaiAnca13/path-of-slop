@@ -105,6 +105,13 @@
 --                                                              one frame of PoB's own window ("PoB UI"), after its
 --                                                              input; summary, state and sheet when the input
 --                                                              edited the build. See Ext/Engine/Screen.lua
+--   uptime.set   { uptimes }                -> { uptimes }     how much of the time options of the Configuration tab
+--                                                              hold; saved with the build. See Ext/Engine/Uptime.lua
+--   uptime.plan                             -> { states = { { values, weight, declared } }, uptimes }   the states those make
+--   uptime.run   { states }                 -> { outputs }     the build's per-second numbers in each state (each the
+--                                                              values of options); the build is as it was afterwards
+--   uptime.combine { outputs }              -> { states, uptimes, stats, sidebar, changed, calcs }   the numbers of the
+--                                                              states averaged by how much of the time each holds
 -- Every answer has ok = true, or ok = false and error = "...".
 -- JSON has no NaN or infinity: such numbers are left out of the answer.
 --
@@ -123,6 +130,7 @@ local Links = LoadModule("Ext/Engine/Links")
 local Screen = LoadModule("Ext/Engine/Screen")
 local BuildFile = LoadModule("Ext/Engine/BuildFile")
 local TreeSpecs = LoadModule("Ext/Engine/TreeSpecs")
+local Uptime = LoadModule("Ext/Engine/Uptime")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -244,6 +252,7 @@ handlers["load"] = function(request)
 	-- sockets, so undoing the first item edit would take the jewels out. Take it again now that the build is whole.
 	build.itemsTab:ResetUndo()
 	Journal.Reset(build)
+	Uptime.Attach(build)
 	countGems()
 	return { summary = Engine.Summary() }
 end
@@ -382,7 +391,9 @@ end
 -- Skill groups and equipped items, for the parts of an interface beside the tree
 handlers["sheet"] = function()
 	requireBuild()
-	return { sheet = Sheet.Export(build) }
+	local sheet = Sheet.Export(build)
+	sheet.uptimes = Uptime.List(build)
+	return { sheet = sheet }
 end
 
 handlers["skills.main"] = function(request)
@@ -612,6 +623,7 @@ handlers["sheet.state"] = function()
 	requireBuild()
 	local answer = edited()
 	answer.sheet = Sheet.Export(build)
+	answer.sheet.uptimes = Uptime.List(build)
 	return answer
 end
 
@@ -657,6 +669,28 @@ handlers["screen.frame"] = function(request)
 		answer.summary, answer.state, answer.sheet = after.summary, after.state, after.sheet
 	end
 	return answer
+end
+
+-- Uptimes (Ext/Engine/Uptime). Setting them is not an edit of the build: its numbers stay PoB's own.
+handlers["uptime.set"] = function(request)
+	requireBuild()
+	Uptime.Set(build, request.uptimes)
+	return { uptimes = Uptime.List(build) }
+end
+
+handlers["uptime.plan"] = function()
+	requireBuild()
+	return { states = jsonArray(Uptime.Plan(build)), uptimes = Uptime.List(build) }
+end
+
+handlers["uptime.run"] = function(request)
+	requireBuild()
+	return { outputs = Uptime.RunPacked(build, request.states) }
+end
+
+handlers["uptime.combine"] = function(request)
+	requireBuild()
+	return Uptime.Combine(build, request.outputs, SUMMARY_STATS)
 end
 
 -- Takes one JSON request, returns one JSON answer (a single line). Never raises.
