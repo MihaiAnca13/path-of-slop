@@ -680,7 +680,7 @@ export function App() {
           ) : loading || status.state === "starting" ? (
             <p className="working"><span className="spinner" />{loading ? "Loading the build into every engine…" : "Starting Path of Building on every core…"}</p>
           ) : (
-            <p>Open a build from the list, from a file, or from a build code.</p>
+            <p>Open a build from the list, from a file, or from a build code or link.</p>
           )}
         </div>
       )}

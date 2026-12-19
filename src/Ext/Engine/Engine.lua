@@ -94,6 +94,9 @@
 --   mem                                     -> { heapMB }      the Lua heap as it is, nothing collected (pob-engine mem)
 --   gameart.tables                          -> { tables }      the game's data tables gameart.map reads, as <name>.datc64
 --   gameart.map  { dir }                    -> { map = { bases, uniques, runes, icons, tabs, gemTabs, supports, counts, problems } }   art and size of items, the Gemcutting window's tabs and the support icons, from those tables in dir; see Ext/Engine/GameArt.lua
+--   links.match  { links }                  -> { matches = { { index, link, site, url }, ... } }   the links PoB's Import tab
+--                                                              knows a build site for, and where each one's code downloads
+--                                                              from; see Ext/Engine/Links.lua
 -- Every answer has ok = true, or ok = false and error = "...".
 -- JSON has no NaN or infinity: such numbers are left out of the answer.
 --
@@ -108,6 +111,7 @@ local Groups = LoadModule("Ext/Engine/Groups")
 local Slots = LoadModule("Ext/Engine/Slots")
 local Items = LoadModule("Ext/Engine/Items")
 local BuildInfo = LoadModule("Ext/Engine/BuildInfo")
+local Links = LoadModule("Ext/Engine/Links")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -588,6 +592,14 @@ end
 
 handlers["gameart.map"] = function(request)
 	return { map = GameArt.Map(request.dir) }
+end
+
+-- Links to builds: needs no build. The host downloads what PoB's list says.
+handlers["links.match"] = function(request)
+	if type(request.links) ~= "table" then
+		error("links.match needs a list of links in 'links'", 0)
+	end
+	return { matches = jsonArray(Links.MatchAll(request.links)) }
 end
 
 -- Takes one JSON request, returns one JSON answer (a single line). Never raises.

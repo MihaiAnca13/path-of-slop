@@ -25,8 +25,8 @@ function ImportDialog({ onImport }: { onImport(code: string): void }) {
             if (code.trim()) onImport(code);
           }}
         >
-          <h2>Open a build from its code</h2>
-          <p>Paste a Path of Building build code (the long text PoB gives under Import/Export Build → Generate), or a build's XML.</p>
+          <h2>Open a build from its code or a link</h2>
+          <p>Paste a Path of Building build code (the long text PoB gives under Import/Export Build → Generate), a build's XML, or a link to a build: pobb.in, pob.codes, poe.ninja, Maxroll and the other sites PoB imports from, or a build guide that links to one. A link is downloaded when you press Open.</p>
           <textarea value={code} onChange={(event) => setCode(event.target.value)} autoFocus spellCheck={false} placeholder="eNrtfVtz..." />
           <div className="dialog-actions">
             <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>

@@ -13,6 +13,7 @@ mod character;
 mod gameart;
 mod idle;
 mod items;
+mod links;
 mod popout;
 mod session;
 mod updater;
@@ -63,9 +64,14 @@ async fn open_build(shared: State<'_, Arc<Shared>>, path: String) -> Result<Open
     blocking(&shared, move |shared| shared.open_file(&PathBuf::from(path))).await
 }
 
+/// A build code, a build's XML, or a link to a build (downloaded first: src/links.rs).
 #[tauri::command]
 async fn import_code(shared: State<'_, Arc<Shared>>, code: String) -> Result<Opened, String> {
-    blocking(&shared, move |shared| shared.open_code(&code)).await
+    blocking(&shared, move |shared| match links::build_behind(shared, &code)? {
+        Some(xml) => shared.open_code(&xml),
+        None => shared.open_code(&code),
+    })
+    .await
 }
 
 #[tauri::command]

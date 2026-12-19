@@ -26,7 +26,11 @@ What it does today:
 - **Sets the class, ascendancy and level** of the open build, in the top bar, as PoB's top bar does: a class
   change that would cut the tree off asks whether to reset the tree or connect a path to the new start, as PoB
   asks. A new build (New) is PoB's empty build, at level 1 without an ascendancy.
-- **Keeps the build's numbers in view.** The Stats pane is PoB's sidebar of stats, with the main skill above
+  A link pasted there works too: a link to any site PoB's Import tab knows (pobb.in, pob.codes, poe.ninja,
+  Maxroll's Path of Building links, poe2db, Pastebin, Rentry), or a page that links to one build on such a site
+  or shows its code, such as a Maxroll build guide with a "Path of Building" button. The build is downloaded
+  only then. Mobalytics pages and Maxroll's planner hold no Path of Building code, and the window says so and
+  what to paste instead. - **Keeps the build's numbers in view.** The Stats pane is PoB's sidebar of stats, with the main skill above
   it and, for DPS, life, energy shield, mana and effective HP, the change against the build as it was opened.
   When PoB splits the main skill into parts (Hexblast's "Curse at least half expired", a secondary explosion),
   "Skill part" under the main skill lists them by name, as PoB's sidebar does; choosing one recalculates the
@@ -249,7 +253,7 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   unpacks build codes and writes build files; `build_files.rs` makes, copies, renames, moves and deletes
   builds and folders, only inside the builds folders, with PoB's naming rules, and deletes through the
   recycle bin (the `trash` crate); `character.rs` starts new builds and sets class, ascendancy and level;
-  `art.rs` reads the tree's artwork from `src/TreeData/` and
+  `links.rs` downloads the build behind a pasted link using PoB's site list; `art.rs` reads the tree's artwork from `src/TreeData/` and
   unpacks it; `gameart.rs` serves the game's pictures and fonts (see below); `popout.rs` makes the pop-out
   windows (see below); `updater.rs` updates the program from GitHub releases (see Updating).
 - `src/` (TypeScript, React) is the window. `tree/renderer.ts` draws the tree with WebGL and handles the
@@ -315,7 +319,7 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   `build.level`. `undo` and `redo` go through one journal of the edits to the tree, the skills, the items, the
   configuration and the level (`src/Ext/Engine/Journal.lua`). And `save`. A change goes to every engine that
   runs, so they keep holding the same build and nothing is loaded again; after each change the window takes
-  the summary, the tree state and the sheet again. The list at the top of `src/Ext/Engine/Engine.lua` is the
+  the summary, the tree state and the sheet again. `src/Ext/Engine/Links.lua` answers `links.match` with PoB's supported sites and download addresses. The list at the top of `src/Ext/Engine/Engine.lua` is the
   reference.
 - The look follows the game's own screens: its frames, fonts and pictures where there is a game to read them
   from, and near-black neutral surfaces, hairlines and dense text elsewhere. The colour comes from the game:
@@ -657,6 +661,8 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 - `spec/System/TestEngineGems_spec.lua` (same): the rankings equal PoB's own gem list, a gem put in gives the
   number promised, gem edits do what PoB's gem boxes do, and undo and redo work across tree, gems and
   configuration.
+- `spec/System/TestEngineLinks_spec.lua` (same): for a link to each site PoB's Import tab knows, the address is
+  the one PoB itself downloads, and links it doesn't know aren't matched.
 - `spec/System/TestEngineItems_spec.lua` (same): the Stash's lists and filters are PoB's, sorting the uniques by
   a stat equals PoB's unique list, tooltips equal PoB's, adding, equipping (into a slot and with Ctrl+click),
   deleting and sorting do what PoB's Items tab does and are undone and redone in order, and shared items are
@@ -670,7 +676,7 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
   ascendancy and level does what PoB's top bar does, with undo and redo.
 - `cargo test --release` in `app/` (Windows, Linux and macOS; CI runs it, `.github/workflows/slop-app.yml`): three engine
   processes give the numbers of one engine, over real pipes, also after an edit; engines started later give
-  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files and the build list;
+  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files, the build list and pasted links;
   making, copying, renaming, moving and deleting builds and folders, in a temporary folder (the test empties
   what it put in the recycle bin); which
   addresses may open a pop-out window, and the bookkeeping that keeps a closing pop-out from hanging the app;
