@@ -108,6 +108,10 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     if none.
   - Spec: `spec/System/TestSlopData1_0_spec.lua`. It puts every 1.0 gem in a build and calculates it, and takes
     about two and a half minutes.
+  - Bow and Crossbow skills (#63): `Tune/Bows.lua` and `Tune/Crossbows.lua` add what the export leaves out, such
+    as the attack time 1.0 adds to Spiral Volley, Escape Shot and Plasma Blast, and map the stats 1.0 renamed. In
+    1.0 a crossbow skill pays its cost on each shot, not on reload: two lines marked `-- Path of Slop #63` in
+    `src/Modules/CalcOffence.lua` do that. Spec: `spec/System/TestSlopData1_0_Ranged_spec.lua`.
 
 ## Fork fixes
 

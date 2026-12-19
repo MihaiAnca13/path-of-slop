@@ -1420,6 +1420,7 @@ function calcs.offence(env, actor, activeSkill)
 	if activeSkill.skillTypes[SkillType.CrossbowSkill] and not (activeSkill.skillTypes[SkillType.Grenade] or activeSkill.skillTypes[SkillType.CrossbowAmmoSkill]) then
 		local ammoStats = calcCrossbowAmmoStats(actor, activeSkill)
 		activeSkill.activeEffect.grantedEffectLevel.cost = ammoStats.cost -- inherit base mana cost
+		if not next(ammoStats.cost or { }) then skillData.costPerShot = true; activeSkill.activeEffect.grantedEffectLevel.cost = activeSkill.activeEffect.grantedEffect.levels[activeSkill.activeEffect.level].cost end -- Path of Slop #63: in 1.0 the ammo skill has no cost, the bolt skill pays its own on each shot
 		skillData.boltCount = ammoStats.boltCount
 		skillData.reloadTime = ammoStats.reloadTime
 	end
@@ -6573,6 +6574,7 @@ function calcs.offence(env, actor, activeSkill)
 				useSpeed = (output.Cooldown and output.Cooldown > 0 and (output.Speed > 0 and output.Speed or 1 / output.Cooldown) or output.Speed) / repeats
 				timeType = skillData.triggered and "trigger" or (skillFlags.totem and "totem placement" or skillFlags.attack and "attack" or "cast")
 			end
+			if skillData.costPerShot and output.EffectiveReloadTime then useSpeed = output.Speed / repeats; timeType = "attack" end -- Path of Slop #63: 1.0 crossbows pay the cost on each shot, not on reload
 
 			output[usedResource.."PerSecondHasCost"] = true
 			output[usedResource.."PerSecondCost"] = (output[usedResource.."PerSecondCost"] or 0)+ output[resource.."Cost"] * useSpeed
