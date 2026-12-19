@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { Inventory, ItemSlot } from "../api";
 import { GameImg, useGameArt } from "../gameart";
 import { ItemTooltip, RuneSockets } from "./gear/ItemTooltip";
-import { CHARMS, DOLL, FLASKS, itemName, jewelsOf, placeName, rarityOf, roman, shortName, whyUnused, type Place } from "./gear/model";
+import { CHARMS, FLASKS, dollPlaces, itemName, jewelsOf, placeName, rarityOf, roman, shortName, whyUnused, type Place } from "./gear/model";
 import { DRAG_TYPE } from "./stash/model";
 
 /** What a cell with an item needs from the pane: its state and its handlers. */
@@ -76,7 +76,7 @@ function cellLabel(item: ItemSlot, inventory: Inventory): string {
 
 function DollSlot({ place, item, inventory, pointing }: { place: Place; item?: ItemSlot; inventory: Inventory; pointing: Pointing }) {
   const art = useGameArt();
-  const mini = place.area === "s1" || place.area === "s2" ? " mini" : "";
+  const mini = place.area === "s1" || place.area === "s2" || place.area === "t1" || place.area === "t2" ? " mini" : "";
   const plaque = place.set ? (
     <span className={`plaque set${inventory.weaponSet === place.set ? "" : " is-off"}`} aria-hidden="true">
       {roman(place.set)}
@@ -295,6 +295,8 @@ export function GearPane({ items, inventory, jewelSockets, held, onPlace, onEdit
   const allocated = jewelSockets ? new Set(jewelSockets) : null;
   const filled = allocated ? jewels.filter((item) => item.socket !== undefined && allocated.has(item.socket)).length : jewels.length;
   const why = shown ? whyUnused(shown, inventory) : null;
+  const places = dollPlaces(inventory, items);
+  const threeSets = places.some((place) => place.set === 3);
 
   return (
     // The box is the container the look's @container rules measure: .g-gear can't ask about its own width
@@ -307,8 +309,8 @@ export function GearPane({ items, inventory, jewelSockets, held, onPlace, onEdit
       }}
     >
       <div className="inv">
-        <div className="doll" role="group" aria-label="Equipped items">
-          {DOLL.filter((place) => place.area !== "r3" || inventory.ring3 || bySlot.has(place.slot)).map((place) => (
+        <div className={threeSets ? "doll has-set3" : "doll"} role="group" aria-label="Equipped items">
+          {places.map((place) => (
             <DollSlot key={place.area} place={place} item={bySlot.get(place.slot)} inventory={inventory} pointing={pointing} />
           ))}
         </div>

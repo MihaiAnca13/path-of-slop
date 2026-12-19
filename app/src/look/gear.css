@@ -42,6 +42,18 @@
   row-gap: var(--rg);
   padding-top: calc(var(--c) * .28);
 }
+/* Set III's two slots beside set II's, with the rings and amulet under them */
+.doll.has-set3 {
+  --c: clamp(16px, calc((100cqi - 18px) / 11.8), 52px);
+  grid-template-columns: calc(2 * var(--c)) var(--c) var(--c) calc(2 * var(--c)) var(--c) var(--c) calc(2 * var(--c));
+  grid-template-areas:
+    "w1 s1 t1 hm t2 s2 w2"
+    "w1 s1 t1 hm t2 s2 w2"
+    "w1 .  r3 bd am .  w2"
+    "w1 .  r1 bd r2 .  w2"
+    "gl gl gl bd bo bo bo"
+    "gl gl gl bt bo bo bo";
+}
 
 .slot {
   --frame: var(--ui-slot-frame);
@@ -79,6 +91,8 @@
 .slot[data-area="w2"] { grid-area: w2; }
 .slot[data-area="s1"] { grid-area: s1; }
 .slot[data-area="s2"] { grid-area: s2; }
+.slot[data-area="t1"] { grid-area: t1; }
+.slot[data-area="t2"] { grid-area: t2; }
 .slot[data-area="hm"] { grid-area: hm; }
 .slot[data-area="bd"] { grid-area: bd; }
 .slot[data-area="am"] { grid-area: am; }
@@ -134,7 +148,7 @@
 .runes i.has-rune, .tt-sockets i.has-rune { background: var(--rune) center / 66% 66% no-repeat, var(--ui-rune-empty) 0 0 / 100% 100% no-repeat; }
 .noart .runes i.has-rune, .noart .tt-sockets i.has-rune { background: #4f7391; }
 
-/* Weapon set marker (a .plaque): I on the set PoB calculates with, II on the swap set */
+/* Weapon set marker (a .plaque): I on the set PoB calculates with, II on the swap set, III on the third set */
 .set {
   position: absolute;
   top: calc(var(--c) * -.3);

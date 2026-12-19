@@ -115,8 +115,8 @@ What it does today:
 - **One undo history.** Tree edits, gem and skill group edits, item edits, the main skill and its part, configuration changes and the class,
   ascendancy and level share one history: Undo (`Ctrl+Z`) and redo (`Ctrl+Y` or `Ctrl+Shift+Z`) step through
   them in the order they were made. Reset goes back to the build as opened.
-- **Gear**: the build's equipment as the game's inventory. The paper doll shows both weapon sets (the one PoB's
-  calculation uses is marked), each item's art at its own size on a slot tinted by its rarity, rune sockets,
+- **Gear**: the build's equipment as the game's inventory. The paper doll shows the weapon sets (I and II, and III
+  when the build has a third set; the one PoB's calculation uses is marked), each item's art at its own size on a slot tinted by its rarity, rune sockets,
   the flasks and charms (a charm beyond the slots the belt gives is shown locked) and the tree's jewel sockets.
   Pointing at an item previews it and a click pins it. The tooltip is the game's frame around PoB's own tooltip
   text, ending with what the build would gain or lose without the item ("Without it" and "With it"). Items are
@@ -787,8 +787,9 @@ is kept for a tree that comes without them.
   yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, importing a character from the game, weapon set passives,
   creating, renaming or deleting tree specs. The build is calculated with them as saved.
-- The third weapon set ("Gain an additional Weapon Set" in 1.0) is calculated, but the paper doll has places
-  for sets I and II only: set III's weapons are listed below it, with the tree's jewels.
+- The third weapon set ("Gain an additional Weapon Set" in 1.0) has places on the paper doll when the build has
+  it, drawn with a "III" plaque in the same style as sets I and II. The look is inferred from sets I and II and
+  hasn't been checked against the game.
 - The pictures need Path of Exile 2 installed on the same PC. The standalone (non-Steam) client's files, which
   are in one `Content.ggpk`, can't be read yet; without the game the panes show text.
 - Windows is the only platform the window has been used on. On Linux it builds, opens a build and draws the tree

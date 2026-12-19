@@ -20,7 +20,7 @@ export function rarityOf(item: Pick<ItemSlot, "rarity">): Rarity {
 }
 
 /** A grid area of the paper doll (gear.css) and the silhouette its empty slot shows. */
-export type Area = "w1" | "w2" | "s1" | "s2" | "hm" | "bd" | "am" | "r1" | "r2" | "r3" | "bt" | "gl" | "bo";
+export type Area = "w1" | "w2" | "s1" | "s2" | "t1" | "t2" | "hm" | "bd" | "am" | "r1" | "r2" | "r3" | "bt" | "gl" | "bo";
 export type Kind = "weapon" | "helmet" | "body" | "gloves" | "boots" | "ring" | "amulet" | "belt";
 
 export interface Place {
@@ -31,7 +31,7 @@ export interface Place {
   /** What the slot is called here. */
   name: string;
   /** The weapon set of a weapon slot. */
-  set?: 1 | 2;
+  set?: 1 | 2 | 3;
 }
 
 export const DOLL: Place[] = [
@@ -39,6 +39,8 @@ export const DOLL: Place[] = [
   { area: "s1", slot: "Weapon 1 Swap", kind: "weapon", name: "Weapon 1, set II", set: 2 },
   { area: "hm", slot: "Helmet", kind: "helmet", name: "Helmet" },
   { area: "s2", slot: "Weapon 2 Swap", kind: "weapon", name: "Weapon 2, set II", set: 2 },
+  { area: "t1", slot: "Weapon 1 Set 3", kind: "weapon", name: "Weapon 1, set III", set: 3 },
+  { area: "t2", slot: "Weapon 2 Set 3", kind: "weapon", name: "Weapon 2, set III", set: 3 },
   { area: "w2", slot: "Weapon 2", kind: "weapon", name: "Weapon 2", set: 1 },
   { area: "r3", slot: "Ring 3", kind: "ring", name: "Ring 3" },
   { area: "bd", slot: "Body Armour", kind: "body", name: "Body Armour" },
@@ -51,6 +53,16 @@ export const DOLL: Place[] = [
 ];
 
 const DOLL_SLOTS = new Set(DOLL.map((place) => place.slot));
+
+/** The paper doll's places for this build: the third ring when it has one, and set III's weapons when the build has a third set. */
+export function dollPlaces(inventory: Pick<Inventory, "ring3" | "weaponSetCount">, items: ItemSlot[]): Place[] {
+  const present = new Set(items.map((item) => item.slot));
+  return DOLL.filter((place) =>
+    (place.area !== "r3" || inventory.ring3 || present.has(place.slot))
+    && (place.set !== 3 || inventory.weaponSetCount === 3 || present.has(place.slot)),
+  );
+}
+
 export const FLASKS = ["Flask 1", "Flask 2"] as const;
 export const CHARMS = ["Charm 1", "Charm 2", "Charm 3"] as const;
 const BELT_SLOTS = new Set<string>([...FLASKS, ...CHARMS]);
