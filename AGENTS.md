@@ -113,8 +113,7 @@ app/tools/window-drive --size 5120x1300 --out /tmp/shots \
   what the script *returns*, so write `return ...`.
 - Set the size with `--size` (before the build opens) when you want the arrangement for that width: the
   arrangement only follows the width while the user hasn't arranged anything, and `--forget-layouts` forgets
-  a saved one. Resizing a window that has already drawn can leave the tree without its node icons on this
-  software-GL setup.
+  a saved one.
 - Both start a dev server if one isn't running, and the window finds `src/` and `runtime/` by itself.
 
 On Windows, drive it over the Chrome DevTools Protocol instead (screenshots, clicks, `Runtime.evaluate`):

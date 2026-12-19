@@ -436,6 +436,9 @@ export class TreeRenderer {
     this.home.cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.draw();
+    // Once more on the next frame: WebKitGTK can drop the picture drawn synchronously in the resize callback
+    // when compositing is off or GL is software, leaving the canvas blank until something else draws it.
+    this.invalidate();
   }
 
   private invalidate(): void {

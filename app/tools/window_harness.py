@@ -49,7 +49,6 @@ class Harness:
         self.binary = pathlib.Path(binary).resolve()
         self.vite = "debug" in self.binary.parts if vite is None else vite
         self.display = next(f":{number}" for number in range(99, 1000) if not self._socket(number).exists())
-        # Without WEBKIT_DISABLE_COMPOSITING_MODE: with it the tree loses its node art once the window is resized
         self.env = dict(
             os.environ,
             DISPLAY=self.display,
