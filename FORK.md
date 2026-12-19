@@ -125,6 +125,14 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
     Worldcutter its own attack time, and corrects Shock and Awe's level values, which the export lines up with the
     wrong stats. Spec:
     `spec/System/TestSlopData1_0_Swords_spec.lua`, on the Duelist build in `spec/System/fixtures/SlopData1_0/`.
+  - **#59: the Shadow's dagger skills** (`Tune/Daggers.lua`). The stats the export left unmapped: both weapons
+    hitting while dual wielding, the extra Poison while dual wielding, Necrotic Poison's unlimited stacks, Ethereal
+    Knives' 35% more projectiles, Blade of Night's Ambush, Pestilent Volley's wider explosion in a Poisoned target,
+    Cobra Lash's chains and Whirling Blades' extra knives when Ambushing, Whispers of the Damned's chaos damage for
+    Empowered attacks and Jagged Edge's damage per shard. It also sets Poison's base duration to 1.0's 4 seconds,
+    until the 1.0 data brings the game's constants. Spec: `spec/System/TestSlopData1_0_Daggers_spec.lua`. It also
+    checks the owner's test build, an Assassin with poison daggers
+    (`spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml`).
 
 ## Fork fixes
 
@@ -139,6 +147,12 @@ fix comes out when a nightly merge brings upstream's own fix for the same thing.
   1.0.0), made by `app/gameart/examples/passive_ids.rs`; its header says how to make it again. Take the fix out
   when upstream's `src/TreeData/1_0/tree.lua` has the game's ids; the top of `PassiveIds.lua` says how. Spec:
   `spec/System/TestSlopFix68_spec.lua`.
+- **#59: Configuration options for the 1.0 dagger skills** (`Daggers1_0.lua`). The Darkness an Ambush expends
+  (2% more damage each; it counts with #66's "Is the Attack Ambushing?"), the number of Jagged Edge shards (the
+  maximum when left empty), and "Is the enemy Engulfed in Darkness?" (it is Blinded). Each shows for the skills
+  it is for, next to the PoB option it belongs with. `src/Modules/ConfigOptions.lua` calls them through
+  `Fixes.ConfigOptions`. They come out with `src/Ext/Data1_0/`. Spec:
+  `spec/System/TestSlopData1_0_Daggers_spec.lua`.
 
 ## Running the tests locally
 

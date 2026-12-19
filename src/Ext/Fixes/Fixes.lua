@@ -17,4 +17,9 @@ function Fixes.TreeRead(tree)
 	LoadModule("Ext/Fixes/PassiveIds")(tree) -- #68
 end
 
+-- Modules/ConfigOptions.lua, with its list of Configuration options, before it returns the list
+function Fixes.ConfigOptions(configSettings)
+	LoadModule("Ext/Fixes/Daggers1_0").ConfigOptions(configSettings) -- #59
+end
+
 return Fixes
