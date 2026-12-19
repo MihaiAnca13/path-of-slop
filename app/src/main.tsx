@@ -12,6 +12,7 @@ import "./look/picker.css";
 import "./look/stash.css";
 import "./look/lists.css";
 import "./look/builds.css";
+import "./look/bench.css";
 import { withoutBrowserMenu } from "./windows";
 
 // The pop-out windows get the same from App.tsx, when they open

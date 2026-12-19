@@ -26,6 +26,8 @@ import { Workspace, type WorkspaceHandle } from "./panels/Workspace";
 import { buildModel, buildView, pathTo, rank, searchNodes, type TreeModel } from "./tree/model";
 import type { Anchor, Marks } from "./tree/renderer";
 import { TreeCanvas, type TreeCanvasHandle } from "./tree/TreeCanvas";
+import { isItemText } from "./panels/bench/model";
+import { Workbench, type BenchStart } from "./panels/Workbench";
 import { isTyping, withoutBrowserMenu } from "./windows";
 
 interface Build {
@@ -122,13 +124,24 @@ export function App() {
   const [stash, setStash] = useState<StashChoices>(START_CHOICES);
   const stashChoices = useCallback((change: Partial<StashChoices>) => setStash((now) => ({ ...now, ...change })), []);
   const [held, setHeld] = useState<HeldItem | null>(null);
+  /** The item viewer: how it was opened, the window it is open in, and which opening it is (each starts afresh). */
+  const [bench, setBench] = useState<{ start: BenchStart; win: Window; id: number } | null>(null);
+  const benchOpenings = useRef(0);
+  const openBench = useCallback((start: BenchStart, from: Element | Window) => {
+    const win = "document" in from ? from : (from.ownerDocument.defaultView ?? window);
+    setBench({ start, win, id: ++benchOpenings.current });
+  }, []);
+  const closeBench = useCallback(() => setBench(null), []);
   // Developing: window.pobPickGem(1, 2) opens the picker for a socket, in the main window
   useEffect(() => {
     if (import.meta.env.DEV)
       (window as unknown as { pobPickGem: (group: number | "new", slot: number) => void }).pobPickGem = (group, slot) => setPicker({ socket: { group, slot }, win: window, id: ++pickerOpenings.current });
   }, []);
-  // A picker in a pop-out goes with its window
-  useEffect(() => setPicker((open) => (open && !windows.includes(open.win) ? null : open)), [windows]);
+  // A picker in a pop-out goes with its window, and so does the item viewer
+  useEffect(() => {
+    setPicker((open) => (open && !windows.includes(open.win) ? null : open));
+    setBench((open) => (open && !windows.includes(open.win) ? null : open));
+  }, [windows]);
 
   // --- engines and the list of builds ---
 
@@ -160,6 +173,7 @@ export function App() {
     // A gem picked now would go to the socket of the build that is going away, and so would an item
     setPicker(null);
     setHeld(null);
+    setBench(null);
     try {
       const opened = await action();
       setBuild({ key: ++buildKey.current, name: opened.name, path: opened.path, model: buildModel(opened.tree), powerStats: opened.powerStats, baseline: opened.summary });
@@ -385,6 +399,25 @@ export function App() {
     };
   }, [edit, treeState, windows, showPower, powerOn, powerSeen]);
 
+  // Ctrl+V with an item copied in the game (or its text from anywhere) opens it in the item viewer, as in PoB's Items
+  // tab; not into a field, where it is the text being pasted
+  const pasteOpens = !!build && !loading && !picker;
+  useEffect(() => {
+    if (!pasteOpens) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (isTyping(event.target) || (event.target as Element | null)?.closest?.("[contenteditable]")) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (!isItemText(text)) return;
+      event.preventDefault();
+      const win = (event.currentTarget as Document).defaultView ?? window;
+      setBench({ start: { kind: "paste", text }, win, id: ++benchOpenings.current });
+    };
+    for (const each of windows) each.document.addEventListener("paste", onPaste);
+    return () => {
+      for (const each of windows) each.document.removeEventListener("paste", onPaste);
+    };
+  }, [windows, pasteOpens]);
+
   useEffect(() => {
     // The main window has had this since main.tsx
     const popouts = windows.slice(1);
@@ -550,7 +583,7 @@ export function App() {
                   gearView === "list" ? (
                     <GearList slots={sheet.slots} stock={sheet.stock} items={sheet.items} inventory={sheet.inventory} busy={changing} revision={revision} buildKey={build.key} onChange={change} held={held} onPlace={placeInGear} />
                   ) : (
-                    <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} held={held} onPlace={placeInGear} />
+                    <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} held={held} onPlace={placeInGear} onEdit={(item, from) => item.id !== undefined && openBench({ kind: "item", ref: { id: item.id } }, from)} />
                   ),
               },
               tree: {
@@ -630,7 +663,7 @@ export function App() {
               calcs: { body: <CalcsView sections={sheet.calcs} /> },
               config: { body: <ConfigView sections={sheet.config} onSet={setConfig} /> },
               stash: {
-                body: <StashPane buildKey={build.key} revision={revision} busy={changing} choices={stash} onChoices={stashChoices} held={held} onHold={setHeld} onChange={change} />,
+                body: <StashPane buildKey={build.key} revision={revision} busy={changing} choices={stash} onChoices={stashChoices} held={held} onHold={setHeld} onChange={change} onOpenItem={openBench} />,
               },
             }}
           />
@@ -662,6 +695,9 @@ export function App() {
         <GemPicker key={picker.id} socket={picker.socket} win={picker.win} skills={sheet.skills} summary={summary} busy={changing} revision={revision} buildKey={build.key} onChange={change} onClose={closePicker} />
       )}
       {manager.dialogs}
+      {bench && build && !loading && (
+        <Workbench key={bench.id} start={bench.start} win={bench.win} generation={`${build.key}/${revision}`} busy={changing} onChange={change} onClose={closeBench} />
+      )}
       {notice && (
         <div className="notice" role="alert">
           <span>{notice}</span>

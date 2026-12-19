@@ -104,6 +104,19 @@
 .st-gap { flex: 1; }
 /* The buttons stay together at the right, also when they go to a line of their own */
 .st-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
+/* Craft item… and Create custom… stay together after the count. A pane too narrow for the loadout, the count and
+   them on one line has two lines instead of three: those two and the count, then the loadout and the list's buttons */
+.st-make { display: flex; flex-wrap: wrap; gap: 5px; }
+.st-break { display: none; }
+@container (max-width: 410px) {
+  /* The break is the space between the lines: a gap would come on both sides of it */
+  .st-bar.has-make { row-gap: 0; }
+  .st-bar.has-make .st-make { order: 1; }
+  .st-bar.has-make .st-count { order: 2; margin-left: auto; }
+  .st-bar.has-make .st-break { order: 3; display: block; flex-basis: 100%; height: 5px; }
+  .st-bar.has-make select { order: 4; }
+  .st-bar.has-make .st-btns { order: 5; }
+}
 .st-note { color: var(--faint); font-size: 11.5px; }
 .st-ask { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
 .st-error, .st-message { margin: 0; padding: 4px 8px; font: 12px var(--font); }

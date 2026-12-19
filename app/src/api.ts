@@ -214,10 +214,15 @@ export interface SkillGroup {
 
 /** A weapon set: the third comes with "Gain an additional Weapon Set". */
 export type WeaponSet = 1 | 2 | 3;
+/** A line of PoB's tooltip: its text with PoB's colour codes and its font size; false for a separator. A line of the
+ *  item in the item viewer also has its key, which a click on it sends to switch it off or on, and whether it is off. */
+export type TipLine = [text: string, size: number, key?: number, off?: boolean] | false;
 
 export interface ItemSlot {
   slot: string;
   label: string;
+  /** The item's id in the build: what the item viewer opens it by. */
+  id?: number;
   /** The passive node a jewel sits in. */
   socket?: number;
   /** PoB's calculation uses the item now. False for the weapon set not in use, a jewel socket that isn't
@@ -245,7 +250,7 @@ export interface ItemSlot {
   /** What is in them, in socket order: a rune's (or soul core's) name, false for an empty socket. As long as `sockets`. */
   runes: (string | false)[];
   /** PoB's own tooltip: [text with colour codes, font size] per line, false for a separator. */
-  lines: ([text: string, size: number] | false)[];
+  lines: TipLine[];
 }
 
 /** What the inventory looks like for the build. */
@@ -696,7 +701,7 @@ export type ItemRef = { id: number } | { db: ItemDb; name: string } | { raw: str
 
 /** PoB's tooltip for an item, with what equipping it would change, and the slots it can go in now. */
 export interface ItemTip {
-  lines: ([text: string, size: number] | false)[];
+  lines: TipLine[];
   slots: string[];
   item: StashItem;
 }
@@ -715,6 +720,172 @@ export interface SharedItems {
   /** PoB's Settings.xml the list is in. */
   file: string;
   items: SharedItem[];
+}
+
+// --- the item viewer: crafting, an item's text, Ctrl+V, editing an item (items.bench in src/Ext/Engine/Items.lua) ---
+
+/** One choice of a list in the item viewer: its words; a base's name and id (for its picture); an affix's tiers. */
+export interface BenchChoice {
+  label: string;
+  name?: string;
+  id?: string;
+  tiers?: number;
+}
+
+/** One tier of the affix chosen in a list, lowest first: its name ("of the Kaleidoscope"), its level and its lines. */
+export interface BenchTier {
+  id: string;
+  affix?: string;
+  level?: number;
+  lines: string[];
+}
+
+/** Where in the viewer a control is, in PoB's order. */
+export type BenchSection = "variant" | "sockets" | "enchant" | "quality" | "catalyst" | "cluster" | "runes" | "sorting" | "affixes" | "custom" | "range";
+
+/** PoB's windows over the viewer: Craft item, an item's text, Add modifier, Anoint, Corrupt. */
+export type BenchWindow = "craft" | "text" | "modifier" | "anoint" | "corrupt";
+
+interface BenchControlBase {
+  /** PoB's name for the control, which a request names it by. */
+  name: string;
+  /** The words PoB writes beside it. */
+  label?: string;
+  enabled: boolean;
+  section?: BenchSection;
+  /** A button that opens one of PoB's windows, and for anointing which anointment. */
+  popup?: BenchWindow;
+  slot?: number;
+}
+
+export interface BenchList extends BenchControlBase {
+  kind: "list";
+  choices: BenchChoice[];
+  /** From 1. */
+  selected: number;
+  /** PoB has a tooltip for each choice. */
+  tips: boolean;
+  /** For an affix: the tiers of the one chosen. */
+  tierList?: BenchTier[];
+}
+
+export interface BenchSlider extends BenchControlBase {
+  kind: "slider";
+  /** 0 to 1. */
+  value: number;
+  /** The tiers it spans, for an affix's roll. */
+  steps?: number;
+  /** PoB's tooltip for it at this value. */
+  tip?: TipLine[];
+}
+
+export interface BenchText extends BenchControlBase {
+  kind: "text";
+  value: string;
+  numeric: boolean;
+  prompt?: string;
+}
+
+export interface BenchButton extends BenchControlBase {
+  kind: "button" | "label";
+  caption?: string;
+}
+
+export interface BenchCheck extends BenchControlBase {
+  kind: "check";
+  value: boolean;
+}
+
+/** A notable the item can be anointed with. */
+export interface BenchNode {
+  id: number;
+  name: string;
+  lines: string[];
+  recipe: string[];
+}
+
+/** PoB's list of notables in its Anoint window, as its search and sort leave it. */
+export interface BenchNodes extends BenchControlBase {
+  kind: "nodes";
+  rows: BenchNode[];
+  /** The node chosen, by id. */
+  selected?: number;
+  search: string;
+  sorts: string[];
+  sort: number;
+}
+
+export type BenchControl = BenchList | BenchSlider | BenchText | BenchButton | BenchCheck | BenchNodes;
+
+/** The choices of the viewer that aren't the item's: the order of the affix lists, the line the roll slider is for. */
+export interface BenchUi {
+  craftingSorting: number;
+  displayItemRangeLine: number;
+}
+
+/** The item in the viewer. The window keeps `raw` and `id` and sends them with the next request. */
+export interface BenchItem {
+  raw: string;
+  /** The build's item it is: keeping it puts it back in its place. */
+  id?: number;
+  /** PoB's words for keeping it: "Add to build", or "Save" for one of the build's items. */
+  keep: string;
+  controls: BenchControl[];
+  /** PoB's tooltip for it, with what equipping it in each slot would change. */
+  lines: TipLine[];
+  /** The slots it can go in now. */
+  slots: string[];
+  item: StashItem;
+  /** Its lines PoB can't read. */
+  unread: string[];
+  ui: BenchUi;
+}
+
+/** One of PoB's windows over the viewer, as it is after the request. */
+export interface BenchPopup {
+  name: BenchWindow;
+  title: string;
+  controls: BenchControl[];
+  /** The buttons a request may press: "save" (Create, Save, Add, Anoint, Corrupt), and Corrupt's "enchants" and "rolls". */
+  buttons: { name: string; caption: string; enabled: boolean }[];
+}
+
+/** Something done in the viewer or in one of its windows: choose in a list (from 1; a notable by its id), move a
+ *  slider (0 to 1), type into a field, press a button, tick a box, or (in the viewer) click a line of the tooltip. */
+export interface BenchAct {
+  control?: string;
+  select?: number;
+  value?: number;
+  text?: string;
+  click?: boolean;
+  check?: boolean;
+  toggle?: number;
+}
+
+export interface BenchRequest {
+  /** Puts an item in the viewer: one of the build's, a unique or template, any item's text, or a paste of one. */
+  open?: ItemRef | { paste: string };
+  /** The item the window holds. */
+  raw?: string;
+  id?: number;
+  ui?: Partial<BenchUi>;
+  act?: BenchAct;
+  /** One of PoB's windows: opened, the acts done in it in order, a tooltip of one of its controls, a button pressed. */
+  popup?: { name: BenchWindow; slot?: number; set?: BenchAct[]; tip?: { control: string; index?: number }; press?: string };
+  /** PoB's tooltip for a choice of one of the viewer's lists. */
+  tip?: { control: string; index: number };
+}
+
+export interface BenchAnswer {
+  /** Absent while the viewer is empty (the Craft item window before "Create"). */
+  bench?: BenchItem;
+  /** Absent once the window closed. */
+  popup?: BenchPopup;
+  tip?: TipLine[];
+  /** The lines of the item in the tooltip asked for that PoB can't read. */
+  unread?: string[];
+  /** PoB went on to its text window: "Create" on a unique does. */
+  next?: "text";
 }
 
 /** The address of one of the game's pictures, for an <img> or a CSS url(), in any window of the app; null when the
@@ -818,6 +989,12 @@ export const api = {
   shareItem: (item: ItemRef) => invoke<SharedItems>("share_item", { item }),
   /** Takes a shared item out; `raw` is its text, so that a list changed since it was read isn't cut in the wrong place. */
   unshareItem: (index: number, raw: string) => invoke<SharedItems>("unshare_item", { index, raw }),
+  /** The item viewer: one request, see BenchRequest. With `tip` the request only asks for a tooltip, and answers null
+   *  when a newer one overtook it. */
+  itemBench: (request: BenchRequest, tip = false) => invoke<BenchAnswer | null>("item_bench", { request, tip }),
+  /** Puts the viewer's item in the build ("Add to build"), or back in place of the build's item `id` ("Save"); with
+   *  `slot`, equips it there too. */
+  keepItem: (raw: string, id: number | null, slot: string | null) => invoke<Edited>("keep_item", { raw, id, slot }),
   /** One file of the tree's artwork: a DDS texture, already decompressed, or a PNG. */
   treeArt: (version: string, file: string) => invoke<ArrayBuffer>("tree_art", { version, file }),
   /** The game's pictures of items and gems (see GameArt). The first call after a patch or a PoB update takes a second

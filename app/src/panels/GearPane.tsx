@@ -224,7 +224,7 @@ function FloatingTip({ item, pane, onGone }: { item: ItemSlot; pane: HTMLElement
  * `jewelSockets`: the passive tree's allocated jewel sockets (node ids), for the empty ones; without it only the
  * sockets with a jewel are drawn.
  */
-export function GearPane({ items, inventory, jewelSockets, held, onPlace }: { items: ItemSlot[]; inventory: Inventory; jewelSockets?: number[]; held?: { slots: string[] | null } | null; onPlace?(slot: string): void }) {
+export function GearPane({ items, inventory, jewelSockets, held, onPlace, onEdit }: { items: ItemSlot[]; inventory: Inventory; jewelSockets?: number[]; held?: { slots: string[] | null } | null; onPlace?(slot: string): void; onEdit?(item: ItemSlot, from: Element): void }) {
   const [pinned, setPinned] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   /** The item last pointed at, which the details keep showing when nothing is pinned, so the pointer can go there. */
@@ -351,6 +351,11 @@ export function GearPane({ items, inventory, jewelSockets, held, onPlace }: { it
               <button type="button" className="act" onClick={() => (shown === pinnedItem ? unpin() : setPinned(shown.slot))}>
                 {shown === pinnedItem ? "Unpin" : "Pin"}
               </button>
+              {onEdit && shown.id !== undefined && (
+                <button type="button" className="act" title="Open it in the item viewer to change it" onClick={(event) => onEdit(shown, event.currentTarget)}>
+                  Edit…
+                </button>
+              )}
               {why && <span className="why">{why}</span>}
             </header>
             {/* A new item starts at its top; the same item after an edit keeps its place */}

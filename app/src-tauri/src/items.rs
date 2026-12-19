@@ -6,6 +6,9 @@
 //! An item is named by a JSON object the window sends as it is: `{ id }` for one of the build's items,
 //! `{ db, name }` for a unique ("unique") or a rare template ("rare"), `{ raw }` for an item's text.
 //!
+//! The item viewer (craft, an item's text, Ctrl+V, editing one of the build's) is asked of engine 0 too and keeps
+//! nothing there: the window holds the item as its text and sends it with each request. Keeping it is an edit.
+//!
 //! The window's commands for them are at the end of this file.
 
 use crate::blocking;
@@ -25,6 +28,9 @@ static TOOLTIP_REQUESTS: AtomicU64 = AtomicU64::new(0);
 /// The same for sorting the uniques by a stat, which, like node power, runs on every engine.
 static POWER_REQUESTS: AtomicU64 = AtomicU64::new(0);
 
+/// The same for the viewer's tooltips of a choice: one waiting when the pointer moved on gives up.
+static BENCH_TIPS: AtomicU64 = AtomicU64::new(0);
+
 /// The fields that name an item; anything else in what the window sent is refused.
 const ITEM_FIELDS: [&str; 4] = ["id", "db", "name", "raw"];
 
@@ -40,6 +46,23 @@ fn naming(cmd: &str, item: &Value) -> Result<Map<String, Value>> {
         request.insert(key.clone(), value.clone());
     }
     Ok(request)
+}
+
+/// The fields of a request to the item viewer (`items.bench` in Items.lua); anything else is refused.
+const BENCH_FIELDS: [&str; 7] = ["open", "raw", "id", "act", "popup", "tip", "ui"];
+
+/// The viewer's request with the fields the window sent.
+fn bench_request(request: &Value) -> Result<Value> {
+    let fields = request.as_object().ok_or_else(|| Error::new("a request to the item viewer is an object"))?;
+    let mut bench = Map::new();
+    bench.insert("cmd".to_string(), json!("items.bench"));
+    for (key, value) in fields {
+        if !BENCH_FIELDS.contains(&key.as_str()) {
+            return Err(Error::new(format!("the item viewer takes no '{key}'")));
+        }
+        bench.insert(key.clone(), value.clone());
+    }
+    Ok(Value::Object(bench))
 }
 
 fn without_ok(mut answer: Value) -> Value {
@@ -168,6 +191,26 @@ impl Shared {
         self.edit_sheet(&json!({ "cmd": "items.sort" }))
     }
 
+    /// PoB's item viewer with an item in it and one thing done there (`request`: see `items.bench` in Items.lua):
+    /// the item as it is then, with its controls and tooltip. `tip`: the request only asks for a tooltip, and gives
+    /// up (None) when a newer one arrived while it waited for the engines.
+    pub fn item_bench(&self, request: &Value, tip: bool) -> Result<Option<Value>> {
+        let request = bench_request(request)?;
+        let arrival = if tip { BENCH_TIPS.fetch_add(1, Ordering::SeqCst) + 1 } else { 0 };
+        self.with_build(|pool| {
+            if tip && BENCH_TIPS.load(Ordering::SeqCst) != arrival {
+                return Ok(None);
+            }
+            Ok(Some(without_ok(pool.request(0, &request)?)))
+        })
+    }
+
+    /// Puts the viewer's item (its text) in the build, as PoB's "Add to build" does, or back in place of the build's
+    /// item `id` ("Save"); with `slot`, equips it there too.
+    pub fn keep_item(&self, raw: &str, id: Option<u64>, slot: Option<String>) -> Result<Edited> {
+        self.edit_sheet(&json!({ "cmd": "items.keep", "raw": raw, "id": id, "slot": slot }))
+    }
+
     /// The items shared between builds, from PoB's Settings.xml.
     pub fn shared_items(&self, file: &Path) -> Result<Value> {
         self.ask_engine(&json!({ "cmd": "items.shared", "file": file })).map(without_ok)
@@ -247,6 +290,17 @@ pub async fn sort_items(shared: State<'_, Arc<Shared>>) -> Answer<Edited> {
     blocking(&shared, |shared| shared.sort_items()).await
 }
 
+/// PoB's item viewer: crafting, an item's text, editing an item (see `Shared::item_bench`).
+#[tauri::command]
+pub async fn item_bench(shared: State<'_, Arc<Shared>>, request: Value, tip: Option<bool>) -> Answer<Option<Value>> {
+    blocking(&shared, move |shared| shared.item_bench(&request, tip.unwrap_or(false))).await
+}
+
+#[tauri::command]
+pub async fn keep_item(shared: State<'_, Arc<Shared>>, raw: String, id: Option<u64>, slot: Option<String>) -> Answer<Edited> {
+    blocking(&shared, move |shared| shared.keep_item(&raw, id, slot)).await
+}
+
 /// The items shared between builds, in PoB's Settings.xml.
 #[tauri::command]
 pub async fn shared_items(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Answer<Value> {
@@ -273,6 +327,14 @@ mod tests {
         assert_eq!(Value::Object(request), json!({ "cmd": "items.tooltip", "db": "unique", "name": "Andvarius, Gold Ring" }));
         assert!(naming("items.tooltip", &json!({ "cmd": "save" })).is_err());
         assert!(naming("items.tooltip", &json!("Andvarius")).is_err());
+    }
+
+    #[test]
+    fn the_item_viewer_takes_its_own_fields_only() {
+        let request = bench_request(&json!({ "raw": "Rarity: RARE", "act": { "control": "displayItemQualityEdit", "text": "20" } })).unwrap();
+        assert_eq!(request, json!({ "cmd": "items.bench", "raw": "Rarity: RARE", "act": { "control": "displayItemQualityEdit", "text": "20" } }));
+        assert!(bench_request(&json!({ "cmd": "save" })).is_err());
+        assert!(bench_request(&json!([])).is_err());
     }
 
     #[test]

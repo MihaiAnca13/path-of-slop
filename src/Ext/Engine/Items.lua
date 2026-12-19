@@ -623,4 +623,669 @@ function Items.Unshare(request)
 	return sharedList(request.file, texts)
 end
 
+-- --- the item viewer: crafting an item, making one from its text, changing one ---
+--
+-- PoB's Items tab shows one item at a time in its viewer (ItemsTab.displayItem), with the controls to change it: its
+-- variants, rune and jewel sockets, Anoint..., Corrupt..., quality, catalyst, runes, a crafted item's affixes with their
+-- rolls, custom modifiers ("Add modifier...") and the rolls of its other lines; a click on one of its lines in the
+-- tooltip switches that line off. An item gets there from "Craft item...", "Create custom...", Ctrl+V, a double-click in
+-- one of the lists, or "Edit..." on its text; "Add to build" ("Save" for one of the build's items) puts it in the build.
+--
+-- items.bench runs those controls and PoB's windows for them (its popups), and keeps nothing between requests: the
+-- host holds the item as its text (Item:BuildRaw, which keeps a crafted item's affixes and their rolls) and its id when
+-- it is one of the build's, sends both with each request, and gets the text back as it is afterwards. items.keep is
+-- "Add to build" and "Save", an edit of the build. The viewer's tooltip is worked out once per request, at the end.
+
+-- The viewer's controls in the order the Items tab shows them: the part of the viewer each belongs to, the label
+-- control beside it, and the popup a button opens
+local BENCH = { }
+local function benchControl(section, name, label, popup, slot)
+	t_insert(BENCH, { section = section, name = name, label = label, popup = popup, slot = slot })
+end
+benchControl("variant", "displayItemVersion")
+benchControl("variant", "displayItemBaseVariant")
+benchControl("variant", "displayItemVariant")
+benchControl("variant", "displayItemAltVariant")
+for index = 2, 5 do
+	benchControl("variant", "displayItemAltVariant"..index)
+end
+benchControl("sockets", "displayItemSocketRuneEdit", "displayItemSocketRune")
+benchControl("sockets", "displayItemSocketJewelEdit", "displayItemSocketJewel")
+benchControl("enchant", "displayItemAnoint", nil, "anoint", 1)
+for index = 2, 4 do
+	benchControl("enchant", "displayItemAnoint"..index, nil, "anoint", index)
+end
+benchControl("enchant", "displayItemCorrupt", nil, "corrupt")
+benchControl("quality", "displayItemQualityEdit", "displayItemQuality")
+benchControl("catalyst", "displayItemCatalyst")
+benchControl("catalyst", "displayItemCatalystQualityEdit")
+benchControl("cluster", "displayItemClusterJewelSkill")
+benchControl("cluster", "displayItemClusterJewelNodeCount", "displayItemClusterJewelNodeCountLabel")
+for index = 1, 6 do
+	benchControl("runes", "displayItemRune"..index, "displayItemRuneLabel"..index)
+end
+benchControl("sorting", "craftingSorting", "craftingSortingLabel")
+for index = 1, 12 do
+	benchControl("affixes", "displayItemAffix"..index, "displayItemAffixLabel"..index)
+	benchControl("affixes", "displayItemAffixRange"..index, "displayItemAffixRangeLabel"..index)
+end
+benchControl("custom", "displayItemAddCustom", nil, "modifier")
+benchControl("range", "displayItemRangeLine")
+benchControl("range", "displayItemRangeSlider")
+for index = 1, 20 do
+	benchControl("range", "displayItemStackedRangeSlider"..index, "displayItemStackedRangeLine"..index)
+end
+local BENCH_NAMES = { }
+for _, entry in ipairs(BENCH) do
+	BENCH_NAMES[entry.name] = entry
+end
+
+-- The windows PoB opens over the Items tab for the viewer, by the name a request gives them: what opens each, its
+-- controls in their order with the label beside each, and the buttons a request may press
+local function corruptControls(popup)
+	local order = { { "enchants" }, { "rolls" }, { "source", "sourceLabel" }, { "sort", "sortLabel" } }
+	for index = 1, 8 do
+		t_insert(order, { "enchant"..index, "enchant"..index.."Label" })
+	end
+	local rolls = { }
+	for name in pairs(popup.controls) do
+		local index = tonumber(name:match("^rollRangeSlider(%d+)$"))
+		if index then
+			t_insert(rolls, index)
+		end
+	end
+	table.sort(rolls)
+	for _, index in ipairs(rolls) do
+		t_insert(order, { "rollRangeSlider"..index, "rollRangeLabel"..index, "rollRangeValue"..index })
+	end
+	return order
+end
+local POPUPS = {
+	-- "Craft item...": rarity, name, type and base
+	craft = { open = function(tab) tab:CraftItem() end, order = { { "rarity", "rarityLabel" }, { "title" }, { "type", "typeLabel" }, { "base", "baseLabel" } }, press = { save = true } },
+	-- "Create custom..." without an item in the viewer, "Edit..." with one
+	text = { open = function(tab) tab:EditDisplayItemText() end, order = { { "rarity" }, { "edit" } }, press = { save = true } },
+	-- "Add modifier..."
+	modifier = { item = true, open = function(tab) tab:AddCustomModifierToDisplayItem() end, order = { { "source", "sourceLabel" }, { "sort", "sortLabel" }, { "modSelect", "modSelectLabel" }, { "custom" } }, press = { save = true } },
+	-- "Anoint...", "Anoint 2..." and so on: `slot` is which
+	anoint = { item = true, open = function(tab, request) tab:AnointDisplayItem(tonumber(request.slot) or 1) end, order = { { "notableDB" } }, press = { save = true } },
+	-- "Corrupt...": its enchantments, and for a unique the rolls of its lines ("Roll Ranges")
+	corrupt = { item = true, open = function(tab) tab:CorruptDisplayItem() end, order = corruptControls, press = { save = true, enchants = true, rolls = true } },
+}
+
+local function labelOf(control)
+	if not control then
+		return nil
+	end
+	local label = control:GetProperty("label")
+	return label ~= nil and tostring(label) or nil
+end
+
+-- One choice of a drop-down list: its words, and what names it where PoB keeps more (a rune's or a base's name, a
+-- base's id, how many tiers an affix has)
+local function choiceOf(entry)
+	if type(entry) ~= "table" then
+		return { label = tostring(entry) }
+	end
+	local row = { label = tostring(entry.label or entry.name or "") }
+	if type(entry.name) == "string" then
+		row.name = entry.name
+	end
+	if type(entry.id) == "string" then
+		row.id = entry.id
+	end
+	if entry.modList then
+		row.tiers = #entry.modList
+	end
+	return row
+end
+
+-- What a tooltip of PoB's says: { text, size } per line, false for a separator; with a line of an item, which one
+-- (`key`, counted in the order the lines first appear) and whether it is switched off
+local function tooltipOf(write)
+	local lines, modLines, keys = { }, { }, { }
+	local tooltip = new("Tooltip"):Tooltip()
+	write(tooltip)
+	for _, line in ipairs(tooltip.lines) do
+		if line.text then
+			local row = { tostring(line.text), line.size or 16 }
+			if line.modLine then
+				local key = keys[line.modLine]
+				if not key then
+					t_insert(modLines, line.modLine)
+					key = #modLines
+					keys[line.modLine] = key
+				end
+				row[3] = key
+				row[4] = line.modLine.disabled and true or false
+			end
+			t_insert(lines, jsonArray(row))
+		elseif lines[#lines] then
+			t_insert(lines, false)
+		end
+	end
+	while lines[#lines] == false do
+		lines[#lines] = nil
+	end
+	return jsonArray(lines), modLines
+end
+
+-- An affix's tiers, lowest first, as its list in the viewer has them: { affix, level, lines }
+local function tiersOf(item, modList)
+	local tiers = { }
+	for index, modId in ipairs(modList) do
+		local mod = item.affixes[modId]
+		local lines = { }
+		for position, line in ipairs(mod or { }) do
+			lines[position] = line
+		end
+		tiers[index] = { id = modId, affix = mod and mod.affix, level = mod and mod.level, lines = jsonArray(lines) }
+	end
+	return jsonArray(tiers)
+end
+
+-- A control as the window draws it:
+--   list    { choices = { { label, name?, id?, tiers? } }, selected, tips } (tips: PoB has a tooltip for each choice)
+--   slider  { value (0 to 1), steps? (the tiers it spans), tip? (PoB's tooltip at that value) }
+--   text    { value, numeric, prompt? }
+--   button  { caption }
+--   check   { value }
+--   nodes   PoB's list of notables to anoint, see describeNotables
+-- each with name, kind, label? (the words beside it) and enabled
+local function describeControl(control, name, label, item)
+	local class = control._className
+	local row = { name = name, label = label, enabled = control:IsEnabled() and true or false }
+	if class == "DropDownControl" then
+		row.kind = "list"
+		local choices = { }
+		for index, entry in ipairs(control.list or { }) do
+			choices[index] = choiceOf(entry)
+		end
+		row.choices = jsonArray(choices)
+		row.selected = control.selIndex
+		row.tips = control.tooltipFunc ~= nil
+		local chosen = control.list and control.list[control.selIndex]
+		if item and type(chosen) == "table" and chosen.modList and item.affixes then
+			row.tierList = tiersOf(item, chosen.modList)
+		end
+	elseif class == "SliderControl" then
+		row.kind = "slider"
+		row.value = control.val
+		row.steps = control.divCount
+		if control.tooltipFunc then
+			local ok, lines = pcall(tooltipOf, function(tooltip)
+				control.tooltipFunc(tooltip, control.val)
+			end)
+			row.tip = ok and lines or nil
+		end
+	elseif class == "EditControl" then
+		row.kind = "text"
+		row.value = control.buf
+		row.numeric = control.isNumeric and true or false
+		row.prompt = control.prompt
+	elseif class == "ButtonControl" then
+		row.kind = "button"
+		row.caption = labelOf(control)
+	elseif class == "CheckBoxControl" then
+		row.kind = "check"
+		row.value = control.state and true or false
+	else
+		row.kind = "label"
+		row.caption = labelOf(control)
+	end
+	return row
+end
+
+-- Does to a control what the window asks, as a click or typing in PoB's window does: `select` a choice of a list (from
+-- 1; for the notables to anoint, a node's id), set a slider's `value` (0 to 1), type `text` into a field, `click` a
+-- button, `check` a box
+local function operate(control, name, act)
+	if not control:IsShown() then
+		error(name.." isn't shown now", 0)
+	elseif not control:IsEnabled() then
+		error(name.." can't be changed now", 0)
+	end
+	local class = control._className
+	if act.select ~= nil and class == "NotableDBControl" then
+		local node = control.db[tonumber(act.select)]
+		if not node or not control:DoesNotableMatchFilters(node) then
+			error("there is no notable "..tostring(act.select).." to anoint", 0)
+		end
+		control.selValue = node
+		control.selIndex = nil
+	elseif act.select ~= nil and class == "DropDownControl" then
+		local index = tonumber(act.select)
+		if not index or not control.list[index] then
+			error(name.." has choices 1 to "..#control.list..", not "..tostring(act.select), 0)
+		end
+		if index ~= control.selIndex then
+			control.selIndex = index
+			if control.selFunc then
+				control.selFunc(index, control.list[index])
+			end
+		end
+	elseif act.value ~= nil and class == "SliderControl" then
+		local value = tonumber(act.value)
+		if not value then
+			error(name.." takes a number from 0 to 1", 0)
+		end
+		control:SetVal(value)
+	elseif act.text ~= nil and class == "EditControl" then
+		local text = tostring(act.text):gsub("\r", "")
+		if control.pasteFilter then
+			text = control.pasteFilter(text) or text
+		end
+		text = text:gsub(control.filterPattern, "")
+		if control.limit and #text > control.limit then
+			text = text:sub(1, control.limit)
+		end
+		control:SetText(text, true)
+	elseif act.click and class == "ButtonControl" then
+		control:Click()
+	elseif act.check ~= nil and class == "CheckBoxControl" then
+		control.state = act.check and true or false
+		if control.changeFunc then
+			control.changeFunc(control.state)
+		end
+	else
+		error(name.." can't take that: lists take 'select', sliders 'value', fields 'text', buttons 'click'", 0)
+	end
+end
+
+-- A control of a popup, by its name there; "notableDB.search" is a control of that control
+local function popupControl(popup, name)
+	local control = popup.controls
+	for part in tostring(name):gmatch("[^%.]+") do
+		control = control and (control.controls or control)[part]
+	end
+	if type(control) ~= "table" or not control._className then
+		error("PoB's '"..tostring(popup.title).."' window has no control '"..tostring(name).."'", 0)
+	end
+	return control
+end
+
+-- PoB's list of the notables an item can be anointed with, as its Anoint window shows it for its search box and sort:
+-- { name, kind = "nodes", rows = { { id, name, lines, recipe } }, selected?, search, sorts, sort }
+local function describeNotables(control)
+	runToEnd(control.ListBuilder, control)
+	local rows = { }
+	for index, node in ipairs(control.list) do
+		local lines = { }
+		for position, line in ipairs(node.sd or { }) do
+			lines[position] = line
+		end
+		rows[index] = { id = node.id, name = node.dn, lines = jsonArray(lines), recipe = jsonArray(copyTable(node.recipe or { })) }
+	end
+	local sorts = { }
+	for index, entry in ipairs(control.controls.sort.list) do
+		sorts[index] = tostring(entry.label)
+	end
+	return {
+		name = "notableDB",
+		kind = "nodes",
+		enabled = true,
+		rows = jsonArray(rows),
+		selected = control.selValue and control.selValue.id,
+		search = control.controls.search.buf,
+		sorts = jsonArray(sorts),
+		sort = control.controls.sort.selIndex,
+	}
+end
+
+local function describePopup(popup, name, spec, item)
+	local rows = { }
+	local order = type(spec.order) == "function" and spec.order(popup) or spec.order
+	for _, entry in ipairs(order) do
+		local control = popup.controls[entry[1]]
+		if control and control:IsShown() then
+			if control._className == "NotableDBControl" then
+				t_insert(rows, describeNotables(control))
+			else
+				local row = describeControl(control, entry[1], entry[2] and labelOf(popup.controls[entry[2]]), item)
+				-- A corrupted line's roll, as PoB writes it beside the slider ("1.00")
+				if entry[3] then
+					row.caption = labelOf(popup.controls[entry[3]])
+				end
+				t_insert(rows, row)
+			end
+		end
+	end
+	local buttons = { }
+	for press in pairs(spec.press) do
+		local button = popup.controls[press]
+		if button and button:IsShown() then
+			t_insert(buttons, { name = press, caption = labelOf(button), enabled = button:IsEnabled() and true or false })
+		end
+	end
+	table.sort(buttons, function(a, b)
+		return a.name < b.name
+	end)
+	return { name = name, title = popup.title, controls = jsonArray(rows), buttons = jsonArray(buttons) }
+end
+
+-- The lines of an item PoB can't read: those it shows in its "unsupported" colour
+local function unreadLines(item)
+	local unread = { }
+	for _, list in ipairs({ item.enchantModLines, item.runeModLines, item.classRequirementModLines, item.implicitModLines, item.explicitModLines, item.buffModLines }) do
+		for _, modLine in ipairs(list or { }) do
+			if modLine.extra and item:CheckModLineVariant(modLine) then
+				t_insert(unread, modLine.line)
+			end
+		end
+	end
+	return jsonArray(unread)
+end
+
+-- The item in the viewer and its controls, as the window draws them:
+--   raw       its text, what the next request sends
+--   id?       the build's item it is, when it is one ("Save" then puts it back in its place)
+--   keep      the words of PoB's button that puts it in the build: "Add to build" or "Save"
+--   controls  the viewer's controls that are shown, in order, each describeControl's with `section` and, for a button
+--             that opens a window, `popup` (and `slot`, which anoint)
+--   lines     PoB's tooltip for it with what equipping it would change; a line of the item has its key, which a
+--             request's `toggle` takes to switch it off or on, and whether it is off
+--   slots     the slots it can go in now
+--   item      describe()'s
+--   unread    its lines PoB can't read
+--   ui        the choices of the viewer that aren't the item's: the modifier sorting, the line the roll slider is for
+local function benchState(tab)
+	local item = tab.displayItem
+	local controls = { }
+	for _, entry in ipairs(BENCH) do
+		local control = tab.controls[entry.name]
+		if control and control:IsShown() then
+			local row = describeControl(control, entry.name, entry.label and labelOf(tab.controls[entry.label]), item)
+			row.section = entry.section
+			row.popup = entry.popup
+			row.slot = entry.slot
+			t_insert(controls, row)
+		end
+		-- The custom modifiers, each with its Remove button, follow "Add modifier...". PoB's label beside each is cut
+		-- to the width it has; the window gets the whole line, as UpdateCustomControls writes it.
+		if entry.name == "displayItemAddCustom" then
+			local customLines = { }
+			for _, modLine in ipairs(item.explicitModLines) do
+				if modLine.custom then
+					local line = itemLib.formatModLine(modLine)
+					if line then
+						t_insert(customLines, line)
+					end
+				end
+			end
+			local index = 1
+			while tab.controls["displayItemCustomModifierRemove"..index] do
+				local remove = tab.controls["displayItemCustomModifierRemove"..index]
+				if remove:IsShown() then
+					t_insert(controls, { section = "custom", name = "displayItemCustomModifierRemove"..index, kind = "button", caption = labelOf(remove), label = customLines[index] or labelOf(tab.controls["displayItemCustomModifier"..index]), enabled = true })
+				end
+				index = index + 1
+			end
+		end
+	end
+	local lines = tooltipOf(function(tooltip)
+		tab:AddItemTooltip(tooltip, item)
+	end)
+	return {
+		raw = item:BuildRaw(),
+		id = item.id and tab.items[item.id] and item.id or nil,
+		keep = labelOf(tab.controls.addDisplayItem),
+		controls = jsonArray(controls),
+		lines = lines,
+		slots = slotsFor(tab, item),
+		item = describe(item),
+		unread = unreadLines(item),
+		ui = { craftingSorting = tab.controls.craftingSorting.selIndex, displayItemRangeLine = tab.controls.displayItemRangeLine.selIndex },
+	}
+end
+
+-- Puts an item into the viewer as the Items tab does: one of the build's (`id`) as a double-click in its list does, a
+-- unique or template (`db`, `name`) or a shared item (`raw`) as a double-click in theirs, an item's text as Ctrl+V
+-- does (`paste`)
+local function openOnBench(build, open)
+	local tab = build.itemsTab
+	if open.paste ~= nil then
+		tab:CreateDisplayItemFromRaw(tostring(open.paste), true)
+		if not tab.displayItem then
+			local item = parse(tostring(open.paste))
+			error("PoB can't read "..tostring(item.name ~= "?" and item.name or "this item")..": its base isn't one PoB knows", 0)
+		end
+		return
+	end
+	local item, owned = itemOf(build, open)
+	if owned then
+		local copy = new("Item"):Item(item:BuildRaw())
+		copy.id = item.id
+		tab:SetDisplayItem(copy)
+	else
+		tab:CreateDisplayItemFromRaw(item.raw, true)
+	end
+	if not tab.displayItem then
+		error("PoB can't show "..tostring(item.name).." in its viewer", 0)
+	end
+end
+
+-- The item the window holds, back in the viewer: `raw` is its text, `id` the build's item it is
+local function onBench(tab, raw, id)
+	local item = parse(tostring(raw))
+	if not item.base then
+		error("PoB can't read "..tostring(item.name or "this item")..": its base isn't one PoB knows", 0)
+	end
+	id = tonumber(id)
+	if id and tab.items[id] then
+		item.id = id
+	end
+	tab:SetDisplayItem(item)
+	return item
+end
+
+-- Opens one of the viewer's windows, does what the request sets in it, in order, and presses the button it names.
+-- Answers { popup?, tip?, next? }: the window as it is then (absent once it closed), the tooltip asked for, and "text"
+-- when PoB went on to its text window ("Craft item..." for a unique does).
+local function runPopup(tab, request)
+	local spec = POPUPS[request.name]
+	if not spec then
+		error("the viewer's windows are craft, text, modifier, anoint and corrupt, not '"..tostring(request.name).."'", 0)
+	end
+	if spec.item and not tab.displayItem then
+		error("the "..request.name.." window needs an item in the viewer", 0)
+	end
+	local before = #main.popups
+	spec.open(tab, request)
+	local popup = main.popups[1]
+	if #main.popups == before or not popup then
+		error("PoB opened no "..request.name.." window", 0)
+	end
+	for _, act in ipairs(type(request.set) == "table" and request.set or { }) do
+		operate(popupControl(popup, act.control), act.control, act)
+	end
+	local answer = { }
+	if type(request.tip) == "table" then
+		local control = popupControl(popup, request.tip.control)
+		local captured
+		local addItemTooltip = tab.AddItemTooltip
+		-- The tooltip of PoB's "Save" button shows the item as it would be: kept, to say which lines PoB can't read
+		tab.AddItemTooltip = function(self, tooltip, item, ...)
+			captured = item
+			return addItemTooltip(self, tooltip, item, ...)
+		end
+		local ok, lines = pcall(tooltipOf, function(tooltip)
+			if control._className == "NotableDBControl" then
+				local node = control.db[tonumber(request.tip.index)]
+				if node then
+					control:AddValueTooltip(tooltip, nil, node)
+				end
+			elseif control._className == "DropDownControl" then
+				local index = tonumber(request.tip.index) or control.selIndex
+				if control.tooltipFunc and control.list[index] then
+					control.tooltipFunc(tooltip, "HOVER", index, control.list[index])
+				end
+			elseif control.tooltipFunc then
+				control.tooltipFunc(tooltip)
+			end
+		end)
+		tab.AddItemTooltip = nil
+		if not ok then
+			error(lines, 0)
+		end
+		answer.tip = lines
+		if captured and captured.base then
+			answer.unread = unreadLines(captured)
+		end
+	end
+	if request.press ~= nil then
+		local button = spec.press[request.press] and popup.controls[request.press]
+		if not button then
+			error("the "..request.name.." window's buttons are not '"..tostring(request.press).."'", 0)
+		elseif not button:IsShown() or not button:IsEnabled() then
+			error(tostring(labelOf(button)).." can't be pressed now"..(request.name == "text" and ": PoB can't read the item. For a rare or unique, its first two lines are its name and its base; for a normal or magic item, its base is in its first line." or ""), 0)
+		end
+		button:Click()
+	end
+	if main.popups[1] == popup then
+		answer.popup = describePopup(popup, request.name, spec, tab.displayItem)
+	elseif #main.popups > before then
+		answer.next = "text"
+	end
+	return answer
+end
+
+-- The viewer: puts an item in it (`open`, or the item the window holds: `raw` and `id`), does one thing in it, and
+-- answers with it as it is then. Changes nothing in the build. The request:
+--   raw?, id?       the item the window holds
+--   open?           { id } | { db, name } | { raw } | { paste }: an item put in the viewer as the Items tab does
+--   ui?             { craftingSorting?, displayItemRangeLine? }: the viewer's own choices, as benchState answered them
+--   act?            { control, select | value | text | click }: one of the viewer's controls, as `operate` says; or
+--                   { toggle = key }: a click on that line of the tooltip
+--   popup?          { name, slot?, set? = { act... }, tip? = { control, index? }, press? }: one of its windows (POPUPS)
+--   tip?            { control, index }: PoB's tooltip for a choice of one of the viewer's lists
+-- Answers { bench?, popup?, tip?, unread?, next? }: bench is benchState's, absent while the viewer is empty.
+function Items.Bench(build, request)
+	local tab = build.itemsTab
+	local popups = #main.popups
+	local saved = { item = tab.displayItem, sorting = tab.controls.craftingSorting.selIndex, buildFlag = build.buildFlag }
+	-- PoB works out the viewer's tooltip after every change; here it is worked out once, at the end
+	tab.UpdateDisplayItemTooltip = function() end
+	local ok, answer = pcall(function()
+		local ui = type(request.ui) == "table" and request.ui or { }
+		local sorting = tonumber(ui.craftingSorting)
+		if sorting and tab.controls.craftingSorting.list[sorting] then
+			tab.controls.craftingSorting.selIndex = sorting
+		end
+		tab.displayItem = nil
+		if type(request.open) == "table" then
+			openOnBench(build, request.open)
+		elseif request.raw ~= nil then
+			onBench(tab, request.raw, request.id)
+		end
+		local rangeLine = tonumber(ui.displayItemRangeLine)
+		local rangeControl = tab.controls.displayItemRangeLine
+		if tab.displayItem and rangeLine and rangeControl:IsShown() and rangeControl.list[rangeLine] then
+			operate(rangeControl, "displayItemRangeLine", { select = rangeLine })
+		end
+		local answer = { }
+		if type(request.popup) == "table" then
+			answer = runPopup(tab, request.popup)
+		elseif type(request.act) == "table" then
+			if not tab.displayItem then
+				error("there is no item in the viewer", 0)
+			end
+			local act = request.act
+			if act.toggle ~= nil then
+				local _, modLines = tooltipOf(function(tooltip)
+					tab:AddItemTooltip(tooltip, tab.displayItem)
+				end)
+				local modLine = modLines[tonumber(act.toggle)]
+				if not modLine then
+					error("the item's tooltip has no line "..tostring(act.toggle), 0)
+				end
+				tab:ToggleDisplayItemModLine(modLine)
+			else
+				local entry = BENCH_NAMES[act.control]
+				local control = tab.controls[act.control]
+				if tostring(act.control):match("^displayItemCustomModifierRemove%d+$") then
+					entry = { }
+				end
+				if not entry or not control then
+					error("the viewer has no control '"..tostring(act.control).."'", 0)
+				elseif entry.popup then
+					error(act.control.." opens a window: ask for popup '"..entry.popup.."'", 0)
+				end
+				operate(control, act.control, act)
+			end
+		elseif type(request.tip) == "table" then
+			local control = BENCH_NAMES[request.tip.control] and tab.controls[request.tip.control]
+			if not control or control._className ~= "DropDownControl" or not control.tooltipFunc or not control:IsShown() then
+				error("the viewer has no list '"..tostring(request.tip.control).."' with tooltips", 0)
+			end
+			local index = tonumber(request.tip.index)
+			if not index or not control.list[index] then
+				error(request.tip.control.." has choices 1 to "..#control.list..", not "..tostring(request.tip.index), 0)
+			end
+			answer.tip = tooltipOf(function(tooltip)
+				control.tooltipFunc(tooltip, "HOVER", index, control.list[index])
+			end)
+		end
+		if tab.displayItem then
+			answer.bench = benchState(tab)
+		end
+		return answer
+	end)
+	while #main.popups > popups do
+		main:ClosePopup()
+	end
+	tab.controls.craftingSorting.selIndex = saved.sorting
+	-- The viewer as it was: empty in an engine, which has no window
+	if saved.item then
+		pcall(tab.SetDisplayItem, tab, saved.item)
+	end
+	tab.displayItem = saved.item
+	tab.UpdateDisplayItemTooltip = nil
+	tab.AddItemTooltip = nil
+	build.buildFlag = saved.buildFlag
+	if not ok then
+		error(answer, 0)
+	end
+	return answer
+end
+
+-- Puts the item the window holds into the build, as the viewer's "Add to build" does, or "Save" for one of the build's
+-- items (`id`): it takes that item's place. With `slot`, it then goes into that slot, as a drop there does; without,
+-- "Add to build" puts a new item in the first empty slot it fits, as PoB does.
+function Items.Keep(build, request)
+	local tab = build.itemsTab
+	local item = parse(tostring(request.raw))
+	if not item.base then
+		error("PoB can't read "..tostring(item.name or "this item")..": its base isn't one PoB knows", 0)
+	end
+	local id = tonumber(request.id)
+	if id and tab.items[id] then
+		item.id = id
+	end
+	tab:UpdateSockets()
+	local slot
+	if request.slot ~= nil then
+		slot = tab.slots[request.slot]
+		if not slot then
+			error("PoB has no item slot '"..tostring(request.slot).."'", 0)
+		elseif slot.inactive then
+			error(tostring(slot.label).." can't take an item now", 0)
+		elseif not slot:CanReceiveDrag("Item", item) then
+			error(item.name.." can't go in "..tostring(slot.label), 0)
+		end
+	end
+	local shown = tab.displayItem
+	tab.displayItem = item
+	local ok, err = pcall(function()
+		tab:AddDisplayItem(slot ~= nil)
+		if slot then
+			slot:ReceiveDrag("Item", tab.items[item.id])
+		end
+	end)
+	if not ok then
+		tab.displayItem = shown
+		error(err, 0)
+	end
+	rebuild(build)
+end
+
 return Items

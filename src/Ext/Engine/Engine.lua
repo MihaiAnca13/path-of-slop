@@ -73,6 +73,12 @@
 --   items.shared  { file }                  -> { file, items }  the items shared between builds, in PoB's Settings.xml
 --   items.share   { file, id | db, name | raw }  -> { file, items }   adds one to them, and writes the file
 --   items.unshare { file, index, raw? }     -> { file, items }  takes one out of them, and writes the file
+--   items.bench   { raw?, id?, open?, ui?, act? | popup? | tip? }  -> { bench?, popup?, tip?, unread?, next? }
+--                                                              PoB's item viewer: crafting, an item's text, Ctrl+V, an
+--                                                              item opened to change it, and its windows (Add modifier,
+--                                                              Anoint, Corrupt); changes nothing. See Items.Bench
+--   items.keep    { raw, id?, slot? }       -> { summary, state }   the viewer's item into the build: "Add to build", or
+--                                                              "Save" for one of the build's; with `slot`, equipped there
 --   tree.preview { id }                     -> { preview }     what allocating (or deallocating) a node would
 --                                                              change, as PoB's tooltip says; changes nothing
 --   build.new                               -> { xml }         the empty build PoB's New button makes, to load into
@@ -538,6 +544,18 @@ end
 
 handlers["items.unshare"] = function(request)
 	return Items.Unshare(request)
+end
+
+-- Not an edit: the window holds the item, and the build stays as it is
+handlers["items.bench"] = function(request)
+	requireBuild()
+	return Items.Bench(build, request)
+end
+
+handlers["items.keep"] = function(request)
+	requireBuild()
+	Items.Keep(build, request)
+	return edited()
 end
 
 handlers["sheet.state"] = function()

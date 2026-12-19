@@ -73,7 +73,7 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   classic layout starts with them. The Stash holds the build's items, PoB's uniques and rare templates and the
   items shared between builds (in PoB's own settings), as tabs of the game's stash with PoB's filters; its
   tooltips show what equipping an item would change, and an item is equipped by dragging it onto the Gear pane,
-  picking it up and clicking a slot, or Ctrl+click. Item art, skill and gem icons, the game's interface frames and
+  picking it up and clicking a slot, or Ctrl+click. Items are crafted, made from text, pasted with Ctrl+V from the game, and edited in PoB's own item viewer. Item art, skill and gem icons, the game's interface frames and
   its fonts are read at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at
   it by hand); none of it is in the repository, and without the game the panes show text. Tree edits, skill and
   gem edits, item edits, configuration changes and the class, ascendancy and level share one undo history, and
@@ -83,7 +83,7 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   Specs: `spec/System/TestEngineTree_spec.lua`, `spec/System/TestEngineSheet_spec.lua`,
   `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`,
   `spec/System/TestEngineLists_spec.lua`, `spec/System/TestEngineItems_spec.lua`,
-  `spec/System/TestEngineBuildInfo_spec.lua`, and `cargo test --release` in `app/`.
+  `spec/System/TestEngineBuildInfo_spec.lua`, `spec/System/TestEngineCraft_spec.lua`, and `cargo test --release` in `app/`.
 
 ## Fork fixes
 
