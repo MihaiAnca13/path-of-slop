@@ -68,16 +68,16 @@ export function GearList({ slots, stock, items, inventory, busy, revision, build
       <div className="lt-bar">
         <span className="lt-label">Equipped items:</span>
         <span className="lt-buttons" role="group" aria-label="Weapon set">
-          {([1, 2] as const).map((set) => (
+          {([1, 2, 3] as const).filter((set) => set <= inventory.weaponSetCount).map((set) => (
             <button
               key={set}
               className={inventory.shownSet === set ? "lt-btn on" : "lt-btn"}
               aria-pressed={inventory.shownSet === set}
               disabled={busy}
-              title={`Weapon Set ${set === 1 ? "I" : "II"}`}
+              title={`Weapon Set ${"I".repeat(set)}`}
               onClick={() => inventory.shownSet !== set && edit(() => api.setWeaponSet(set))}
             >
-              {set === 1 ? "I" : "II"}
+              {"I".repeat(set)}
             </button>
           ))}
         </span>

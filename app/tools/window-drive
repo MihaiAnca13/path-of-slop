@@ -49,9 +49,9 @@ BINARY = APP / "target" / "debug" / "path-of-slop"
 DEV_URL = "http://localhost:1420/"
 
 # The build the repository comes with is always in the list, so a window with nothing open can open it
-LISTED = "return document.querySelectorAll('button.build').length > 0;"
-OPEN_SAMPLE = """const button = [...document.querySelectorAll("button.build")].find((each) => each.textContent.includes("Sample build"));
-if (button) button.click();
+LISTED = "return document.querySelectorAll('button.build, .bm-row.build').length > 0;"
+OPEN_SAMPLE = """const button = [...document.querySelectorAll("button.build, .bm-row.build")].find((each) => each.textContent.includes("Sample build"));
+if (button) button.dispatchEvent(new MouseEvent(button.matches(".bm-row") ? "dblclick" : "click", { bubbles: true }));
 return !!button;"""
 IN_THE_WINDOW = "return !!document.querySelector('.dv-dockview');"
 FORGET_LAYOUTS = """localStorage.removeItem("pob.layouts.v1");

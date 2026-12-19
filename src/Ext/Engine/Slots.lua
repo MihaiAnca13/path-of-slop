@@ -111,8 +111,8 @@ end
 
 -- The weapon set the Items tab shows and PoB uses where the main skill works in both: its "I" and "II" buttons
 function Slots.WeaponSet(build, set)
-	if set ~= 1 and set ~= 2 then
-		error("the weapon set is 1 or 2, not '"..tostring(set).."'", 0)
+	if type(set) ~= "number" or set % 1 ~= 0 or set < 1 or set > build.itemsTab:GetWeaponSetCount() then
+		error("the weapon set is 1 or 2 (or 3 when available), not '"..tostring(set).."'", 0)
 	end
 	build.itemsTab.controls["weaponSwap"..set].onClick()
 	recalculate(build)

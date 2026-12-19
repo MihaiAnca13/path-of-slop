@@ -5,7 +5,7 @@ local makeSkillMod, makeFlagMod, makeSkillDataMod = ...
 
 local ROOT = "Ext/Fixes/Skills1_0/"
 
--- Hand-made changes, one file per 1.0 skill issue, applied in this order after the exported data (see Tune/README.md)
+-- Hand-made changes, one file per 1.0 skill issue, applied in this order after the exported data (see Skills1_0/README.md)
 local TUNES = {
 	"Export",
 	"Daggers",
@@ -41,8 +41,7 @@ loadTunes()
 
 local fixes = { }
 
--- After PoB's skill files: the tunes' changes to the stat map every skill shares, 1.0's skills, then the tunes' skill
--- changes
+-- After upstream skill files: shared stat mappings, then the remaining skill-specific changes.
 function fixes.skills(skills)
 	runTunes("statMap", data.skillStatMap, makeSkillMod, makeFlagMod, makeSkillDataMod)
 	runTunes("skills", skills, makeSkillMod, makeFlagMod, makeSkillDataMod)
@@ -115,7 +114,7 @@ function fixes.gemNames(gems, gemForBaseName)
 	end
 end
 
--- After PoB's base files: 1.0's bases, then the tunes' base changes
+-- After upstream base files: the remaining trap base changes.
 function fixes.bases(itemBases)
 	runTunes("bases", itemBases)
 end

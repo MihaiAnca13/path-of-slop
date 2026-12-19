@@ -331,7 +331,8 @@ function Sheet.Inventory(build)
 	local charmSlots = charmsInUse(env)
 	return {
 		weaponSet = weaponSetInUse(build),
-		shownSet = build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1,
+		shownSet = build.itemsTab.activeItemSet.weaponSet,
+		weaponSetCount = build.itemsTab:GetWeaponSetCount(),
 		charmSlots = charmSlots,
 		ring3 = env and env.modDB and env.modDB:Flag(nil, "AdditionalRingSlot") and true or false,
 	}

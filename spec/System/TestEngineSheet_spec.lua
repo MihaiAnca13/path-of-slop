@@ -383,6 +383,8 @@ Gain 12 Life per enemy killed
 		local sheet = ok({ cmd = "sheet" }).sheet
 		local items = itemsBySlot()
 		assert.are.equal(3, sheet.inventory.weaponSet)
+		assert.are.equal(3, sheet.inventory.shownSet)
+		assert.are.equal(3, sheet.inventory.weaponSetCount)
 		assert.are.equal(3, items["Weapon 1 Set 3"].weaponSet)
 		assert.is_true(items["Weapon 1 Set 3"].active)
 		assert.is_false(items["Weapon 1"].active)

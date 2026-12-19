@@ -264,7 +264,8 @@ export interface Inventory {
   /** PoB shows the third ring slot: something grants it. */
   ring3: boolean;
   /** The weapon set the Items tab's I/II switch shows. */
-  shownSet: 1 | 2;
+  shownSet: WeaponSet;
+  weaponSetCount: 2 | 3;
 }
 
 /** One choice of a list in PoB's Gem Options box. */
@@ -302,7 +303,7 @@ export interface SlotRow {
   choices: number[];
   /** A flask's or charm's "Activate" box; absent for other slots. */
   on?: boolean;
-  weaponSet?: 1 | 2;
+  weaponSet?: WeaponSet;
   /** For a jewel socket on an item: the item's slot. */
   parent?: string;
   /** For a jewel socket in the passive tree: its node. */
@@ -962,7 +963,7 @@ export const api = {
   /** A flask's or charm's Activate box. */
   activateItem: (slot: string, on: boolean) => invoke<Edited>("list_edit", { cmd: "items.activate", args: { slot, on } }),
   /** The Items tab's weapon set switch, I or II. */
-  setWeaponSet: (set: 1 | 2) => invoke<Edited>("list_edit", { cmd: "items.weaponSet", args: { set } }),
+  setWeaponSet: (set: WeaponSet) => invoke<Edited>("list_edit", { cmd: "items.weaponSet", args: { set } }),
   /** PoB's tooltip for a gem under the pointer in a gem box's list: the gem as it would go into the socket, then
    *  "Selecting this gem will give you:" when anything changes. Changes nothing. */
   gemCompare: (group: number, slot: number, gemId: string) =>
