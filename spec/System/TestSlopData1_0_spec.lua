@@ -393,7 +393,8 @@ describe("1.0 data", function()
 		build.skillsTab:PasteSocketGroup("Boneshatter 20/0  1")
 		build.mainSocketGroup = 1
 		assert.is_nil(calculate())
-		assert.are.equals(mace.weapon.AttackRateBase, build.calcsTab.mainOutput.Speed)
+		-- Path of Slop #62: plus Boneshatter's 0.45 seconds of Added Attack Time, from Tune/Maces.lua
+		assert.are.near(1 / (1 / mace.weapon.AttackRateBase + 0.45), build.calcsTab.mainOutput.Speed, 0.0001)
 	end)
 
 	it("calculates Viper Strike with a dagger", function()
