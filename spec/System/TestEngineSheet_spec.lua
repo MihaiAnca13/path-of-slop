@@ -104,6 +104,95 @@ describe("Engine sheet", function()
 		assert.are.equal(other, build.mainSocketGroup)
 	end)
 
+	it("lists the main skill's parts and chooses one as PoB's sidebar does, with undo", function()
+		-- No skill of the 0.x data has parts. Give the fixture's main skill two, the second with twice the damage, in
+		-- the way 1.0's Hexblast has them (Ext/Data1_0), and take them away again afterwards.
+		local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		local effect = mainGroup.displaySkillList[mainGroup.mainActiveSkill or 1].activeEffect.grantedEffect
+		local kept = { parts = effect.parts, baseMods = { } }
+		finally(function()
+			effect.parts = kept.parts
+			for index, statSet in ipairs(effect.statSets) do
+				statSet.baseMods = kept.baseMods[index]
+			end
+		end)
+		effect.parts = { { name = "Curse less than half expired" }, { name = "Curse at least half expired" } }
+		for index, statSet in ipairs(effect.statSets) do
+			kept.baseMods[index] = statSet.baseMods
+			local baseMods = copyTable(statSet.baseMods or { }, true)
+			table.insert(baseMods, modLib.createMod("Damage", "MORE", 100, "Spec", 0, 0, { type = "SkillPart", skillPart = 2 }))
+			statSet.baseMods = baseMods
+		end
+		ok({ cmd = "load", file = FIXTURE, name = "Engine fixture" })
+		mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+		local gem = mainGroup.displaySkillList[mainGroup.mainActiveSkill or 1].activeEffect.srcInstance
+
+		local function mainOf(skills)
+			for _, group in ipairs(skills) do
+				if group.main then
+					return group
+				end
+				assert.is_nil(group.parts)
+				assert.is_nil(group.part)
+			end
+		end
+		local main = mainOf(ok({ cmd = "sheet" }).sheet.skills)
+		assert.are.same({ "Curse less than half expired", "Curse at least half expired" }, main.parts)
+		assert.are.equal(1, main.part)
+
+		local before = ok({ cmd = "summary" }).summary
+		local after = ok({ cmd = "skills.part", part = 2 })
+		assert.are.equal(2, gem.skillPart)
+		assert.are.equal(2, gem.skillPartCalcs)
+		assert.is_false(build.buildFlag)
+		assert.is_true(after.state.canUndo)
+		assert.are.equal(2, mainOf(ok({ cmd = "sheet" }).sheet.skills).part)
+		-- PoB's own numbers for part 2: twice the hit damage
+		assert.are.equal(build.calcsTab.mainOutput.TotalDPS, after.summary.stats.TotalDPS)
+		assert.is_near(2 * before.stats.TotalDPS, after.summary.stats.TotalDPS, before.stats.TotalDPS * 0.01)
+		assert.are_not.same(before.sidebar, after.summary.sidebar)
+		-- The Calcs tab follows
+		assert.are.equal(2, build.calcsTab.calcsEnv.player.mainSkill.skillPart)
+
+		-- Choosing the part it has already is no edit
+		local depth = #build.skillsTab.undo
+		ok({ cmd = "skills.part", part = 2 })
+		assert.are.equal(depth, #build.skillsTab.undo)
+
+		-- Undo brings part 1 back, with its numbers; redo part 2. One undo goes back to the build as loaded.
+		local undone = ok({ cmd = "undo" })
+		assert.are.same(before.stats, undone.summary.stats)
+		assert.are.equal(1, mainOf(ok({ cmd = "sheet" }).sheet.skills).part)
+		assert.is_false(undone.state.canUndo)
+		local redone = ok({ cmd = "redo" })
+		assert.are.same(after.summary.stats, redone.summary.stats)
+		assert.are.equal(2, mainOf(ok({ cmd = "sheet" }).sheet.skills).part)
+
+		-- Refused: a part the skill doesn't have
+		assert.matches("no part 3", refused({ cmd = "skills.part", part = 3 }))
+		assert.matches("no part 0", refused({ cmd = "skills.part", part = 0 }))
+		assert.matches("no part first", refused({ cmd = "skills.part", part = "first" }))
+		assert.are.same(after.summary.stats, ok({ cmd = "summary" }).summary.stats)
+
+		-- Saved as PoB saves it: on the gem, and loaded again with the same numbers
+		local xml = ok({ cmd = "save" }).xml
+		assert.matches('skillPart="2"', xml, 1, true)
+		local again = ok({ cmd = "load", xml = xml, name = "Saved" })
+		assert.are.same(after.summary.stats, again.summary.stats)
+		assert.are.equal(2, mainOf(ok({ cmd = "sheet" }).sheet.skills).part)
+
+		-- A main skill of one part has none to choose from
+		local other
+		for _, group in ipairs(ok({ cmd = "sheet" }).sheet.skills) do
+			if not group.main and group.enabled and #group.gems > 0 and not group.source then
+				other = other or group.index
+			end
+		end
+		ok({ cmd = "skills.main", index = other })
+		assert.is_nil(mainOf(ok({ cmd = "sheet" }).sheet.skills).parts)
+		assert.matches("no parts", refused({ cmd = "skills.part", part = 1 }))
+	end)
+
 	it("gives every equipped item in the words of PoB's tooltip", function()
 		local items = ok({ cmd = "sheet" }).sheet.items
 		local equipped = 0
@@ -294,6 +383,8 @@ Gain 12 Life per enemy killed
 		local sheet = ok({ cmd = "sheet" }).sheet
 		local items = itemsBySlot()
 		assert.are.equal(3, sheet.inventory.weaponSet)
+		assert.are.equal(3, sheet.inventory.shownSet)
+		assert.are.equal(3, sheet.inventory.weaponSetCount)
 		assert.are.equal(3, items["Weapon 1 Set 3"].weaponSet)
 		assert.is_true(items["Weapon 1 Set 3"].active)
 		assert.is_false(items["Weapon 1"].active)

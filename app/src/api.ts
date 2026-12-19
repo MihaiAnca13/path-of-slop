@@ -29,11 +29,27 @@ export interface BuildEntry {
   ascendancy: string | null;
   level: number | null;
   modified: number;
+  /** The builds folder it is in, an index into `BuildList.folders`; absent for the sample build. */
+  root?: number;
+}
+
+/** A folder inside a builds folder (app/src-tauri/src/build_files.rs). */
+export interface BuildDir {
+  name: string;
+  path: string;
+  /** An index into `BuildList.folders`. */
+  root: number;
+  /** Where it is below its builds folder, "/" between the names: what `BuildEntry.folder` is for the builds in it. */
+  folder: string;
+  modified: number;
 }
 
 export interface BuildList {
   builds: BuildEntry[];
+  /** The builds folders: an installed PoB's first, then that of PoB run from this checkout. */
   folders: string[];
+  /** Every folder in them, empty ones too. */
+  dirs: BuildDir[];
 }
 
 export type NodeType = "Normal" | "Notable" | "Keystone" | "Socket" | "ClassStart" | "AscendClassStart" | "Mastery";
@@ -83,6 +99,8 @@ export type TreeLink = [number, number] | [number, number, number, number, numbe
 export type Attribute = "Str" | "Dex" | "Int";
 
 export interface TreeState {
+  activeSpec: number;
+  specs: { index: number; title: string }[];
   alloc: number[];
   /** [id, points needed, next node towards the allocated tree (absent when the node touches it)] */
   reach: ([number, number] | [number, number, number])[];
@@ -124,6 +142,8 @@ export interface Summary {
   className: string;
   ascendancy: string;
   level: number;
+  /** PoB works the level out from the points spent (its Auto button); false when the level was set. */
+  levelAuto: boolean;
   allocatedNodes: number;
   /** PoB's output for the main skill, by its own names ("Life", "CombinedDPS", ...), and `MinionCombinedDPS`: the
    *  minion's CombinedDPS when the main skill is a minion skill (the player's own is 0 for it), absent otherwise. */
@@ -180,15 +200,31 @@ export interface SkillGroup {
   weaponSets: WeaponSet[];
   /** The group counts towards Full DPS: it is ticked for it and enabled. */
   fullDPS: boolean;
+  /** What the group's Label box holds: "" when PoB names the group after its skill (`label`). */
+  ownLabel: string;
+  /** Its "Include in Full DPS" box, ticked or not (`fullDPS` also needs the group enabled). */
+  inFullDPS: boolean;
+  /** Why PoB doesn't let its Set 1 and Set 2 boxes change; absent when it does. */
+  setsFixed?: string;
   gems: Gem[];
+  /** On the main group only, when its main skill has two parts or more (Hexblast's "Curse at least half expired", a
+   *  secondary explosion): the names of the parts, as PoB's sidebar lists them, and the one the numbers are for,
+   *  counted from 1. */
+  parts?: string[];
+  part?: number;
 }
 
 /** A weapon set: the third comes with "Gain an additional Weapon Set". */
 export type WeaponSet = 1 | 2 | 3;
+/** A line of PoB's tooltip: its text with PoB's colour codes and its font size; false for a separator. A line of the
+ *  item in the item viewer also has its key, which a click on it sends to switch it off or on, and whether it is off. */
+export type TipLine = [text: string, size: number, key?: number, off?: boolean] | false;
 
 export interface ItemSlot {
   slot: string;
   label: string;
+  /** The item's id in the build: what the item viewer opens it by. */
+  id?: number;
   /** The passive node a jewel sits in. */
   socket?: number;
   /** PoB's calculation uses the item now. False for the weapon set not in use, a jewel socket that isn't
@@ -216,7 +252,7 @@ export interface ItemSlot {
   /** What is in them, in socket order: a rune's (or soul core's) name, false for an empty socket. As long as `sockets`. */
   runes: (string | false)[];
   /** PoB's own tooltip: [text with colour codes, font size] per line, false for a separator. */
-  lines: ([text: string, size: number] | false)[];
+  lines: TipLine[];
 }
 
 /** What the inventory looks like for the build. */
@@ -227,7 +263,77 @@ export interface Inventory {
   charmSlots: number;
   /** PoB shows the third ring slot: something grants it. */
   ring3: boolean;
+  /** The weapon set the Items tab's I/II switch shows. */
+  shownSet: WeaponSet;
+  weaponSetCount: 2 | 3;
 }
+
+/** One choice of a list in PoB's Gem Options box. */
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+/** PoB's Gem Options box on its Skills tab: settings of the build, saved with it (src/Ext/Engine/Groups.lua). */
+export interface GemOptions {
+  /** "Sort gems by DPS", and the stat it sorts by: one of `stats`. */
+  sortByDPS: boolean;
+  sortStat: string;
+  /** The level a gem goes in at: one of `levels` ("normalMaximum", "characterLevel"...). */
+  defaultLevel: string;
+  defaultQuality: number;
+  /** Which supports the gem lists offer: one of `supports` ("ALL", "NORMAL", "LINEAGE"). */
+  showSupports: string;
+  showLegacy: boolean;
+  stats: Choice[];
+  levels: Choice[];
+  supports: Choice[];
+}
+
+/** One slot of PoB's Items tab, shown or not, as its list of slots has it (src/Ext/Engine/Slots.lua). */
+export interface SlotRow {
+  slot: string;
+  label: string;
+  /** PoB's Items tab shows the slot now: the weapon set shown, the third ring slot only with the slot, a socket in
+   *  the tree only when it is allocated. */
+  shown: boolean;
+  /** The id of the item in it, 0 for none. */
+  item: number;
+  /** The ids of the items its dropdown offers besides "None", in the dropdown's order (`Sheet.stock`). */
+  choices: number[];
+  /** A flask's or charm's "Activate" box; absent for other slots. */
+  on?: boolean;
+  weaponSet?: WeaponSet;
+  /** For a jewel socket on an item: the item's slot. */
+  parent?: string;
+  /** For a jewel socket in the passive tree: its node. */
+  socket?: number;
+}
+
+/** One item of the build, equipped or not. */
+export interface StockItem {
+  id: number;
+  name: string;
+  /** "NORMAL", "MAGIC", "RARE", "UNIQUE" or "RELIC". */
+  rarity: string;
+  type?: string;
+}
+
+/** An item as `ItemSlot` describes an equipped one, for any item of the build in any slot: its tooltip then says
+ *  what putting it there would give (an `ItemTip` for that slot, with the slot's name and label). */
+export type ItemShown = Omit<ItemSlot, "active" | "on" | "weaponSet" | "parent">;
+
+/** A change to a skill group's own boxes; a field left out stays as it is. */
+export interface GroupChange {
+  label?: string;
+  set1?: boolean;
+  set2?: boolean;
+  enabled?: boolean;
+  fullDPS?: boolean;
+}
+
+/** A change to the Gem Options box; a field left out stays as it is. */
+export type GemOptionsChange = Partial<Pick<GemOptions, "sortByDPS" | "sortStat" | "defaultLevel" | "defaultQuality" | "showSupports" | "showLegacy">>;
 
 /** The parts of a build beside the tree (src/Ext/Engine/Sheet.lua). */
 export interface Sheet {
@@ -236,6 +342,10 @@ export interface Sheet {
   inventory: Inventory;
   config: ConfigSection[];
   calcs: CalcSection[];
+  /** PoB's Items tab, slot by slot, and every item of the build: for the list view. */
+  slots: SlotRow[];
+  stock: StockItem[];
+  gemOptions: GemOptions;
 }
 
 /** One row of a section of PoB's Calcs tab. A row without a label holds the headings of the section's columns. */
@@ -294,12 +404,16 @@ export interface Opened {
   powerStats: PowerStat[];
   sheet: Sheet;
   loadMs: number;
+  /** What a game build planner file named that PoB can't take. */
+  unknowns: string[];
 }
 
 export interface Edited {
   summary: Summary;
   state: TreeState;
   sheet: Sheet;
+  /** Supplied when a saved tree is selected or the build is reset. */
+  tree?: TreeData;
   ms: number;
 }
 
@@ -522,6 +636,265 @@ export function uiArtPath(name: string): string {
   return `Art/Textures/Interface/2D/${bare.replace(/^Art\//i, "")}.dds`;
 }
 
+// --- the Stash: the build's items, PoB's uniques and rare templates, the shared items (src/Ext/Engine/Items.lua) ---
+
+/** An item as a list draws it, without its tooltip: the fields of `ItemSlot` that describe the item itself. */
+export interface StashItem {
+  /** PoB's full name: "Andvarius, Gold Ring"; a unique's or template's name in its list. */
+  name: string;
+  title?: string;
+  base?: string;
+  baseId?: string;
+  type?: string;
+  rarity?: string;
+  quality?: number;
+  corrupted: boolean;
+  sockets: number;
+  runes: (string | false)[];
+}
+
+/** One of the build's items, as PoB's list of them shows it. */
+export interface BuildItem extends StashItem {
+  /** The item's id in the build. */
+  id: number;
+  /** PoB's line for it, with colour codes: its name, then "(Unused)" or "(Used in '…')". */
+  label: string;
+  /** The slot it is in, in the item set in use. */
+  equipped?: string;
+  /** PoB's "Del Unused" would delete it: equipped in no item set and socketed in no tree. */
+  unused: boolean;
+}
+
+export interface BuildItems {
+  items: BuildItem[];
+  /** The choices of the list's loadout filter: "Any Loadout", "Current Loadout", "Unused Items", then the loadouts. */
+  loadouts: string[];
+  /** The one used, from 1. */
+  loadout: number;
+}
+
+/** PoB's two lists to pick items from. */
+export type ItemDb = "unique" | "rare";
+
+/** One drop-down box above a list to pick from: its name ("slot", "type", "league", "requirement", "obtainable",
+ *  "searchMode"), its choices as PoB words them, and the one chosen, from 1. */
+export interface ItemFilter {
+  name: string;
+  choices: string[];
+  selected: number;
+}
+
+/** The names PoB's filters let through, in order by name. The unique list also has the stats it can be sorted by, the
+ *  first being by name (no `stat`). */
+export interface ItemDbList {
+  db: ItemDb;
+  names: string[];
+  filters: ItemFilter[];
+  search: string;
+  sorts?: { label: string; stat?: string }[];
+}
+
+/** The uniques sorted by the build's `stat` with each, best first; `value` is null where PoB has none. */
+export interface ItemPower {
+  ticket: number;
+  stat: string;
+  rows: { name: string; value: number | null }[];
+  ms: number;
+  engines: number;
+}
+
+/** How a request names an item: one of the build's by id, a unique or template by name, or any item by its text. */
+export type ItemRef = { id: number } | { db: ItemDb; name: string } | { raw: string };
+
+/** PoB's tooltip for an item, with what equipping it would change, and the slots it can go in now. */
+export interface ItemTip {
+  lines: TipLine[];
+  slots: string[];
+  item: StashItem;
+}
+
+/** An item shared between builds, in PoB's Settings.xml. */
+export interface SharedItem extends StashItem {
+  /** Its place in the list, from 1. */
+  index: number;
+  /** Its text, which names it in requests. */
+  raw: string;
+  /** PoB knows its base; one it doesn't can only be deleted. */
+  known: boolean;
+}
+
+export interface SharedItems {
+  /** PoB's Settings.xml the list is in. */
+  file: string;
+  items: SharedItem[];
+}
+
+// --- the item viewer: crafting, an item's text, Ctrl+V, editing an item (items.bench in src/Ext/Engine/Items.lua) ---
+
+/** One choice of a list in the item viewer: its words; a base's name and id (for its picture); an affix's tiers. */
+export interface BenchChoice {
+  label: string;
+  name?: string;
+  id?: string;
+  tiers?: number;
+}
+
+/** One tier of the affix chosen in a list, lowest first: its name ("of the Kaleidoscope"), its level and its lines. */
+export interface BenchTier {
+  id: string;
+  affix?: string;
+  level?: number;
+  lines: string[];
+}
+
+/** Where in the viewer a control is, in PoB's order. */
+export type BenchSection = "variant" | "sockets" | "enchant" | "quality" | "catalyst" | "cluster" | "runes" | "sorting" | "affixes" | "custom" | "range";
+
+/** PoB's windows over the viewer: Craft item, an item's text, Add modifier, Anoint, Corrupt. */
+export type BenchWindow = "craft" | "text" | "modifier" | "anoint" | "corrupt";
+
+interface BenchControlBase {
+  /** PoB's name for the control, which a request names it by. */
+  name: string;
+  /** The words PoB writes beside it. */
+  label?: string;
+  enabled: boolean;
+  section?: BenchSection;
+  /** A button that opens one of PoB's windows, and for anointing which anointment. */
+  popup?: BenchWindow;
+  slot?: number;
+}
+
+export interface BenchList extends BenchControlBase {
+  kind: "list";
+  choices: BenchChoice[];
+  /** From 1. */
+  selected: number;
+  /** PoB has a tooltip for each choice. */
+  tips: boolean;
+  /** For an affix: the tiers of the one chosen. */
+  tierList?: BenchTier[];
+}
+
+export interface BenchSlider extends BenchControlBase {
+  kind: "slider";
+  /** 0 to 1. */
+  value: number;
+  /** The tiers it spans, for an affix's roll. */
+  steps?: number;
+  /** PoB's tooltip for it at this value. */
+  tip?: TipLine[];
+}
+
+export interface BenchText extends BenchControlBase {
+  kind: "text";
+  value: string;
+  numeric: boolean;
+  prompt?: string;
+}
+
+export interface BenchButton extends BenchControlBase {
+  kind: "button" | "label";
+  caption?: string;
+}
+
+export interface BenchCheck extends BenchControlBase {
+  kind: "check";
+  value: boolean;
+}
+
+/** A notable the item can be anointed with. */
+export interface BenchNode {
+  id: number;
+  name: string;
+  lines: string[];
+  recipe: string[];
+}
+
+/** PoB's list of notables in its Anoint window, as its search and sort leave it. */
+export interface BenchNodes extends BenchControlBase {
+  kind: "nodes";
+  rows: BenchNode[];
+  /** The node chosen, by id. */
+  selected?: number;
+  search: string;
+  sorts: string[];
+  sort: number;
+}
+
+export type BenchControl = BenchList | BenchSlider | BenchText | BenchButton | BenchCheck | BenchNodes;
+
+/** The choices of the viewer that aren't the item's: the order of the affix lists, the line the roll slider is for. */
+export interface BenchUi {
+  craftingSorting: number;
+  displayItemRangeLine: number;
+}
+
+/** The item in the viewer. The window keeps `raw` and `id` and sends them with the next request. */
+export interface BenchItem {
+  raw: string;
+  /** The build's item it is: keeping it puts it back in its place. */
+  id?: number;
+  /** PoB's words for keeping it: "Add to build", or "Save" for one of the build's items. */
+  keep: string;
+  controls: BenchControl[];
+  /** PoB's tooltip for it, with what equipping it in each slot would change. */
+  lines: TipLine[];
+  /** The slots it can go in now. */
+  slots: string[];
+  item: StashItem;
+  /** Its lines PoB can't read. */
+  unread: string[];
+  ui: BenchUi;
+}
+
+/** One of PoB's windows over the viewer, as it is after the request. */
+export interface BenchPopup {
+  name: BenchWindow;
+  title: string;
+  controls: BenchControl[];
+  /** The buttons a request may press: "save" (Create, Save, Add, Anoint, Corrupt), and Corrupt's "enchants" and "rolls". */
+  buttons: { name: string; caption: string; enabled: boolean }[];
+}
+
+/** Something done in the viewer or in one of its windows: choose in a list (from 1; a notable by its id), move a
+ *  slider (0 to 1), type into a field, press a button, tick a box, or (in the viewer) click a line of the tooltip. */
+export interface BenchAct {
+  control?: string;
+  select?: number;
+  value?: number;
+  text?: string;
+  click?: boolean;
+  check?: boolean;
+  toggle?: number;
+}
+
+export interface BenchRequest {
+  /** Puts an item in the viewer: one of the build's, a unique or template, any item's text, or a paste of one. */
+  open?: ItemRef | { paste: string };
+  /** The item the window holds. */
+  raw?: string;
+  id?: number;
+  ui?: Partial<BenchUi>;
+  act?: BenchAct;
+  /** One of PoB's windows: opened, the acts done in it in order, a tooltip of one of its controls, a button pressed. */
+  popup?: { name: BenchWindow; slot?: number; set?: BenchAct[]; tip?: { control: string; index?: number }; press?: string };
+  /** PoB's tooltip for a choice of one of the viewer's lists. */
+  tip?: { control: string; index: number };
+}
+
+export interface BenchAnswer {
+  /** Absent while the viewer is empty (the Craft item window before "Create"). */
+  bench?: BenchItem;
+  /** Absent once the window closed. */
+  popup?: BenchPopup;
+  tip?: TipLine[];
+  /** The lines of the item in the tooltip asked for that PoB can't read. */
+  unread?: string[];
+  /** PoB went on to its text window: "Create" on a unique does. */
+  next?: "text";
+}
+
 /** The address of one of the game's pictures, for an <img> or a CSS url(), in any window of the app; null when the
  *  game's pictures can't be loaded. `path` is the game's own, in any case: "Art/2DItems/Rings/Basetypes/AmethystRing.dds".
  *  The game's fonts have addresses too, for an @font-face: "Art/2DArt/Fonts/fontin-smallcaps.ttf". */
@@ -539,6 +912,7 @@ export const api = {
   /** Writes the open build with its edits to a file; answers with the path written. */
   saveBuild: (path: string) => invoke<string>("save_build", { path }),
   editTree: (op: EditOp, id?: number, attribute?: Attribute) => invoke<Edited>("edit_tree", { op, id: id ?? null, attribute: attribute ?? null }),
+  setTreeSpec: (index: number) => invoke<Edited>("set_tree_spec", { index }),
   /** What allocating (or deallocating) a node would change; changes nothing. */
   previewNode: (id: number) => invoke<NodePreview>("preview_node", { id }),
   /** Null when a newer request overtook this one while it waited for the engines. While the engines for node power
@@ -549,6 +923,8 @@ export const api = {
     return invoke<Power | null>("node_power", { stat, maxDepth, ticket, onPart: parts });
   },
   setMainSkill: (index: number) => invoke<Edited>("set_main_skill", { index }),
+  /** Chooses the part of the main skill the numbers are for (`SkillGroup.parts`, counted from 1). Undo takes it back. */
+  setSkillPart: (part: number) => invoke<Edited>("set_skill_part", { part }),
   /** `value`: true or false for a check, a number or "" (empty) for a number, the 1-based choice for a list. */
   setConfig: (name: string, value: boolean | number | "") => invoke<Edited>("set_config", { var: name, value }),
   gemCatalog: () => invoke<GemCatalog>("gem_catalog"),
@@ -575,6 +951,58 @@ export const api = {
     invoke<Edited>("edit_gem", { group, slot, level: change.level ?? null, quality: change.quality ?? null, enabled: change.enabled ?? null }),
   /** Takes a gem out of its group; the gems after it move up. */
   removeGem: (group: number, slot: number) => invoke<Edited>("remove_gem", { group, slot }),
+  // The list view's edits, made through PoB's own controls on its Skills and Items tabs; undo takes them back, except
+  // the Gem Options, which PoB doesn't undo either. Its item slots use equipItem and itemTooltip below.
+  editGroup: (group: number, change: GroupChange) => invoke<Edited>("list_edit", { cmd: "skills.group", args: { group, ...change } }),
+  /** A new empty skill group at the end, as PoB's "New" button. */
+  newGroup: () => invoke<Edited>("list_edit", { cmd: "skills.newGroup", args: {} }),
+  /** Rejects for a group an item or the tree grants. */
+  deleteGroup: (group: number) => invoke<Edited>("list_edit", { cmd: "skills.deleteGroup", args: { group } }),
+  deleteAllGroups: () => invoke<Edited>("list_edit", { cmd: "skills.deleteAll", args: {} }),
+  setGemOptions: (change: GemOptionsChange) => invoke<Edited>("list_edit", { cmd: "skills.options", args: change }),
+  /** A flask's or charm's Activate box. */
+  activateItem: (slot: string, on: boolean) => invoke<Edited>("list_edit", { cmd: "items.activate", args: { slot, on } }),
+  /** The Items tab's weapon set switch, I or II. */
+  setWeaponSet: (set: WeaponSet) => invoke<Edited>("list_edit", { cmd: "items.weaponSet", args: { set } }),
+  /** PoB's tooltip for a gem under the pointer in a gem box's list: the gem as it would go into the socket, then
+   *  "Selecting this gem will give you:" when anything changes. Changes nothing. */
+  gemCompare: (group: number, slot: number, gemId: string) =>
+    invoke<{ lines: ([text: string, size: number] | false)[] }>("list_ask", { cmd: "gems.compare", args: { group, slot, gemId } }),
+  /** The build's items for a choice of the list's loadout filter (from 1; null: the first, "Any Loadout"). */
+  itemList: (loadout: number | null = null) => invoke<BuildItems>("item_list", { loadout }),
+  /** Every unique or rare template PoB has: the same for every build. */
+  itemCatalog: (db: ItemDb) => invoke<{ items: StashItem[] }>("item_catalog", { db }),
+  /** The names PoB's filters let through: the choice of each box, from 1, by the box's name, and the search text. */
+  itemDb: (db: ItemDb, filters: Record<string, number | string>) => invoke<ItemDbList>("item_db", { db, filters }),
+  /** The uniques sorted by a stat of the build, as the unique list's "Sort by" does; the engines share the work. Null
+   *  when a newer sort overtook this one while it waited for the engines. */
+  itemPower: (names: string[], stat: string, ticket: number) => invoke<ItemPower | null>("item_power", { names, stat, ticket }),
+  /** PoB's tooltip for an item, with its comparison in every slot it fits, or with `slot` in that slot alone, as the
+   *  slot's dropdown shows it ("Equipping this item in Ring 2 will give you:"). Changes nothing. Null when another
+   *  tooltip was asked for while it waited. */
+  itemTooltip: (item: ItemRef, slot: string | null = null) => invoke<ItemTip | null>("item_tooltip", { item, slot }),
+  /** A copy of a unique, template or shared item into the build's items, not equipped. Undo takes it back. */
+  addItem: (item: ItemRef) => invoke<Edited>("add_item", { item }),
+  /** Equips an item into `slot`, or with none where PoB's Ctrl+click puts it (`second`: as with Shift held, the second
+   *  ring slot). An item that isn't the build's goes in as a copy; `{ id: 0 }` empties the slot, as "None" in its
+   *  dropdown. Undo takes it back. */
+  equipItem: (item: ItemRef, slot: string | null, second = false) => invoke<Edited>("equip_item", { item, slot, second }),
+  /** Deletes one of the build's items, the unused ones, or all, as PoB's list's buttons do. Undo brings them back. */
+  deleteItems: (which: { id: number } | { unused: true } | { all: true }) =>
+    invoke<Edited>("delete_items", { id: "id" in which ? which.id : null, unused: "unused" in which, all: "all" in which }),
+  /** Sorts the build's items as the Sort button of PoB's list does. */
+  sortItems: () => invoke<Edited>("sort_items"),
+  /** The items shared between builds, in PoB's own Settings.xml, so that PoB's window has the same ones. */
+  sharedItems: () => invoke<SharedItems>("shared_items"),
+  shareItem: (item: ItemRef) => invoke<SharedItems>("share_item", { item }),
+  /** Takes a shared item out; `raw` is its text, so that a list changed since it was read isn't cut in the wrong place. */
+  unshareItem: (index: number, raw: string) => invoke<SharedItems>("unshare_item", { index, raw }),
+  /** The item viewer: one request, see BenchRequest. With `tip` the request only asks for a tooltip, and answers null
+   *  when a newer one overtook it. */
+  itemBench: (request: BenchRequest, tip = false) => invoke<BenchAnswer | null>("item_bench", { request, tip }),
+  /** Puts the viewer's item in the build ("Add to build"), or back in place of the build's item `id` ("Save"); with
+   *  `slot`, equips it there too. */
+  keepItem: (raw: string, id: number | null, slot: string | null) => invoke<Edited>("keep_item", { raw, id, slot }),
   /** One file of the tree's artwork: a DDS texture, already decompressed, or a PNG. */
   treeArt: (version: string, file: string) => invoke<ArrayBuffer>("tree_art", { version, file }),
   /** The game's pictures of items and gems (see GameArt). The first call after a patch or a PoB update takes a second
@@ -582,7 +1010,22 @@ export const api = {
   gameArt: () => invoke<GameArt>("game_art"),
   /** Closes the window of a pane that was popped out; `id` is the one in the address the window was opened with. */
   closePopout: (id: string) => invoke<void>("close_popout", { id }),
+  /** A picture or font file PoB's own window draws with ("Assets/ring.png", "Fonts/Liberation Sans.tgf"). */
+  pobFile: (name: string) => invoke<ArrayBuffer>("pob_file", { name }),
+  /** One frame of PoB's own window (the top bar's "PoB UI"), after its input (see pob/screen.ts). */
+  pobFrame: (request: PobFrameRequest) => invoke<ArrayBuffer>("pob_frame", { request }),
 };
+
+export interface PobFrameRequest {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  keys: string[];
+  events: { type: "down" | "up" | "char"; key: string; double?: boolean; x?: number; y?: number }[];
+  time: number;
+  paste: string | null;
+}
 
 /** Rust sends errors as plain text. */
 export function errorText(error: unknown): string {

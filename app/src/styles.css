@@ -305,6 +305,12 @@ textarea:focus {
   margin-left: auto;
 }
 
+/* New UI or PoB UI (panels/TopBar.tsx) */
+.ui-toggle button {
+  height: 24px;
+  flex: none;
+}
+
 /* The layouts: a tab each (panels/LayoutTabs.tsx) */
 .layout-tabs {
   display: flex;
@@ -1492,3 +1498,8 @@ textarea:focus {
 .dot.starting {
   background: var(--gold);
 }
+
+/* The look switch in the top bar: two buttons, one on */
+.look-switch { display: inline-flex; }
+.look-switch .btn { border-radius: 0; }
+.look-switch .btn + .btn { margin-left: -1px; }

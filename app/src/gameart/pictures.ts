@@ -36,6 +36,13 @@ export const UI_PICTURES = {
   plaque: IN + "GemcuttingNew/BookmarkEmpty", // 76x52, picture 68x44
   sep: IN + "Separator", // 552x44
 
+  // --- stash ---
+  "stash-bg": IN + "StashTabWindow/StashTabBG", // 980x1152, picture 970x1142, a frame of about 10 around paper
+  "stash-tab-l": IN + "StashTabWindow/StashTabLabelLeft", // 48x48, picture 37x37
+  "stash-tab-m": IN + "StashTabWindow/StashTabLabelCenter", // 64x48, picture 54x37
+  "stash-tab-r": IN + "StashTabWindow/StashTabLabelRight", // 48x48, picture 36x37
+  "stash-strip": IN + "StashTabWindow/StashTabLabelTexture", // 924x48, picture 916x38
+
   // --- item name plates: left and right ends, middle tiles (two lines 88/96x96, one line 64/72x64) ---
   "plate-normal-l": IN + "ItemsHeaderWhiteLeft",
   "plate-normal-m": IN + "ItemsHeaderWhiteMiddle",

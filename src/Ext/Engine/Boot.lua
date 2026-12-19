@@ -78,10 +78,17 @@ local function imageSize(fileName)
 end
 local function giveImagesTheirSize()
 	local handleClass = getmetatable(NewImageHandle()).__index
-	function handleClass:Load(fileName)
+	function handleClass:Load(fileName, ...)
 		self.valid = true
 		self.fileName = fileName
 		self.width, self.height = imageSize(fileName)
+		-- Whether the picture repeats past its edges or stops there, for "PoB UI" (Ext/Engine/Screen)
+		self.clamp = false
+		for index = 1, select("#", ...) do
+			if select(index, ...) == "CLAMP" then
+				self.clamp = true
+			end
+		end
 	end
 	function handleClass:ImageSize()
 		return self.width or 1, self.height or 1

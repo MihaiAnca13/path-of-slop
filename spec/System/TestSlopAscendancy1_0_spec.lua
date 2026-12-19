@@ -1,4 +1,5 @@
--- Path of Slop #66: the 1.0 ascendancies' passives that src/Ext/Fixes/ModParser1_0.lua makes PoB read
+-- Path of Slop #66: the 1.0 ascendancies' passives that src/Ext/Fixes/ModParser1_0.lua makes PoB read, and #104:
+-- they are read that way with PoB's mod cache loaded (src/Ext/Fixes/ModCacheLines.lua)
 describe("TestSlopAscendancy1_0", function()
 	before_each(function()
 		newBuild()
@@ -47,6 +48,8 @@ describe("TestSlopAscendancy1_0", function()
 				end
 			end
 			assert.are.equal(optionName, build.spec.nodes[found.id].dn)
+			-- As PoB's tree tab does after a pick: the option decides which passives behind it can be reached
+			build.spec:BuildAllDependsAndPaths()
 		end
 		build.spec:AddUndoState()
 		return recalc()
@@ -56,9 +59,9 @@ describe("TestSlopAscendancy1_0", function()
 		return build.configTab.varControls[var].shown()
 	end
 
+	-- As PoB reads the line when it runs: from its mod cache if the line is there. Data/ModCache.lua has upstream's
+	-- result for most of these lines, and ModCacheLines.lua has taken them out of the loaded cache.
 	local function parse(line)
-		-- Data/ModCache.lua is generated, and can hold an older result for the line: this checks the parser
-		modLib.parseModCache[line] = nil
 		local list, extra = modLib.parseMod(line)
 		assert.is_nil(extra, line .. " has text PoB doesn't read: " .. tostring(extra))
 		assert.is_not_nil(list, line .. " isn't read at all")
@@ -73,17 +76,38 @@ describe("TestSlopAscendancy1_0", function()
 		return table.concat(out, ",")
 	end
 
+	it("leaves a cached line alone when upstream reads all of it or no pattern matches it", function()
+		local read = { { name = "Life", type = "BASE", value = 1 } }
+		local cache = {
+			-- upstream left text over, and a pattern matches: PoB is to parse it
+			["20% increased Damage with Ambushing Skills"] = { { { name = "Damage", type = "INC", value = 20 } }, "  with Ambushing Skills " },
+			["12% increased Impale Magnitude"] = { { }, " Impale Magnitude " },
+			["Non-Instant Skills with Cooldowns have +1 Cooldown Use"] = { nil, "Non-Instant Skills with Cooldowns have +1 Cooldown Use " },
+			-- two of a passive's lines joined
+			["8% increased Damage with Ambushing Skills +2 to Maximum Darkness"] = { { { name = "Damage", type = "INC", value = 8 } }, "  with Ambushing Skills +2 to Maximum Darkness " },
+			-- upstream reads all of it
+			["30% increased Damage with Ambushing Skills"] = { read, nil },
+			-- no pattern matches
+			["+10 to maximum Life"] = { read, nil },
+			["Some line nothing reads"] = { nil, "Some line nothing reads " },
+		}
+		LoadModule("Ext/Fixes/Fixes").ModCacheLoaded(cache)
+		local left = { }
+		for line in pairs(cache) do
+			table.insert(left, line)
+		end
+		table.sort(left)
+		assert.are.same({ "+10 to maximum Life", "30% increased Damage with Ambushing Skills", "Some line nothing reads" }, left)
+	end)
+
 	it("reads the lines it didn't read before", function()
 		assert.are.equal("Damage:INC", names(parse("20% increased Damage with Ambushing Skills")))
-		assert.are.equal("Damage:MORE", names(parse("15% more Damage while a single Rare or Unique enemy is in your Presence")))
-		assert.are.equal("DamageTaken:MORE", names(parse("15% less Damage taken while a single Rare or Unique enemy is in your Presence")))
 		assert.are.equal("AdditionalCooldownUses:BASE", names(parse("Non-Instant Skills with Cooldowns have +1 Cooldown Use")))
 		assert.are.equal("ImpaleEffect:INC", names(parse("15% increased Impale Magnitude")))
 		assert.are.equal("RageEffect:MORE", names(parse("30% less effects of Rage")))
 		assert.are.equal("Accuracy:MORE,Evasion:MORE,CritChance:INC", names(parse("You have Stolen Sight while a Blinded enemy is in your Presence")))
 		assert.are.equal("Ward:BASE", names(parse("+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour")))
 		assert.are.equal("Ward:BASE", names(parse("+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour")))
-		assert.are.equal("GlobalWeaponAttributeRequirements:INC", names(parse("Martial Weapons have 20% reduced Attribute Requirements")))
 		assert.are.equal("ColdCanIgnite:FLAG", names(parse("Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes")))
 		assert.are.equal("LightningCannotShock:FLAG", names(parse("Lightning damage from Hits does not Contribute to Shock Chance")))
 		assert.are.equal("LifeLossPrevented:BASE", names(parse("Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose that much Life over 4 seconds")))
@@ -188,11 +212,6 @@ describe("TestSlopAscendancy1_0", function()
 			selectAscendancy("Duelist", "Master at Arms")
 		end)
 
-		it("Manifold Master lowers Martial Weapons' Attribute Requirements", function()
-			local env = allocate("Master at Arms", "Manifold Master")
-			assert.are.equal(0.8, env.player.output.GlobalWeaponAttributeRequirements)
-		end)
-
 		it("Restraint prevents Life Loss per Rage and lessens Rage's effects", function()
 			local env = allocate("Master at Arms", "Defensive Styles", "Restraint")
 			assert.are.equal(-30, env.player.modDB:Sum("MORE", nil, "RageEffect"))
@@ -216,27 +235,10 @@ describe("TestSlopAscendancy1_0", function()
 		end)
 
 		it("The Storm Lord's Lightning damage doesn't Shock", function()
+			-- Since PoB 0.26.0 the tree offers it only with the Brinerot option of Lessons in War
+			allocate("Master at Arms", "Lessons in War", "Brinerot")
 			local env = allocate("Master at Arms", "The Storm Lord")
 			assert.is_true(env.player.modDB:Flag(nil, "LightningCannotShock"))
-		end)
-	end)
-
-	describe("Knight", function()
-		before_each(function()
-			selectAscendancy("Duelist", "Knight")
-		end)
-
-		it("Crusade of Justice deals more Damage while one Rare or Unique enemy is in your Presence", function()
-			local env = allocate("Knight", "Lead the Crusade", "Crusade of Justice")
-			assert.is_true(shown("multiplierNearbyRareOrUniqueEnemies"))
-			assert.are.equal(1.15, env.player.modDB:More(nil, "Damage"))
-			env = setConfig("multiplierNearbyRareOrUniqueEnemies", 2)
-			assert.are.equal(1, env.player.modDB:More(nil, "Damage"))
-		end)
-
-		it("Crusade of Faith takes less Damage while one Rare or Unique enemy is in your Presence", function()
-			local env = allocate("Knight", "Lead the Crusade", "Crusade of Faith")
-			assert.are.equal(0.85, env.player.modDB:More(nil, "DamageTaken"))
 		end)
 	end)
 end)

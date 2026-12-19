@@ -24,7 +24,7 @@ repository is PoB itself and is merged from upstream every night. Read this file
 | `src/Ext/Engine/` | The requests the engines answer; the list is at the top of `Engine.lua` | Lua |
 | `src/Ext/LiveSync/` | Live character sync and build history in PoB's classic window; design in `DESIGN.md` | Lua |
 | `src/Ext/Fixes/` | The fork's own fixes to PoB's calculations and data, one per issue (rule 2). Upstream files call them through `Fixes.lua` | Lua |
-| `spec/System/TestEngine*_spec.lua`, `TestLiveSync*_spec.lua`, `TestSlopFix*_spec.lua` | Specs for the three folders above | Lua, busted |
+| `spec/System/TestEngine*_spec.lua`, `TestLiveSync*_spec.lua`, `TestSlopFix*_spec.lua`, `TestSlopData*_spec.lua` | Specs for the extension folders above | Lua, busted |
 | everything else | Path of Building as upstream has it | Lua |
 
 How the window works, and what it can't do yet: `app/README.md`. The fork's features: `FORK.md`.
@@ -56,6 +56,10 @@ How the window works, and what it can't do yet: `app/README.md`. The fork's feat
 6. **The look comes from the game.** When there's a choice of how something should look, copy the game's own
    screen for it (its inventory, Skills panel, Gemcutting window). No generic dashboard styling. The tree is
    drawn as PoB draws it: don't add labels, markers or other things PoB doesn't show unless the issue asks.
+   The list view of Skills and Gear (`app/src/panels/lists/`) copies PoB's own Skills and Items tabs on purpose,
+   follows PoB's look.
+   "PoB UI" (`app/src/pob/`, `src/Ext/Engine/Screen.lua`) is the exception: it is PoB's own window, drawn by
+   PoB's Lua, and looks like PoB on purpose. It is a whole-window toggle; don't put PoB's screens in panes.
 7. **Light on the PC.** People run this next to the game. Nothing may use CPU or GPU while the window is idle;
    heavy work runs only when asked for.
 8. **Keep the docs true.** When behaviour changes, update `app/README.md` (window, engines, game art) or
@@ -63,8 +67,8 @@ How the window works, and what it can't do yet: `app/README.md`. The fork's feat
 
 ## Commands
 
-Windows. Needs Node.js LTS and Rust (stable, MSVC). Linux is in progress (issue #2): what it needs is in
-`app/README.md` under "On Linux". From `app/`:
+Windows, where the window is developed and used. CI also builds and tests it on Linux and on macOS (Apple
+silicon). Needs Node.js LTS and Rust (stable; MSVC on Windows, the Xcode Command Line Tools on a Mac). From `app/`:
 
 ```
 npm install
@@ -73,30 +77,62 @@ npm run build                     # type check (tsc) and bundle: what CI runs
 cargo test --release --workspace  # Rust tests: what CI runs
 ```
 
-Lua specs, with Docker running, from Git Bash at the repository root (CI runs all of them):
+Lua specs, with Docker running, from Git Bash at the repository root:
 
 ```
-MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/workdir" -w /workdir \
+MSYS_NO_PATHCONV=1 docker run --rm --memory=2g -v "$(pwd -W):/workdir" -w /workdir \
   ghcr.io/pathofbuildingcommunity/pathofbuilding-tests:latest busted --lua=luajit ../spec/System/TestEngineGems_spec.lua
 ```
 
-Environment: `POE2_PATH` points at the game if it isn't found in Steam; `POB_ENGINES=4` limits the engines.
+Locally, run only the specs your change touches, one container at a time: several agents often share one PC. CI
+runs the whole suite and builds the window on every pull request, whatever its base, so push and read the checks
+(`gh api repos/MihaiAnca13/path-of-slop/commits/<sha>/check-runs`) instead of running everything yourself.
+
+Environment: `POE2_PATH` points at the game if it isn't found in Steam; `POB_ENGINES=4` limits the engines (the
+default is one per physical core; on a Mac, one per performance core).
 Without the game, the game-art tests pass without doing anything and the window shows text.
 
 ## Checking the window
 
-The window has no automated tests, so look at it. Start it with a debugging port and drive it over the
-Chrome DevTools Protocol (screenshots, clicks, `Runtime.evaluate`):
+The window's logic is tested (`npm test` in `app/`), but nothing tests what it looks like on screen. So look at
+it, and click through it.
+
+On Linux both are done with the tools in `app/tools/`, without touching the desktop:
+
+```
+app/tools/window-shot --widths 1600,5120 --out /tmp/shots     # a picture at each width
+app/tools/window-drive --size 5120x1300 --out /tmp/shots \
+    shot start hover .dock-tab click .dock-tab wait 300 shot open \
+    eval 'return document.querySelectorAll(".dv-groupview").length'
+```
+
+- `window-shot` draws the window on a hidden X display (Xvfb) and screenshots it with ImageMagick. Needs
+  `xvfb`, `imagemagick`, `xdotool`.
+- `window-drive` drives a real window over WebDriver (`cargo install tauri-driver`, plus `webkit2gtk-driver`
+  from apt). Steps are `size`, `shot`, `click`, `hover`, `keys`, `eval`, `wait` and `reload`; `eval` prints
+  what the script *returns*, so write `return ...`.
+- Set the size with `--size` (before the build opens) when you want the arrangement for that width: the
+  arrangement only follows the width while the user hasn't arranged anything, and `--forget-layouts` forgets
+  a saved one. Resizing a window that has already drawn can leave the tree without its node icons on this
+  software-GL setup.
+- Both start a dev server if one isn't running, and the window finds `src/` and `runtime/` by itself.
+
+On Windows, drive it over the Chrome DevTools Protocol instead (screenshots, clicks, `Runtime.evaluate`):
 
 ```
 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" npx tauri dev --release
 ```
+
+That is Windows' WebView2. A Mac's WebKit has no DevTools protocol: there, Safari's Develop menu opens the Web
+Inspector on the window of `npm run app`.
 
 - In development `window.tree` is the tree renderer, for finding nodes and their positions.
 - A window size set with `Emulation.setDeviceMetricsOverride` lasts only while that DevTools connection is
   open, so resize, act and take the screenshot in one connection.
 - Check wide layouts too (for example 5120 px wide): people run it full screen on ultrawide monitors.
 - Saving a Rust file restarts the window, and the connection with it.
+
+Without Path of Exile 2 on the machine the screenshots show the text look, not the game's.
 
 Put the screenshots in the pull request.
 

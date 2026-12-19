@@ -1,0 +1,267 @@
+/* The item viewer (panels/Workbench.tsx): PoB's Items tab viewer and its windows, in a window of the game's look.
+   The window itself (backdrop, frame, claws, title bar and cross) is the gem picker's (.gc-backdrop, .gc, .gc-title,
+   .gc-close in picker.css); the item's tooltip is the Gear pane's (.tt .g-tt in shared.css and gear.css). This file
+   has the parts: the controls on the stash's paper on the left, the tooltip on the right, the buttons at the foot,
+   PoB's drop-down lists (.wb-pop) and a choice's tooltip beside them (.wb-float). */
+
+.wb {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(1180px, calc(100vw - 24px));
+  height: min(880px, calc(100vh - 24px));
+}
+
+.wb-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 430px);
+  min-height: 0;
+}
+
+/* The controls, on the stash's paper */
+.wb-side {
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  overflow: hidden auto;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 5px;
+  border-image: var(--ui-stash-bg) 14 24 24 14 fill / 5px / 0 stretch;
+  background: #1b1a17;
+  font: 13px var(--font);
+  color: var(--text);
+}
+.noart .wb-side { border-width: 0 1px 0 0; border-image: none; border-color: var(--line-strong); background: #121211; }
+
+/* The tooltip, on black */
+.wb-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 12px 16px;
+  overflow: hidden auto;
+  background: #070706;
+}
+.wb-item .tt { flex: none; }
+.wb-caption-head { margin: 0; color: var(--faint); font: 11.5px var(--font); text-align: center; }
+
+.wb-none { margin: 8px 2px; color: var(--dim); font: 13px var(--font); }
+
+/* The item's picture and name */
+.wb-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.wb-art {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 78px;
+  height: 104px;
+  background: var(--ui-cell) 0 0 / 113% 113% no-repeat, #0c0b09;
+  border: 1px solid #2d2a22;
+}
+.wb-art img { max-width: 70px; max-height: 96px; }
+.wb-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wb-name b { overflow: hidden; color: var(--rc, var(--r-normal)); font: 18px var(--title); letter-spacing: .03em; text-overflow: ellipsis; white-space: nowrap; }
+.wb-name small { color: var(--dim); font: 13px var(--serif); }
+.wb-name .wb-note { color: var(--faint); font: 11.5px var(--font); }
+.wb-head.r-magic { --rc: var(--r-magic); }
+.wb-head.r-rare { --rc: var(--r-rare); }
+.wb-head.r-unique { --rc: var(--r-unique); }
+
+/* A part of the viewer, under its heading on the stash's label strip */
+.wb-sec { margin: 0 0 12px; }
+.wb-sec h2 {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 0;
+  background: var(--ui-stash-strip) 0 0 / 100% 100% no-repeat, #24221c;
+  color: #d8cfb6;
+  font: 14px/1.2 var(--title);
+  letter-spacing: .05em;
+}
+.noart .wb-sec h2 { background: #1d1b17; border-bottom: 1px solid var(--line-strong); }
+
+/* One control: the words beside it, then the control */
+.wb-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 150px) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 28px;
+  padding: 2px 0;
+}
+.wb-row:not(:has(.wb-label)) .wb-widget { grid-column: 1 / -1; }
+.wb-label { overflow: hidden; color: var(--dim); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.wb-widget { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.wb-row.k-nodes .wb-widget, .wb-row.is-edit .wb-widget { flex-direction: column; align-items: stretch; }
+.wb-row.k-nodes .wb-widget > *, .wb-row.is-edit .wb-widget > * { flex: none; }
+.wb-caption { color: var(--text); }
+.wb-row .g-btn { height: 26px; padding: 0 12px; font-size: 13px; }
+.wb-row .g-btn:disabled { cursor: default; opacity: .45; }
+
+/* PoB's drop-down list: the choice made */
+.wb-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 26px 0 8px;
+  background: #0d0c0a;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #4a3f2c;
+  color: var(--text);
+  font: 13px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.wb-select::after { content: ""; position: absolute; right: 10px; top: 9px; width: 7px; height: 7px; border-style: solid; border-color: var(--gold); border-width: 0 1.5px 1.5px 0; rotate: 45deg; pointer-events: none; }
+.wb-select:hover, .wb-select.is-open { border-color: var(--gold); }
+.wb-select:disabled { cursor: default; opacity: .5; }
+.wb-select-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-pic { display: grid; place-items: center; flex: none; width: 22px; height: 22px; }
+.wb-pic img { max-width: 22px; max-height: 22px; }
+
+/* ...and its choices, over the window */
+.wb-pop {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #0b0a08;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--gold);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .8);
+  font: 13px var(--font);
+  color: var(--text);
+}
+.wb-pop-find {
+  flex: none;
+  height: 28px;
+  margin: 4px;
+  padding: 0 8px;
+  background: #141310;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #4a3f2c;
+  color: #f1e8d0;
+  font: 13.5px var(--serif);
+}
+.wb-pop-find:focus { border-color: var(--gold); outline: none; }
+.wb-pop-list { min-height: 0; overflow: hidden auto; outline: none; }
+.wb-opt { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 8px; cursor: pointer; }
+.wb-opt.is-active { background: #2a261d; }
+.wb-opt.is-chosen { box-shadow: inset 3px 0 0 var(--gold); }
+.wb-opt-text { flex: 1; min-width: 0; }
+.wb-opt-n { flex: none; color: var(--faint); font-size: 11.5px; }
+.wb-pop-none { margin: 6px 8px; color: var(--faint); }
+
+/* A choice's tooltip beside the open list */
+.tt.wb-float { position: fixed; z-index: 1210; width: 340px; overflow: hidden; pointer-events: none; background: #040405; box-shadow: 0 2px 8px rgb(0 0 0 / .8); }
+.wb-tipbox .tt-body { text-align: left; }
+
+/* A slider: the game's thin bar, with a notch per tier */
+.wb-slider { display: flex; flex-direction: column; gap: 3px; flex: 1 1 200px; min-width: 0; }
+.wb-slider input[type="range"] {
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.wb-slider input.has-steps {
+  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--steps) - 1px), #4a3f2c calc(100% / var(--steps) - 1px) calc(100% / var(--steps))) 0 50% / 100% 6px no-repeat;
+}
+.wb-slider-tip { color: var(--t-mod); font: 12.5px/1.3 var(--serif); }
+.wb-slider-tip span + span::before { content: " · "; color: var(--faint); }
+
+/* A field */
+.wb-field, .wb-textarea, .wb-equip select {
+  min-width: 0;
+  background: #0d0c0a;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #4a3f2c;
+  color: #f1e8d0;
+  caret-color: #f1e8d0;
+}
+.wb-field { flex: 1 1 160px; height: 28px; padding: 0 8px; font: 13.5px var(--serif); }
+.wb-field.is-number { flex: 0 1 90px; font-variant-numeric: tabular-nums; }
+.wb-field:focus, .wb-textarea:focus { border-color: var(--gold); outline: none; }
+.wb-textarea { height: min(520px, 56vh); padding: 6px 8px; font: 12.5px/1.4 Consolas, "Cascadia Mono", monospace; resize: vertical; white-space: pre; }
+.wb-check { width: 16px; height: 16px; accent-color: var(--gold); }
+
+/* One of PoB's windows over the viewer, in the viewer's place */
+.wb-window-title { margin: 0 0 10px; color: #e6d7b0; font: 17px var(--title); letter-spacing: .05em; }
+
+/* PoB's list of notables to anoint with */
+.wb-nodes { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wb-nodes-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-nodes-list { display: flex; flex-direction: column; gap: 2px; max-height: min(560px, 58vh); overflow: hidden auto; }
+.wb-node {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  background: #12110e;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #2d2a22;
+  color: var(--t-mod);
+  font: 12.5px/1.3 var(--serif);
+  text-align: left;
+  cursor: pointer;
+}
+.wb-node b { color: #e6d7b0; font: 14px var(--title); font-weight: 400; letter-spacing: .03em; }
+.wb-node .wb-recipe { color: var(--faint); font: 11px var(--font); }
+.wb-node:hover { border-color: #5b4a2c; }
+.wb-node.is-chosen { border-color: var(--gold); background: #211e16; }
+
+/* A line of the item's tooltip is a button that switches it off and on */
+.tt-toggle button { all: unset; display: block; width: 100%; cursor: pointer; }
+.tt-toggle button:hover { background: rgb(234 211 162 / .07); }
+.tt-toggle button:focus-visible { outline: 1px solid var(--gold-bright); }
+.tt-toggle.is-off { opacity: .45; text-decoration: line-through; }
+
+/* The lines PoB can't read */
+.wb-unread { padding: 8px 10px; background: #160d0c; border-width: 1px; border-style: solid; border-color: #4b2420; font: 12.5px var(--font); color: var(--dim); }
+.wb-unread p { margin: 0 0 4px; }
+.wb-unread ul { margin: 0; padding-left: 16px; color: #ee6a5f; font-family: var(--serif); }
+
+.wb-error { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 7px 10px; background: #1d0f0d; border-width: 1px; border-style: solid; border-color: #5a2a24; color: #f0b0a8; font: 12.5px var(--font); }
+.wb-error span { flex: 1; }
+
+/* The buttons at the foot */
+.wb-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 46px;
+  padding: 8px 14px;
+  background: #16140f;
+  border-top: 1px solid #2d2a22;
+}
+.wb-foot .g-btn { height: 28px; padding: 0 14px; font-size: 14px; }
+.wb-foot .g-btn:disabled { cursor: default; opacity: .45; }
+.wb-foot .wb-main-btn { color: var(--gold-bright); }
+.wb-gap { flex: 1; }
+.wb-hint { color: var(--faint); font: 12px var(--font); }
+.wb-equip { display: inline-flex; gap: 6px; }
+.wb-equip select { height: 28px; padding: 0 6px; font: 13px var(--font); }
+.wb-spin { margin: 0 0 0 4px; }
+
+/* Narrow windows: the tooltip under the controls */
+@container gc (max-width: 760px) {
+  .wb-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, .8fr); }
+  .wb-row { grid-template-columns: minmax(0, 1fr); }
+  .wb-label { text-align: left; }
+}

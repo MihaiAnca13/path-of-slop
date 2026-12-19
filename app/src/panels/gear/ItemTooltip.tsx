@@ -1,12 +1,12 @@
 // An item's tooltip as the game draws it, with PoB's own lines, and what the build would gain or lose by the item.
 
 import { useMemo, type CSSProperties, type Ref } from "react";
-import type { ItemSlot } from "../../api";
+import type { ItemSlot, TipLine } from "../../api";
 import { cssUrl, useGameArt } from "../../gameart";
 import { PobText, plainText } from "../../text/PobText";
 import { rarityOf } from "./model";
 
-type Line = [text: string, size: number] | false;
+type Line = TipLine;
 
 /** One line of what the build would gain or lose: a figure and its share, or a line PoB words otherwise. */
 export interface Change {
@@ -98,8 +98,8 @@ export function RuneSockets({ item, className }: { item: ItemSlot; className: st
   );
 }
 
-function ItemLine({ line, item }: { line: [string, number]; item: ItemSlot }) {
-  const [text, size] = line;
+function ItemLine({ line, item, onToggle }: { line: Exclude<TipLine, false>; item: ItemSlot; onToggle?(key: number): void }) {
+  const [text, size, key, off] = line;
   const plain = plainText(text);
   // PoB writes the sockets as letters ("Sockets: S S"); the game draws them
   if (plain.startsWith("Sockets:") && item.sockets > 0) {
@@ -112,8 +112,19 @@ function ItemLine({ line, item }: { line: [string, number]; item: ItemSlot }) {
   }
   // A unique's flavour text is in the unique colour, in italics in the game
   const flavour = rarityOf(item) === "unique" && /^\^xAF6025/i.test(text);
+  const look = size <= 14 ? "g-small" : flavour ? "g-flavour" : "";
+  // In the item viewer a line of the item is switched off and on by a click, as in PoB's
+  if (key !== undefined && onToggle) {
+    return (
+      <p className={`${look} tt-toggle${off ? " is-off" : ""}`}>
+        <button type="button" title={off ? "Switched off: click to count it again" : "Click to switch this line off"} aria-pressed={!off} onClick={() => onToggle(key)}>
+          <PobText text={text} />
+        </button>
+      </p>
+    );
+  }
   return (
-    <p className={size <= 14 ? "g-small" : flavour ? "g-flavour" : undefined}>
+    <p className={look || undefined}>
       <PobText text={text} />
     </p>
   );
@@ -146,8 +157,9 @@ function Changes({ comparison }: { comparison: Comparison }) {
 }
 
 /** The game's tooltip for an item: the name plate for its rarity, PoB's lines between the game's separators, then
- *  what the build would be like without it (or with it, for an item PoB doesn't use now). */
-export function ItemTooltip({ item, className = "", style, ref }: { item: ItemSlot; className?: string; style?: CSSProperties; ref?: Ref<HTMLDivElement> }) {
+ *  what the build would be like without it (or with it, for an item PoB doesn't use now). With `onToggle` the item's
+ *  own lines are buttons that switch a line off and on (the item viewer's). */
+export function ItemTooltip({ item, className = "", style, ref, onToggle }: { item: ItemSlot; className?: string; style?: CSSProperties; ref?: Ref<HTMLDivElement>; onToggle?(key: number): void }) {
   const { names, body, comparisons } = useMemo(() => splitTooltip(item.lines), [item.lines]);
   const plate = names.length > 0 ? names : [item.title ?? item.name, ...(item.title && item.base ? [item.base] : [])];
   // A long magic name ("Undiluted Gargantuan Life Flask of the Distiller") gets a smaller type, to stay in two lines
@@ -165,7 +177,7 @@ export function ItemTooltip({ item, className = "", style, ref }: { item: ItemSl
       </div>
       {body.length > 0 && (
         <div className="tt-body">
-          {body.map((line, index) => (line ? <ItemLine key={index} line={line} item={item} /> : <div key={index} className="tt-sep" />))}
+          {body.map((line, index) => (line ? <ItemLine key={index} line={line} item={item} onToggle={onToggle} /> : <div key={index} className="tt-sep" />))}
         </div>
       )}
       {comparisons.map((comparison, index) => (

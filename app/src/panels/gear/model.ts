@@ -5,7 +5,7 @@ import type { Inventory, ItemSlot, WeaponSet } from "../../api";
 export type Rarity = "normal" | "magic" | "rare" | "unique";
 
 /** The rarity class (r-…) the look files colour an item by. */
-export function rarityOf(item: ItemSlot): Rarity {
+export function rarityOf(item: Pick<ItemSlot, "rarity">): Rarity {
   switch ((item.rarity ?? "").toLowerCase()) {
     case "magic":
       return "magic";

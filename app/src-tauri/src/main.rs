@@ -7,11 +7,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
+mod build_files;
 mod builds;
+mod character;
 mod gameart;
 mod idle;
+mod items;
+mod links;
 mod popout;
 mod session;
+mod updater;
+mod tree_specs;
 
 use pob_engine::GemOptions;
 use session::{Edited, GemRanking, Opened, Power, PowerPart, Shared, Status};
@@ -43,19 +49,13 @@ fn status(shared: State<'_, Arc<Shared>>) -> Status {
     shared.status()
 }
 
-#[derive(serde::Serialize)]
-struct BuildList {
-    builds: Vec<builds::BuildEntry>,
-    /// The folders that were searched, to tell the user where to put builds.
-    folders: Vec<String>,
-}
-
+/// The builds, the folders that were searched (to tell the user where to put builds) and the folders in them.
 #[tauri::command]
-async fn list_builds(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Result<BuildList, String> {
+async fn list_builds(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Result<build_files::Listing, String> {
     let documents = app.path().document_dir().ok();
     blocking(&shared, move |shared| {
         let (builds, folders) = builds::list(shared.pob_root().as_deref(), documents.as_deref());
-        Ok(BuildList { builds, folders })
+        Ok(build_files::listing(builds, folders))
     })
     .await
 }
@@ -65,9 +65,14 @@ async fn open_build(shared: State<'_, Arc<Shared>>, path: String) -> Result<Open
     blocking(&shared, move |shared| shared.open_file(&PathBuf::from(path))).await
 }
 
+/// A build code, a build's XML, or a link to a build (downloaded first: src/links.rs).
 #[tauri::command]
 async fn import_code(shared: State<'_, Arc<Shared>>, code: String) -> Result<Opened, String> {
-    blocking(&shared, move |shared| shared.open_code(&code)).await
+    blocking(&shared, move |shared| match links::build_behind(shared, &code)? {
+        Some(xml) => shared.open_code(&xml),
+        None => shared.open_code(&code),
+    })
+    .await
 }
 
 #[tauri::command]
@@ -100,6 +105,11 @@ async fn preview_node(shared: State<'_, Arc<Shared>>, id: u64) -> Result<serde_j
 #[tauri::command]
 async fn set_main_skill(shared: State<'_, Arc<Shared>>, index: u32) -> Result<Edited, String> {
     blocking(&shared, move |shared| shared.set_main_skill(index)).await
+}
+
+#[tauri::command]
+async fn set_skill_part(shared: State<'_, Arc<Shared>>, part: u32) -> Result<Edited, String> {
+    blocking(&shared, move |shared| shared.set_skill_part(part)).await
 }
 
 #[tauri::command]
@@ -140,6 +150,18 @@ async fn remove_gem(shared: State<'_, Arc<Shared>>, group: u32, slot: u32) -> Re
     blocking(&shared, move |shared| shared.remove_gem(group, slot)).await
 }
 
+/// An edit of the list view (PoB's Skills and Items tabs): skill groups, Gem Options, flask and charm boxes, weapon set.
+#[tauri::command]
+async fn list_edit(shared: State<'_, Arc<Shared>>, cmd: String, args: serde_json::Value) -> Result<Edited, String> {
+    blocking(&shared, move |shared| shared.list_edit(&cmd, args)).await
+}
+
+/// A tooltip of the list view's gem dropdowns, with PoB's differences; changes nothing.
+#[tauri::command]
+async fn list_ask(shared: State<'_, Arc<Shared>>, cmd: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    blocking(&shared, move |shared| shared.list_ask(&cmd, args)).await
+}
+
 /// One file of the passive tree's artwork, ready for the graphics card (see art.rs).
 #[tauri::command]
 async fn tree_art(shared: State<'_, Arc<Shared>>, version: String, file: String) -> Result<tauri::ipc::Response, String> {
@@ -149,6 +171,36 @@ async fn tree_art(shared: State<'_, Arc<Shared>>, version: String, file: String)
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// A picture or font file PoB's own window draws with, for "PoB UI" (see art.rs).
+#[tauri::command]
+async fn pob_file(shared: State<'_, Arc<Shared>>, name: String) -> Result<tauri::ipc::Response, String> {
+    let root = shared.pob_root().ok_or_else(|| "PoB hasn't been found yet".to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || art::read_pob_file(&root, &name))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// One frame of PoB's own window ("PoB UI"), after its input (see session.rs and
+/// `src/Ext/Engine/Screen.lua`). Sent as bytes: the length of the frame's details, the details as JSON padded to
+/// four bytes, then the frame's records.
+#[tauri::command]
+async fn pob_frame(shared: State<'_, Arc<Shared>>, request: serde_json::Value) -> Result<tauri::ipc::Response, String> {
+    blocking(&shared, move |shared| {
+        let (details, records) = shared.screen_frame(request)?;
+        let mut json = serde_json::to_vec(&details).map_err(|e| pob_engine::Error::new(e.to_string()))?;
+        let length = json.len() as u32;
+        json.resize(json.len().div_ceil(4) * 4, b' ');
+        let mut bytes = Vec::with_capacity(4 + json.len() + records.len());
+        bytes.extend_from_slice(&length.to_le_bytes());
+        bytes.extend_from_slice(&json);
+        bytes.extend_from_slice(&records);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
 }
 
 /// The game's own art for items and gems, read from the player's install: the version key the pictures are served
@@ -180,6 +232,8 @@ fn close_popout(app: tauri::AppHandle, id: String) {
 fn main() {
     // Every engine of the pool is this same program, started again as an engine
     pob_engine::run_worker_if_requested();
+    // The copy of this program that swaps the folders during an update (updater.rs)
+    updater::run_helper_if_requested();
 
     let shared = Arc::new(Shared::new());
     // PoB takes a few seconds to load in the first engine: start it before anything else, and open the window
@@ -190,6 +244,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(shared.clone())
         .manage(popout::Abandoned::default())
+        .manage(updater::State::default())
         // Every web view the app makes gets the scheme, the pop-outs' too
         .register_asynchronous_uri_scheme_protocol(gameart::SCHEME, gameart::protocol)
         .setup(move |app| {
@@ -232,7 +287,11 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, node_power, tree_art, game_art, set_main_skill, set_config, preview_node, close_popout, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem])
+        .invoke_handler(tauri::generate_handler![status, list_builds, open_build, import_code, reload_build, save_build, edit_tree, tree_specs::set_tree_spec, node_power, tree_art, game_art, set_main_skill, set_skill_part, set_config, preview_node, close_popout, pob_file, pob_frame, gem_catalog, gem_power, gem_tooltip, set_gem, edit_gem, remove_gem, updater::update_info, updater::set_update_checks, updater::check_update, updater::download_update, updater::restart_update, updater::open_release_notes, list_edit, list_ask,
+            items::item_list, items::item_catalog, items::item_db, items::item_power, items::item_tooltip, items::add_item, items::equip_item, items::delete_items, items::sort_items, items::shared_items, items::share_item, items::unshare_item, items::item_bench, items::keep_item,
+            // The build manager (build_files.rs) and the build's class, ascendancy and level (character.rs)
+            build_files::make_build_folder, build_files::copy_build, build_files::rename_build, build_files::move_build, build_files::delete_build, build_files::save_build_in,
+            character::new_build, character::build_classes, character::build_tree, character::set_class, character::set_ascendancy, character::set_level])
         .run(tauri::generate_context!())
         .expect("the window couldn't be opened");
 }

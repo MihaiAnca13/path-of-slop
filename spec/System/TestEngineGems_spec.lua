@@ -470,6 +470,7 @@ describe("Engine gems", function()
 		end
 	end)
 
+
 	it("never mixes active gems and supports, and says why a gem can't be used", function()
 		local group, slot = newSocket()
 		local supports, supportRun = rank(group, slot)

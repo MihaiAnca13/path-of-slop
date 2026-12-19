@@ -17,6 +17,31 @@ local m_modf = math.modf
 local buySimilar = LoadModule("Classes/CompareBuySimilar")
 
 local gemTooltip = LoadModule("Classes/GemTooltip")
+
+local itemTypeIcons = { }
+for itemType, file in pairs({
+	["Weapon"] = "icon_weapon",
+	["Wand"] = "icon_weapon",
+	["Sceptre"] = "icon_weapon",
+	["Bow"] = "icon_bow",
+	["Quiver"] = "icon_quiver",
+	["Shield"] = "icon_shield",
+	["Focus"] = "icon_shield",
+	["Helmet"] = "icon_helmet",
+	["Body Armour"] = "icon_body_armour",
+	["Gloves"] = "icon_gloves",
+	["Boots"] = "icon_boots",
+	["Amulet"] = "icon_amulet",
+	["Ring"] = "icon_ring_left",
+	["Belt"] = "icon_belt",
+	["Flask"] = "icon_flask",
+	["Charm"] = "icon_flask",
+	["Jewel"] = "icon_jewel",
+}) do
+	itemTypeIcons[itemType] = NewImageHandle()
+	itemTypeIcons[itemType]:Load("Assets/"..file..".png")
+end
+
 local rarityDropList = {
 	{ label = colorCodes.NORMAL.."Normal", rarity = "NORMAL" },
 	{ label = colorCodes.MAGIC.."Magic", rarity = "MAGIC" },
@@ -29,7 +54,7 @@ local socketDropList = {
 	{ label = colorCodes.SCION.."S", color = "W" }
 }
 
-local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Ring 3","Belt", "Charm 1", "Charm 2", "Charm 3", "Flask 1", "Flask 2", "Arm 1", "Arm 2", "Leg 1", "Leg 2" }
+local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Ring 3","Belt", "Charm 1", "Charm 2", "Charm 3", "Flask 1", "Flask 2", "Arm 1", "Arm 2", "Leg 1", "Leg 2", "Prospero's Coin 1", "Prospero's Coin 2" }
 
 local characterRuneSlotList = {
 	{ "Helmet Rune #1", "helmet", "Helmet Rune 1" },
@@ -159,7 +184,7 @@ function ItemsTabClass:ItemsTab(build)
 
 	-- x offset for all of the left side item tab controls since they are
 	-- anchored to one another from top to bottom
-	local selectorsXOffset = 109
+	local selectorsXOffset = 129
 	-- Set selector
 	self.controls.setSelect = new("DropDownControl"):DropDownControl({ "TOPLEFT", self, "TOPLEFT" }, { selectorsXOffset, 8, 216, 20 }, nil, function(index, value)
 		self:SetActiveItemSet(self.itemSetOrderList[index])
@@ -250,6 +275,10 @@ function ItemsTabClass:ItemsTab(build)
 		elseif slotName == "Ring 3" then
 			slot.shown = function()
 				return self.build.calcsTab.mainEnv.modDB:Flag(nil, "AdditionalRingSlot")
+			end
+		elseif slotName:match("Prospero's Coin") then
+			slot.shown = function()
+				return self.build.calcsTab.mainEnv.modDB:Flag(nil, "EnableProsperosCoins")
 			end
 		end
 		if slotName == "Weapon 1" or slotName == "Weapon 2" or slotName == "Helmet" or slotName == "Gloves" or slotName == "Body Armour" or slotName == "Boots" or slotName == "Belt" or slotName == "Ring 1" or slotName == "Ring 2" or slotName == "Ring 3" then
@@ -1260,7 +1289,7 @@ function ItemsTabClass:Load(xml, dbFileName)
 					-- 'ModRange' elements are legacy though, so is this actually needed? :<
 					-- Maybe it is? Maybe it isn't? Maybe up is down? Maybe good is bad? AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 					-- Sorry, cluster jewels are making me crazy(-ier)
-					for _, list in ipairs{item.buffModLines, item.enchantModLines, item.implicitModLines, item.explicitModLines } do
+					for _, list in ipairs{ item.buffModLines, item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines } do
 						if id <= #list then
 							list[id].range = range
 							break
@@ -2613,6 +2642,11 @@ function ItemsTabClass:AddModComparisonTooltip(tooltip, mod)
 	self.build:AddStatComparesToTooltip(tooltip, outputBase, outputNew, "\nAdding this mod will give: ")
 end
 
+-- Returns the slot icon matching the item's type, if there is one
+function ItemsTabClass:GetItemIcon(item)
+	return itemTypeIcons[item.type] or (item.base and item.base.weapon and itemTypeIcons["Weapon"])
+end
+
 -- Returns the first slot in which the given item is equipped
 function ItemsTabClass:GetEquippedSlotForItem(item)
 	for _, slot in ipairs(self.orderedSlots) do
@@ -2649,7 +2683,7 @@ end
 -- For example, a shield is not valid for Weapon 2 if Weapon 1 is a staff, and a wand is not valid for Weapon 2 if Weapon 1 is a dagger
 function ItemsTabClass:IsItemValidForSlot(item, slotName, itemSet, flagState)
 	itemSet = itemSet or self.activeItemSet
-	local slotType, slotId = slotName:match("^([%a ]+) (%d+)$")
+	local slotType, slotId = slotName:match("^([%a' ]+) (%d+)$")
 	if not slotType then
 		slotType = slotName
 	end
@@ -2804,7 +2838,7 @@ function ItemsTabClass:CraftItem()
 		local raritySel = controls.rarity.selIndex
 		if base.base.flask
 				or (base.base.type == "Jewel" and base.base.subType == "Charm")
-		 		or base.base.type == "Charm"
+		 		or base.base.type == "Charm" or base.base.type == "Prospero's Coin"
 		then
 			if raritySel == 3 then
 				raritySel = 2
@@ -4095,6 +4129,24 @@ function ItemsTabClass:AddItemTooltip(tooltip, item, slot, dbMode, maxWidth)
 						tooltip:AddLine(fontSizeBig, formattedModLine, "FONTIN SC", bg, modLine)
 					end
 
+					if modLine.modList[1] and modLine.modList[1].name == "WildwoodEmpowermentsFromCharms" then
+						local mainEnv = self.build.calcsTab and self.build.calcsTab.mainEnv
+						local charmNames = { }
+						for key, name in pairs(mainEnv and mainEnv.charmEmpowerments or { }) do
+							if data.charmEmpowerments[key] then
+								t_insert(charmNames, name)
+							end
+						end
+						table.sort(charmNames)
+						tooltip:AddLine(fontSizeSmall, "^x7F7F7F" .. (charmNames[1] and "From your Charms:" or "No equipped Charms grant Empowerment"), "FONTIN SC")
+						for _, name in ipairs(charmNames) do
+							for _, line in ipairs(data.charmEmpowerments[name:lower()]) do
+								local _, extra = modLib.parseMod(line)
+								tooltip:AddLine(fontSizeSmall, (extra and colorCodes.UNSUPPORTED or colorCodes.MAGIC) .. name .. ": " .. line, "FONTIN SC")
+							end
+						end
+					end
+
 					-- Show mods from granted passives
 					if modLine.modList[1] and modLine.modList[1].name == "GrantedPassive" then
 						for _, node in ipairs(self.build.spec:ResolveGrantedPassiveNodes(modLine.modList[1].value)) do
@@ -4607,4 +4659,5 @@ function ItemsTabClass:RestoreUndoState(state)
 		slot:SelByValue(self.activeItemSet[slotName].runeName, "name")
 	end
 	self:PopulateSlots()
+	LoadModule("Ext/Fixes/Fixes").ItemsUndone(self) -- Path of Slop #48
 end

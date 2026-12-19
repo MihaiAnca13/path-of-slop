@@ -9,6 +9,8 @@ interface Props {
   skills: SkillGroup[];
   busy: boolean;
   onMainSkill(index: number): void;
+  /** Chooses the part of the main skill the numbers are for, counted from 1. */
+  onSkillPart(part: number): void;
 }
 
 /** A build's one DPS figure: Full DPS when the build counts skills towards it, else the main skill's, which for a
@@ -34,8 +36,9 @@ function Headline({ label, stat, summary, baseline, tone }: { label: string; sta
 }
 
 /** PoB's sidebar: the main skill, and every number PoB lists for it. */
-export function Sidebar({ summary, baseline, skills, busy, onMainSkill }: Props) {
+export function Sidebar({ summary, baseline, skills, busy, onMainSkill, onSkillPart }: Props) {
   const main = skills.find((group) => group.main);
+  const parts = main?.parts ?? [];
   return (
     <div className="sheet">
       <div className="headlines">
@@ -51,6 +54,17 @@ export function Sidebar({ summary, baseline, skills, busy, onMainSkill }: Props)
           <select value={main?.index ?? ""} disabled={busy} onChange={(event) => onMainSkill(Number(event.target.value))}>
             {skills.map((group) => (
               <option key={group.index} value={group.index}>{plainText(group.label) || `Group ${group.index}`}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {/* PoB's sidebar lists the parts of a skill split into cases under the main skill, when there are two or more */}
+      {parts.length > 1 && (
+        <label className="main-skill">
+          <span>Skill part</span>
+          <select value={main?.part ?? 1} disabled={busy} onChange={(event) => onSkillPart(Number(event.target.value))}>
+            {parts.map((name, index) => (
+              <option key={index} value={index + 1}>{plainText(name)}</option>
             ))}
           </select>
         </label>

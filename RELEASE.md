@@ -126,3 +126,37 @@ Usage:
 about including an empty directory.
 
       AppData\Local\Temp\tmp5fo1ha19\Update -> no files found. (NSIS/Setup.nsi:158)
+
+
+## Path of Slop (this fork): signed releases for the window's updater
+
+Upstream's steps above are for Path of Building. The new window is released by pushing a tag `slop-vX.Y.Z`
+(see `FORK.md`, Releases). Its releases are signed, and the window updates itself from them.
+
+### One time: make the signing key
+
+On the owner's machine (fish), with the same `minisign` as CI: 0.11 from `sudo apt install minisign` on Ubuntu 24.04
+(a newer minisign may make a different kind of key, which 0.11 can't sign with). The key has no password (`-W`), because CI has no terminal to type one in: the repository secret
+protects it.
+
+```fish
+mkdir -p ~/.minisign
+minisign -G -W -p ~/.minisign/path-of-slop.pub -s ~/.minisign/path-of-slop.key
+gh secret set UPDATE_SIGNING_KEY --repo Aleynikovich/path-of-slop < ~/.minisign/path-of-slop.key
+cp ~/.minisign/path-of-slop.pub app/src-tauri/update-key.pub
+```
+
+Commit `app/src-tauri/update-key.pub` (the public key: it goes into every build). Keep `path-of-slop.key` safe and
+out of the repository. Until the real public key is there the program refuses to update, and the release job fails.
+A new key means windows built with the old key can't update to releases signed with the new one: they need a manual
+install once.
+
+### Every release
+
+1. Push the tag: `git tag slop-v0.3.0; git push origin slop-v0.3.0`. The program's version becomes `0.3.0`
+   (`app/tools/stamp_version.py` writes it into the build).
+2. The workflow builds both archives, signs them, and makes a draft release with the archives, their `.minisig`
+   files and `update-manifest.json`. It fails if the secret is missing or the public key doesn't match.
+3. Write the release notes and publish the draft. Windows from an earlier release see it within a day.
+   A pre-release or a draft is never offered.
+

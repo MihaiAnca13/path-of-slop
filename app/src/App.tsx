@@ -1,8 +1,11 @@
 import { open as pickFile, save as pickSavePath } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GameArtProvider } from "./gameart";
 import { api, errorText, type Attribute, type BuildList as Builds, type Edited, type EditOp, type EngineStatus, type GemSocket, type NodePreview, type Opened, type Power, type PowerPart, type PowerStat, type Sheet, type Summary, type TreeState } from "./api";
 import { BuildList } from "./panels/BuildList";
+import { buildsApi } from "./panels/buildmanager/api";
+import { CharacterBar } from "./panels/buildmanager/CharacterBar";
+import { useBuildManager } from "./panels/buildmanager/useBuildManager";
 import { CalcsView } from "./panels/CalcsView";
 import { ConfigView } from "./panels/ConfigView";
 import { GearPane } from "./panels/GearPane";
@@ -11,17 +14,26 @@ import { GemPicker } from "./panels/GemPicker";
 import { PowerPanel, type PowerPrefs } from "./panels/PowerPanel";
 import { Sidebar } from "./panels/Sidebar";
 import { SkillsView } from "./panels/SkillsView";
-import { TopBar } from "./panels/TopBar";
+import { placeHeld, StashPane } from "./panels/StashPane";
+import { START_CHOICES, type HeldItem, type StashChoices } from "./panels/stash/model";
+import { TopBar, type Ui } from "./panels/TopBar";
 import { Legend, NodeTooltip, TreeToolbar } from "./panels/TreeOverlays";
+import { TreeSelector } from "./panels/TreeSelector";
 import { PANES, type PaneId } from "./panels/layout";
+import { paneView, snapshot as layoutsNow, subscribe as onLayouts } from "./panels/layouts";
+import { GearList } from "./panels/lists/GearList";
+import { SkillsList } from "./panels/lists/SkillsList";
 import { Workspace, type WorkspaceHandle } from "./panels/Workspace";
+import { PobView } from "./pob/PobView";
 import { buildModel, buildView, pathTo, rank, searchNodes, type TreeModel } from "./tree/model";
 import type { Anchor, Marks } from "./tree/renderer";
 import { TreeCanvas, type TreeCanvasHandle } from "./tree/TreeCanvas";
+import { isItemText } from "./panels/bench/model";
+import { Workbench, type BenchStart } from "./panels/Workbench";
 import { isTyping, withoutBrowserMenu } from "./windows";
 
 interface Build {
-  /** Changes with every build opened, also when the same file is opened again. */
+  /** Changes with every build opened and saved tree selected. */
   key: number;
   name: string;
   path: string | null;
@@ -33,6 +45,8 @@ interface Build {
 const DEFAULT_PREFS: PowerPrefs = { stat: null, metric: "perPoint", side: "offence", maxDepth: null, kinds: { Normal: true, Notable: true, Keystone: true, Ascendancy: true } };
 const PREFS_KEY = "pob.power";
 const LAST_BUILD_KEY = "pob.lastBuild";
+/** Which window is shown: the new panes, or PoB's own window. */
+const UI_KEY = "slop.ui";
 
 /** Whether two paths name the same file. A Windows path is the same in any case and with either slash: the drive
  *  letter alone comes as "C:" or "c:" depending on how the app was started. */
@@ -41,6 +55,11 @@ function samePath(a: string, b: string): boolean {
   if (!windows.test(a) || !windows.test(b)) return a === b;
   const fold = (path: string) => path.replace(/\//g, "\\").toLowerCase();
   return fold(a) === fold(b);
+}
+
+/** What the tree's positions depend on: the class (its start) and the ascendancies drawn in the middle. */
+function treeKey(state: TreeState): string {
+  return [state.className, ...state.ownAscendancies].join("|");
 }
 
 /** How many of the best nodes carry a numbered label on the tree. */
@@ -70,6 +89,13 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Good news, such as where a build was saved. */
   const [done, setDone] = useState<string | null>(null);
+  /** The open build has changes its file doesn't have (or it has no file). */
+  const [dirty, setDirty] = useState(false);
+  /** The top bar's toggle: the new panes, or PoB's own window in their place. */
+  const [ui, setUi] = useState<Ui>(() => (localStorage.getItem(UI_KEY) === "pob" ? "pob" : "new"));
+  /** PoB's window stays once shown, so switching back to it is instant; hidden, it draws nothing. */
+  const pobShown = useRef(false);
+  if (ui === "pob") pobShown.current = true;
 
   const [prefs, setPrefs] = useState<PowerPrefs>(loadPrefs);
   /** Node power is shown, as with PoB's "Show Node Power": off at every start, and nothing is calculated while it is off. */
@@ -102,19 +128,33 @@ export function App() {
   const pickerOpenings = useRef(0);
   const pickGem = useCallback((socket: GemSocket, from: Element) => setPicker({ socket, win: from.ownerDocument.defaultView ?? window, id: ++pickerOpenings.current }), []);
   const closePicker = useCallback(() => setPicker(null), []);
+  /** What was chosen in the Stash, kept while the pane is behind another tab; the item picked up from it, which a
+   *  slot of the Gear pane takes. */
+  const [stash, setStash] = useState<StashChoices>(START_CHOICES);
+  const stashChoices = useCallback((change: Partial<StashChoices>) => setStash((now) => ({ ...now, ...change })), []);
+  const [held, setHeld] = useState<HeldItem | null>(null);
+  /** The item viewer: how it was opened, the window it is open in, and which opening it is (each starts afresh). */
+  const [bench, setBench] = useState<{ start: BenchStart; win: Window; id: number } | null>(null);
+  const benchOpenings = useRef(0);
+  const openBench = useCallback((start: BenchStart, from: Element | Window) => {
+    const win = "document" in from ? from : (from.ownerDocument.defaultView ?? window);
+    setBench({ start, win, id: ++benchOpenings.current });
+  }, []);
+  const closeBench = useCallback(() => setBench(null), []);
   // Developing: window.pobPickGem(1, 2) opens the picker for a socket, in the main window
   useEffect(() => {
     if (import.meta.env.DEV)
       (window as unknown as { pobPickGem: (group: number | "new", slot: number) => void }).pobPickGem = (group, slot) => setPicker({ socket: { group, slot }, win: window, id: ++pickerOpenings.current });
   }, []);
-  // A picker in a pop-out goes with its window
-  useEffect(() => setPicker((open) => (open && !windows.includes(open.win) ? null : open)), [windows]);
+  // A picker in a pop-out goes with its window, and so does the item viewer
+  useEffect(() => {
+    setPicker((open) => (open && !windows.includes(open.win) ? null : open));
+    setBench((open) => (open && !windows.includes(open.win) ? null : open));
+  }, [windows]);
 
   // --- engines and the list of builds ---
 
-  const refreshBuilds = useCallback(() => {
-    api.listBuilds().then(setBuilds, (error) => setNotice(errorText(error)));
-  }, []);
+  const refreshBuilds = useCallback(() => api.listBuilds().then(setBuilds, (error) => setNotice(errorText(error))), []);
 
   useEffect(() => {
     let stop = false;
@@ -129,16 +169,26 @@ export function App() {
 
   /** A build is loading, for `change`, which can't wait for a render to know it. */
   const loadingNow = useRef(false);
+  /** The class and ascendancy the tree's positions are for (see treeKey). */
+  const treeFor = useRef("");
+  /** The open build was unsaved when it was opened: Reset brings that back. */
+  const openedUnsaved = useRef(false);
 
-  const load = useCallback(async (action: () => Promise<Opened>) => {
+  /** `unsaved`: the build opened isn't in a file (one from a build code), as PoB marks an imported build changed. */
+  const load = useCallback(async (action: () => Promise<Opened>, unsaved = false) => {
     loadingNow.current = true;
     setLoading(true);
     setNotice(null);
-    // A gem picked now would go to the socket of the build that is going away
+    // A gem picked now would go to the socket of the build that is going away, and so would an item
     setPicker(null);
+    setHeld(null);
+    setBench(null);
     try {
       const opened = await action();
       setBuild({ key: ++buildKey.current, name: opened.name, path: opened.path, model: buildModel(opened.tree), powerStats: opened.powerStats, baseline: opened.summary });
+      treeFor.current = treeKey(opened.tree.state);
+      openedUnsaved.current = unsaved;
+      setDirty(unsaved);
       setSummary(opened.summary);
       setTreeState(opened.tree.state);
       setSheet(opened.sheet);
@@ -150,6 +200,7 @@ export function App() {
       setFocus(null);
       setHover(null);
       setSearch("");
+      if (opened.unknowns.length) setNotice(`Opened, but PoB can't take ${opened.unknowns.length}: ${opened.unknowns.join("; ")}. They are in the build's notes.`);
       if (opened.path) localStorage.setItem(LAST_BUILD_KEY, opened.path);
     } catch (error) {
       setNotice(errorText(error));
@@ -170,10 +221,35 @@ export function App() {
     }, (error) => setNotice(errorText(error)));
   }, [status.state, load]);
 
+  /** The open build's file is now `path` (null: it has none), named `name`; `unsaved`: the build differs from it. */
+  const fileChanged = useCallback((name: string, path: string | null, unsaved: boolean) => {
+    setBuild((open) => open && { ...open, name, path });
+    setDirty(unsaved);
+    // Reset goes back to the build as opened, which the file no longer is
+    if (!unsaved) openedUnsaved.current = true;
+    if (path) localStorage.setItem(LAST_BUILD_KEY, path);
+    else localStorage.removeItem(LAST_BUILD_KEY);
+  }, []);
+
+  /** The build manager in the Builds list, and what keeps unsaved changes from being lost (panels/buildmanager/). */
+  const manager = useBuildManager({
+    list: builds,
+    refresh: refreshBuilds,
+    open: build ? { name: build.name, path: build.path } : null,
+    dirty,
+    busy: status.state !== "ready" || loading,
+    load,
+    onFile: fileChanged,
+    onProblem: setNotice,
+    onDone: setDone,
+  });
+  const saveNow = useRef(manager.save);
+  saveNow.current = manager.save;
+
   const pick = useCallback(async () => {
-    const path = await pickFile({ title: "Open a Path of Building build", multiple: false, filters: [{ name: "Path of Building build", extensions: ["xml"] }] });
-    if (typeof path === "string") load(() => api.openBuild(path));
-  }, [load]);
+    const path = await pickFile({ title: "Open a Path of Building build", multiple: false, filters: [{ name: "Path of Building build", extensions: ["xml", "build"] }] });
+    if (typeof path === "string") manager.open(path);
+  }, [manager]);
 
   const saveAs = useCallback(async () => {
     if (!build) return;
@@ -183,12 +259,15 @@ export function App() {
     if (!path) return;
     setNotice(null);
     try {
-      setDone(`Saved to ${await api.saveBuild(path)}`);
+      const written = await api.saveBuild(path);
+      setDone(`Saved to ${written}`);
+      // The open build is that file now, as after any Save As
+      fileChanged(written.split(/[\\/]/).pop()?.replace(/\.xml$/i, "") ?? build.name, written, false);
       refreshBuilds();
     } catch (error) {
       setNotice(errorText(error));
     }
-  }, [build, builds, refreshBuilds]);
+  }, [build, builds, refreshBuilds, fileChanged]);
 
   useEffect(() => {
     if (!done) return;
@@ -224,10 +303,32 @@ export function App() {
       setNotice(null);
       try {
         const edited = await action();
+        // A new class or ascendancy moves the tree's ascendancy nodes and its start: the tree is asked for again
+        if (treeKey(edited.state) !== treeFor.current) {
+          const tree = await buildsApi.tree();
+          treeFor.current = treeKey(tree.state);
+          setBuild((open) => open && { ...open, model: buildModel(tree) });
+        }
         setSummary(edited.summary);
         setTreeState(edited.state);
         setSheet(edited.sheet);
+        if (edited.tree) {
+          const model = buildModel(edited.tree);
+          const key = ++buildKey.current;
+          setBuild((current) => current ? { ...current, key, model } : current);
+          setAttribute(edited.state.attribute);
+          setPicker(null);
+          setFocus(null);
+          setHover(null);
+          setListHover(null);
+          // A ranking for the old tree must not appear over the new tree's nodes.
+          ticket.current += 1;
+          setPower(null);
+          setPowerBusy(false);
+          setPowerError(null);
+        }
         setRevision((count) => count + 1);
+        setDirty(true);
         return true;
       } catch (error) {
         setNotice(errorText(error));
@@ -241,18 +342,45 @@ export function App() {
     return result;
   }, []);
 
+  /** PoB's own window edited the build in engine 0: the new panes show the build as it is now. */
+  const pobEdited = useCallback((edited: Edited) => {
+    setSummary(edited.summary);
+    setTreeState(edited.state);
+    setSheet(edited.sheet);
+    setRevision((count) => count + 1);
+  }, []);
+
   const edit = useCallback(async (op: EditOp | "reset", id?: number) => {
     // A click on the tree while it is changing was aimed at the tree as it was
     if (changing) return;
     const done = await change(() => (op === "reset" ? api.reloadBuild() : api.editTree(op, id, op === "alloc" ? attribute : undefined)));
     if (done && (op !== "alloc" || id === focus)) setFocus(null);
+    // Back as it was opened: as its file has it, if it has one
+    if (done && op === "reset") setDirty(openedUnsaved.current);
   }, [change, changing, attribute, focus]);
 
   const setMainSkill = useCallback((index: number) => {
     change(() => api.setMainSkill(index));
   }, [change]);
 
+  const setTreeSpec = useCallback((index: number) => {
+    if (changing || index === treeState?.activeSpec) return;
+    setPicker(null);
+    change(() => api.setTreeSpec(index));
+  }, [change, changing, treeState?.activeSpec]);
+
+  const setSkillPart = useCallback((part: number) => {
+    change(() => api.setSkillPart(part));
+  }, [change]);
+
   const setConfig = useCallback((name: string, value: boolean | number | "") => change(() => api.setConfig(name, value)), [change]);
+
+  /** The Stash's held item, put into a slot of the Gear pane. */
+  const placeInGear = useCallback((slot: string) => {
+    if (!held) return;
+    setHeld(null);
+    change(placeHeld(held, slot));
+  }, [held, change]);
 
   const clickNode = useCallback((id: number) => {
     const node = model?.byId.get(id);
@@ -261,6 +389,11 @@ export function App() {
     else if (view.reach.has(id)) edit("alloc", id);
     else setNotice(`${node.name} can't be reached from your tree.`);
   }, [model, view, edit]);
+
+  // The Skills and Gear panes show pictures or PoB's lists, as the look in the top bar says
+  useSyncExternalStore(onLayouts, layoutsNow);
+  const skillsView = paneView("skills");
+  const gearView = paneView("gear");
 
   /** Node power shows on the tree and in the list of the best nodes: with both closed, nobody would see it. */
   const powerSeen = openPanes.has("tree") || openPanes.has("power");
@@ -279,12 +412,17 @@ export function App() {
         setBuildsOpen(false);
         setSearch("");
         setFocus(null);
+        setHeld(null);
         if (typing) (event.target as HTMLElement).blur();
       } else if (event.key === "/" && !typing) {
         event.preventDefault();
         // The tree may be in another window than the one the key was pressed in
         searchBox.current?.ownerDocument.defaultView?.focus();
         searchBox.current?.focus();
+      } else if (event.ctrlKey && event.key.toLowerCase() === "s" && treeState) {
+        // PoB's Ctrl+S: to the build's file, or asking where
+        event.preventDefault();
+        saveNow.current();
       } else if (event.ctrlKey && !typing && treeState) {
         const key = event.key.toLowerCase();
         if (key === "z" && !event.shiftKey && treeState.canUndo) edit("undo");
@@ -299,6 +437,25 @@ export function App() {
       for (const each of windows) each.removeEventListener("keydown", onKey);
     };
   }, [edit, treeState, windows, showPower, powerOn, powerSeen]);
+
+  // Ctrl+V with an item copied in the game (or its text from anywhere) opens it in the item viewer, as in PoB's Items
+  // tab; not into a field, where it is the text being pasted
+  const pasteOpens = !!build && !loading && !picker;
+  useEffect(() => {
+    if (!pasteOpens) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (isTyping(event.target) || (event.target as Element | null)?.closest?.("[contenteditable]")) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (!isItemText(text)) return;
+      event.preventDefault();
+      const win = (event.currentTarget as Document).defaultView ?? window;
+      setBench({ start: { kind: "paste", text }, win, id: ++benchOpenings.current });
+    };
+    for (const each of windows) each.document.addEventListener("paste", onPaste);
+    return () => {
+      for (const each of windows) each.document.removeEventListener("paste", onPaste);
+    };
+  }, [windows, pasteOpens]);
 
   useEffect(() => {
     // The main window has had this since main.tsx
@@ -317,6 +474,7 @@ export function App() {
   // --- node power ---
 
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
+  useEffect(() => localStorage.setItem(UI_KEY, ui), [ui]);
 
   /** While node power is off the last ranking is kept: turned on again with no change in between, it is shown at once. */
   const powerWanted = powerOn && powerSeen;
@@ -424,7 +582,7 @@ export function App() {
     <div className="app">
       <TopBar
         status={status}
-        name={build?.name ?? null}
+        name={build ? (dirty ? `${build.name} *` : build.name) : null}
         summary={summary}
         state={treeState}
         editing={changing}
@@ -432,24 +590,26 @@ export function App() {
         builds={
           <BuildList
             status={status}
-            builds={builds}
-            openPath={build?.path ?? null}
+            list={manager.list}
             disabled={status.state !== "ready" || loading}
-            onOpen={(path) => load(() => api.openBuild(path))}
             onPickFile={pick}
-            onImport={(code) => load(() => api.importCode(code))}
+            onImport={(code) => manager.replace(() => load(() => api.importCode(code), true))}
             onRefresh={refreshBuilds}
           />
         }
+        character={summary && build && <CharacterBar summary={summary} busy={changing} ask={manager.ask} change={change} onProblem={setNotice} />}
         onBuilds={setBuildsOpen}
-        layout={build ? { open: openPanes, onToggle: (pane) => workspace.current?.toggle(pane), onReset: () => workspace.current?.reset() } : null}
+        ui={ui}
+        onUi={setUi}
+        layout={build && ui === "new" ? { open: openPanes, onToggle: (pane) => workspace.current?.toggle(pane), onReset: () => workspace.current?.reset() } : null}
         onUndo={() => edit("undo")}
         onRedo={() => edit("redo")}
         onReset={() => edit("reset")}
         onSave={saveAs}
+        onSaveFile={() => manager.save()}
       />
       {build && summary && treeState && sheet ? (
-        <div className="body">
+        <div className={ui === "pob" ? "body pob-on" : "body"}>
           <Workspace
             ref={workspace}
             // The list of the best nodes is node power: opening it turns power on, as PoB's power report needs it on
@@ -458,10 +618,15 @@ export function App() {
             onWindows={setWindows}
             onMoved={paneMoved}
             panes={{
-              stats: { body: <Sidebar summary={summary} baseline={build.baseline} skills={sheet.skills} busy={changing} onMainSkill={setMainSkill} /> },
+              stats: { body: <Sidebar summary={summary} baseline={build.baseline} skills={sheet.skills} busy={changing} onMainSkill={setMainSkill} onSkillPart={setSkillPart} /> },
               gear: {
                 aside: <span>Weapon set <strong>{roman(sheet.inventory.weaponSet)}</strong></span>,
-                body: <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} />,
+                body:
+                  gearView === "list" ? (
+                    <GearList slots={sheet.slots} stock={sheet.stock} items={sheet.items} inventory={sheet.inventory} busy={changing} revision={revision} buildKey={build.key} onChange={change} held={held} onPlace={placeInGear} />
+                  ) : (
+                    <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} held={held} onPlace={placeInGear} onEdit={(item, from) => item.id !== undefined && openBench({ kind: "item", ref: { id: item.id } }, from)} />
+                  ),
               },
               tree: {
                 aside: (
@@ -474,6 +639,7 @@ export function App() {
                   <div className="stage" ref={stage}>
                     <TreeCanvas ref={canvas} model={model} view={view} ranking={ranking} marks={marks} fitKey={build.key} fitIds={buildNodes} onHover={setHover} onClick={clickNode} onProblem={setNotice} />
                     <TreeToolbar
+                      treeSelector={<TreeSelector state={treeState} busy={changing} onSelect={setTreeSpec} />}
                       searchBox={searchBox}
                       search={search}
                       matches={matches ? matches.size : null}
@@ -507,7 +673,14 @@ export function App() {
                   </div>
                 ),
               },
-              skills: { body: <SkillsView skills={sheet.skills} summary={summary} busy={changing} onMainSkill={setMainSkill} onPickGem={pickGem} onChange={change} /> },
+              skills: {
+                body:
+                  skillsView === "list" ? (
+                    <SkillsList skills={sheet.skills} options={sheet.gemOptions} summary={summary} busy={changing} revision={revision} buildKey={build.key} onMainSkill={setMainSkill} onChange={change} />
+                  ) : (
+                    <SkillsView skills={sheet.skills} summary={summary} busy={changing} onMainSkill={setMainSkill} onPickGem={pickGem} onChange={change} />
+                  ),
+              },
               power: {
                 body: (
                   <PowerPanel
@@ -532,8 +705,12 @@ export function App() {
               },
               calcs: { body: <CalcsView sections={sheet.calcs} /> },
               config: { body: <ConfigView sections={sheet.config} onSet={setConfig} /> },
+              stash: {
+                body: <StashPane buildKey={build.key} revision={revision} busy={changing} choices={stash} onChoices={stashChoices} held={held} onHold={setHeld} onChange={change} onOpenItem={openBench} />,
+              },
             }}
           />
+          {pobShown.current && <PobView shown={ui === "pob"} revision={revision} onEdited={pobEdited} onBuilds={() => setBuildsOpen(true)} />}
           {loading && <div className="veil"><span className="spinner" />Loading the build into every engine…</div>}
         </div>
       ) : (
@@ -547,7 +724,7 @@ export function App() {
           ) : loading || status.state === "starting" ? (
             <p className="working"><span className="spinner" />{loading ? "Loading the build into every engine…" : "Starting Path of Building on every core…"}</p>
           ) : (
-            <p>Open a build from the list, from a file, or from a build code.</p>
+            <p>Open a build from the list, from a file, or from a build code or link.</p>
           )}
         </div>
       )}
@@ -560,6 +737,10 @@ export function App() {
       {/* Not while another build loads: a pop-out's Skills pane still shows the old one */}
       {picker && build && summary && sheet && !loading && (
         <GemPicker key={picker.id} socket={picker.socket} win={picker.win} skills={sheet.skills} summary={summary} busy={changing} revision={revision} buildKey={build.key} onChange={change} onClose={closePicker} />
+      )}
+      {manager.dialogs}
+      {bench && build && !loading && (
+        <Workbench key={bench.id} start={bench.start} win={bench.win} generation={`${build.key}/${revision}`} busy={changing} onChange={change} onClose={closeBench} />
       )}
       {notice && (
         <div className="notice" role="alert">

@@ -44,10 +44,16 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
 ## Fork features
 
 - **More of the 1.0 ascendancies' passives read** (#66, `src/Ext/Fixes/ModParser1_0.lua`). Patterns for lines of
-  the Assassin's, Infiltrator's, Master at Arms' and Knight's passives that PoB's mod parser doesn't read yet, and
-  two Configuration options they need, "Is the Attack Ambushing?" and "Killstreak:"
+  the Assassin's, Infiltrator's and Master at Arms' passives that PoB's mod parser doesn't read yet, and two
+  Configuration options they need, "Is the Attack Ambushing?" and "Killstreak:"
   (`src/Ext/Fixes/ConfigOptions1_0.lua`). Each pattern comes out when a nightly merge brings upstream's own for
-  the same line. Spec: `spec/System/TestSlopAscendancy1_0_spec.lua`.
+  the same line; the Knight's went that way with PoB 0.26.0. PoB takes a line from its mod cache before it parses
+  it, and since 0.26.0 the cache has upstream's result for the 1.0 tree's lines, so
+  `src/Ext/Fixes/ModCacheLines.lua` takes the lines the patterns read out of the cache as it loads (#104).
+  Spec: `spec/System/TestSlopAscendancy1_0_spec.lua`.
+- **Open the game's build planner files** (`src/Ext/Engine/BuildFile.lua`). A `.build` file opens in the new
+  window as one build, with what PoB can't take listed and kept in the notes. Spec:
+  `spec/System/TestEngineBuildFile_spec.lua`.
 - **Live character sync and build history** (`src/Ext/LiveSync/`). Link a build to a PoE2 character in the
   build's **Live** tab. PoB then polls the character and records a snapshot whenever it changes, with a summary,
   stat deltas, diffs between snapshots and "branch from here". Snapshots are stored in
@@ -59,8 +65,8 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   what the new window below runs on; PoB's own window doesn't use it. Usage, design and measurements:
   `app/README.md`. Specs: `spec/System/TestEngineNodePower_spec.lua`, and `cargo test --release` in `app/`.
 - **A new window** (`app/src/`, `app/src-tauri/`, `app/gameart/`). A separate program, `path-of-slop.exe`,
-  built with Tauri. One window for the build, made of seven panes (PoB's stats, gear, the passive tree, skills, the best
-  next nodes, calcs and configuration) laid out side by side to fit the window's width. Panes can be dragged
+  built with Tauri. One window for the build, made of eight panes (PoB's stats, gear, the passive tree, skills, the best
+  next nodes, calcs, configuration and a stash of items) laid out side by side to fit the window's width. Panes can be dragged
   into other boxes, share a box as tabs, float, or pop out into windows of their own, and the arrangement is
   saved. The tree is drawn with the game's artwork, with the build's ascendancy in the middle circle. Node
   power (a mark on every node for what it would add, and the best next nodes) is off until asked for with the
@@ -68,14 +74,44 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   asked for (the work starts at once on the first engine, and the others join it as they come up), and stop
   after 5 minutes without either, so the window stays light next to the game. Gear is shown as the game's inventory, and skills as rows in the style of the
   game's Skills panel, with a gem picker in the shape of the game's Gemcutting window that shows what each gem
-  would change in its socket. Item art, skill and gem icons, the game's interface frames and its fonts are read
-  at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at it by hand); none
-  of it is in the repository, and without the game the panes show text. Tree edits, gem edits and
-  configuration changes share one undo history, and the main skill can be changed. How to run it, and what it
-  can't do yet: `app/README.md`.
+  would change in its socket. Skills and Gear can also be shown as plain lists in the shape of PoB's own Skills
+  and Items tabs, where skill groups, gems, the Gem Options and the items in each slot can be changed; the PoB
+  classic layout starts with them. The Stash holds the build's items, PoB's uniques and rare templates and the
+  items shared between builds (in PoB's own settings), as tabs of the game's stash with PoB's filters; its
+  tooltips show what equipping an item would change, and an item is equipped by dragging it onto the Gear pane,
+  picking it up and clicking a slot, or Ctrl+click. Items are crafted, made from text, pasted with Ctrl+V from the game, and edited in PoB's own item viewer. Item art, skill and gem icons, the game's interface frames and
+  its fonts are read at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at
+  it by hand); none of it is in the repository, and without the game the panes show text. Tree edits, skill and
+  gem edits, item edits, configuration changes and the class, ascendancy and level share one undo history, and
+  the main skill can be changed. Builds are managed as in PoB's build list (new builds, folders, copy, rename,
+  delete to the recycle bin, sorting and search), drawn like the game's character select, and the open build's
+  class, ascendancy and level can be set. "PoB UI" in the top bar shows PoB's own window, drawn by the first engine (`src/Ext/Engine/Screen.lua`). How to run it, and what it can't do yet: `app/README.md`.
   Specs: `spec/System/TestEngineTree_spec.lua`, `spec/System/TestEngineSheet_spec.lua`,
-  `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`, and
-  `cargo test --release` in `app/`.
+  `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`,
+  `spec/System/TestEngineLists_spec.lua`, `spec/System/TestEngineItems_spec.lua`,
+  `spec/System/TestEngineBuildInfo_spec.lua`, `spec/System/TestEngineCraft_spec.lua`, `spec/System/TestEngineScreen_spec.lua`, and `cargo test --release` in `app/`.
+
+- **Path of Exile 2 1.0 skill fixes** (`src/Ext/Fixes/Skills1_0/`). Gems, skills, bases and stat descriptions
+  come from upstream PoB. The old exported overlay from parent PR #72 has been retired. The remaining patches
+  from parent issues #58–65 run after upstream data loads, through `src/Ext/Fixes/Skills1_0.lua`.
+  They cover daggers, traps, swords, maces, spears, quarterstaffs, bows, crossbows, spells and supports.
+  Configuration options expose the conditions those patches need. Regression specs are
+  `spec/System/TestSlopData1_0*_spec.lua`.
+  Upstream supplies Added Attack Time, Flicker Strike's repeat speed and Bone Shrapnel's life multiplier;
+  the duplicate fork patches for those have been removed. Escape Shot's triggered Ice Fragments still inherit
+  their parent's added attack time through the fork patch.
+
+## Working fork
+
+This working fork is `MihaiAnca13/path-of-slop`. Its parent is `Aleynikovich/path-of-slop`; its calculation
+upstream is `PathOfBuildingCommunity/PathOfBuilding-PoE2`.
+
+On 19 December 2026, the fork integrated every open parent PR: #27, #41, #44, #46, #47, #52, #55, #72,
+#85, #86, #87, #89, #91, #94, #95, #96, #98, #99, #100, #103, #105 and #108. Each PR's head remains in
+the merge history. PoB was then updated to upstream `2e216b11fc941eb494bbd5ac59c4d72723766a0d`.
+
+The local remotes are `origin` (this fork), `slop-upstream` (the parent) and `pob-upstream` (PoB).
+Release signing and unattended sync need this fork's own secrets; GitHub does not copy them from its parent.
 
 ## Fork fixes
 
@@ -83,13 +119,14 @@ Fixes to PoB's calculations and data that upstream hasn't made (`src/Ext/Fixes/`
 files call them through `src/Ext/Fixes/Fixes.lua`, one line per place, marked `-- Path of Slop #<issue>`. Each
 fix comes out when a nightly merge brings upstream's own fix for the same thing.
 
-- **#68: the game's passive ids on the 1.0 tree** (`PassiveIds.lua`). PoB's 1.0 tree gives every passive its
-  name where the game's id belongs ("Shock Chance" instead of `lightning42`). So PoB's export to the game's
-  build planner wrote names the game can't find. The fix puts the game's ids on the tree's nodes as the tree
-  loads, from `PassiveIds_1_0.lua`. That table comes from the game's own `PassiveSkills` table (game version
-  1.0.0), made by `app/gameart/examples/passive_ids.rs`; its header says how to make it again. Take the fix out
-  when upstream's `src/TreeData/1_0/tree.lua` has the game's ids; the top of `PassiveIds.lua` says how. Spec:
-  `spec/System/TestSlopFix68_spec.lua`.
+The passive-id fix #68 was retired with PoB 0.26.0, which supplies the game ids.
+
+- **#59: Configuration options for the 1.0 dagger skills** (`Daggers1_0.lua`). The Darkness an Ambush expends
+  (2% more damage each; it counts with #66's "Is the Attack Ambushing?"), the number of Jagged Edge shards (the
+  maximum when left empty), and "Is the enemy Engulfed in Darkness?" (it is Blinded). Each shows for the skills
+  it is for, next to the PoB option it belongs with. `src/Modules/ConfigOptions.lua` calls them through
+  `Fixes.ConfigOptions`. They can be removed when upstream supports the same options. Spec:
+  `spec/System/TestSlopData1_0_Daggers_spec.lua`.
 
 ## Running the tests locally
 
@@ -113,24 +150,37 @@ Leave out the spec path to run the whole suite (slow), or loop over `spec/System
 ## CI
 
 - `fork-tests.yml`: all Lua specs (upstream's and the fork's), on pushes and pull requests to `main`.
-- `slop-app.yml`: the window on Windows and Ubuntu 24.04 (type check, bundle, `cargo test --release`) and `cargo deny check
-  licenses` against `app/deny.toml`, when `app/` or `src/Ext/` changes.
+- `slop-app.yml`: the window on Windows, Ubuntu 24.04 and macOS on Apple silicon (`macos-latest`): type check,
+  bundle, `cargo test --release`. And `cargo deny check licenses` against `app/deny.toml`, for all three. It runs
+  when `app/` or `src/Ext/` changes.
 - Upstream's own workflows are switched off in this repository, except "Run Tests" and "Spell Checker", which
   only run when the nightly sync updates `dev`.
 
 ## Releases
 
-Push a tag `slop-vX.Y.Z` (never `vX.Y.Z`: those are upstream's). `slop-release.yml` builds the program twice and
-puts each build in a folder with `src/`, `runtime/lua/` (PoB's pure-Lua modules; LuaJIT and lua-utf8 are inside
+Push a tag `slop-vX.Y.Z` (never `vX.Y.Z`: those are upstream's). `slop-release.yml` builds the program three times
+and puts each build with `src/`, `runtime/lua/` (PoB's pure-Lua modules; LuaJIT and lua-utf8 are inside
 the program), `manifest.xml`, `LICENSE.md`, `THIRD-PARTY-NOTICES.txt` (from `app/tools/notices.py`, for that
 build's own target) and `GPL-3.0.txt`:
 
 - Windows: `path-of-slop.exe`, zipped as `PathOfSlop-<version>-win64.zip`.
 - Linux (Ubuntu 24.04, x86_64): `path-of-slop`, packed as `PathOfSlop-<version>-linux-x86_64.tar.gz`. It needs the
   system's WebKitGTK 4.1: `sudo apt install libwebkit2gtk-4.1-0`.
+- macOS (Apple silicon): `Path of Slop.app`, made by Tauri's bundler, with `src/`, `runtime/lua/`
+  and `manifest.xml` inside it in `Contents/Resources`, where the program looks for them. The app is in a folder
+  with the licences and a `README.txt`, zipped as `PathOfSlop-<version>-macos-arm64.zip`. It is signed ad hoc only
+  (Apple silicon runs nothing unsigned) and not notarised, because that needs a paid Apple developer account. So
+  macOS stops it on its first start; System Settings > Privacy & Security > Open Anyway lets it run, as the
+  README and the release notes say. The workflow also starts the app once and keeps a screenshot with the run.
 
-Both go into one draft release. It becomes public when the draft is published. Run the workflow by hand to get the
-archives as workflow artifacts instead.
+All three go into one draft release, signed: the workflow signs each archive with the minisign key in the repository
+secret `UPDATE_SIGNING_KEY` and attaches `update-manifest.json` (version, and per system the archive's name, size,
+SHA-256 and signature). A tag fails without the secret. It becomes public when the draft is published. Run the
+workflow by hand to get the archives as workflow artifacts instead (unsigned).
+
+The window updates itself from published releases: it checks at start and once a day, tells the player, and
+swaps the folder after a click. The program's version is the tag's. How it works: `app/README.md` (Updating);
+how to make the key: `RELEASE.md`.
 
 Only the new window is in the archives. PoB's classic window with LiveSync runs from a clone: LiveSync logs in with
 PoB's own OAuth client id (`pob`), which shouldn't be handed out in builds.
@@ -141,3 +191,6 @@ The source is MIT, like upstream. `oozextract` (used in `app/gameart/src/oodle.r
 port of `ooz`, which is GPL-3.0-or-later, so built copies of `path-of-slop.exe` are distributed under the
 GPL-3.0-or-later, with the licence text and the source link in every release. Replacing the decoder would make
 builds MIT again: it is one function and one line in `app/gameart/Cargo.toml`.
+
+The integration also removes the old Soul Extraction Decay override and Shock and Awe level rewrite. Upstream now
+handles both. The parser cache is invalidated for the fork's trap modifiers as well as its passive modifiers.

@@ -15,12 +15,36 @@ It holds three pieces:
 
 What it does today:
 
-- **Opens builds** from the folders PoB saves to, from a build file anywhere, or from a pasted build code.
-  The build the tests use is always listed as "Sample build".
+- **Manages builds as PoB's build list does.** The Builds button opens the builds in the folders PoB saves to,
+  drawn like the game's character select: each build with its class art, level and class. New, New Folder,
+  Copy, Rename and Delete; sorting by name, class, last edited or level; a search that also takes PoB's
+  `class:` filter and looks in the folders inside; folders, with the path ("Builds ▸ League") to go back up.
+  A build or folder moves by dragging it onto a folder or onto the path, or with `Ctrl+X` and `Ctrl+V`. Files
+  and folders are named and placed as PoB's own window does it, so each window sees what the other made.
+  Delete asks first and sends to the recycle bin. Builds also open from a build file anywhere or from a pasted
+  build code. The build the tests use is always listed as "Sample build".
+- **Sets the class, ascendancy and level** of the open build, in the top bar, as PoB's top bar does: a class
+  change that would cut the tree off asks whether to reset the tree or connect a path to the new start, as PoB
+  asks. A new build (New) is PoB's empty build, at level 1 without an ascendancy.
+  A link pasted there works too: a link to any site PoB's Import tab knows (pobb.in, pob.codes, poe.ninja,
+  Maxroll's Path of Building links, poe2db, Pastebin, Rentry), or a page that links to one build on such a site
+  or shows its code, such as a Maxroll build guide with a "Path of Building" button. The build is downloaded
+  only then. Mobalytics pages and Maxroll's planner hold no Path of Building code, and the window says so and
+  what to paste instead.
+- **Opens the game's build planner files** (`.build`, JSON), from a file or pasted into the code box. One file is
+  one build: class and ascendancy (matched by name, ignoring case), passives with their weapon sets, skill
+  groups with supports, and items on their slots (read from the file's item text: all mods become explicit
+  mods). Anything PoB can't take (a gem, ascendancy, passive or item it doesn't know, a passive that doesn't
+  connect to the class) is shown after opening and written into the build's Notes. A guide of several files
+  (stages) opens one file at a time; making loadouts of them is not done. The work is `buildfile` in
+  `src/Ext/Engine/BuildFile.lua`; the Rust side hands the file to it and loads the XML it returns.
 - **Keeps the build's numbers in view.** The Stats pane is PoB's sidebar of stats, with the main skill above
   it and, for DPS, life, energy shield, mana and effective HP, the change against the build as it was opened.
-- **Shows the parts of the build side by side.** The window is a workspace of seven panes: Stats, Gear, Tree,
-  Skills, Best next nodes, Calcs and Config. The first arrangement is chosen from the width of the window.
+  When PoB splits the main skill into parts (Hexblast's "Curse at least half expired", a secondary explosion),
+  "Skill part" under the main skill lists them by name, as PoB's sidebar does; choosing one recalculates the
+  build, the Calcs pane included, and is saved with the build as PoB saves it.
+- **Shows the parts of the build side by side.** The window is a workspace of eight panes: Stats, Gear, Tree,
+  Skills, Best next nodes, Calcs, Config and Stash. The first arrangement is chosen from the width of the window.
   Stats starts as a column on the left. On the widest screens every other pane has its own column too; with
   less room panes stack (the tree over the skills, the calcs over the config) and then share a box as tabs.
   The tree starts in a box of its own. Best next nodes starts closed, also from a saved arrangement: it is
@@ -41,24 +65,34 @@ What it does today:
   engines: only where the panes are changes. A layout keeps its own panes, box sizes, tabs, floating boxes
   and pop-out windows. Switching closes the pop-outs of the layout you leave and opens those of the one you
   enter. Two layouts come with the app. **Workspace** is the arrangement above, chosen by the window's width.
-  **PoB classic** is PoB's own window: Stats is a column on the left, and Tree, Skills, Gear, Calcs and
+  **PoB classic** is PoB's own window: Stats is a column on the left, and Tree, Skills, Gear, Stash, Calcs and
   Config share one big box as tabs, in that order, with Best next nodes as a tab after them that starts
-  closed. Only the arrangement copies PoB; the look is still the game's. "+" at the end of the tabs adds a
+  closed. "+" at the end of the tabs adds a
   layout copied from the one in use. A tab's menu (right click, or the dots on the tab in use; double click
   renames) renames, duplicates, resets (back to the arrangement it came with) or deletes it. Deleting one of
   the two that come with the app asks first, and the last layout can't be deleted. The Layout menu acts on the
   layout in use. The layouts and the one in use are saved and come back when the app starts. An arrangement
   saved before there were layouts becomes the Workspace layout.
+- **Has PoB's own window too.** "New UI | PoB UI" in the top bar switches between the panes and Path of
+  Building's own window, which then fills everything under the top bar. It is PoB's real window, drawn by
+  PoB's Lua in the first engine, so it looks and works like PoB: its tabs, sidebar, tree, popups and keys
+  (`Ctrl+Z` is PoB's own undo there). An edit made in it reaches the panes, the top bar's Undo and Save as.
+  PoB's "<< Back" opens the window's Builds list, which opens a build in every engine. The panes keep their
+  places while it is shown, and it draws nothing while hidden. The choice is saved.
 - **Shows the game's own pictures.** Item art, skill icons, gem art, the frames of the game's interface and
   its Fontin fonts are read at run time from your own Path of Exile 2 install, on the same PC. None of them is
   in this repository or shipped with the app. It needs the Steam version of the game (the standalone client
   keeps its files in one `Content.ggpk`, which can't be read yet); if the app doesn't find the install, set
-  `POE2_PATH` to the folder the game is in. Without the game every pane falls back to a text look and the app
-  still works.
+  `POE2_PATH` to the folder the game is in. On a Mac it also looks in `~/Library/Application Support/Path of
+  Exile 2`, where the Mac client is expected to keep the game, as Path of Exile 1's does (not checked on a Mac
+  yet). Without the game every pane falls back to a text look and the app still works.
   The tree's own artwork is PoB's, from its `src/TreeData/`, and doesn't need the game.
 - **Draws the passive tree with the game's artwork**, the way PoB draws it: node icons and frames, the
   connections, class and ascendancy art, jewels in their sockets. Drag to move, wheel to zoom, `/` to search
   node names and text.
+- **Switches between saved passive trees.** When a build has more than one, the Tree list in the tree's
+  toolbar selects one by name. Switching updates the tree and every pane, and keeps each tree's edits and
+  jewels. Undo and redo start again when switching. Save As keeps every tree and the selected one.
 - **Puts the build's ascendancy in the middle of the tree.** Once the build has an ascendancy, its nodes are
   drawn in the centre circle and the other ascendancies are hidden.
 - **Ranks nodes by what they would add when asked** (PoB's node power, like its "Show Node Power"). It is off
@@ -78,15 +112,39 @@ What it does today:
 - **Edits the tree**: click a node to allocate it with the path to it, click an allocated node to remove it and
   what only it connects. Str/Dex/Int above the tree sets what the "+5 to any Attribute" nodes on a new path
   become.
-- **One undo history.** Tree edits, gem edits and configuration changes share one history: Undo (`Ctrl+Z`) and
-  redo (`Ctrl+Y` or `Ctrl+Shift+Z`) step through them in the order they were made. Reset goes back to the build
-  as opened.
+- **One undo history.** Tree edits, gem and skill group edits, item edits, the main skill and its part, configuration changes and the class,
+  ascendancy and level share one history: Undo (`Ctrl+Z`) and redo (`Ctrl+Y` or `Ctrl+Shift+Z`) step through
+  them in the order they were made. Reset goes back to the build as opened.
 - **Gear**: the build's equipment as the game's inventory. The paper doll shows both weapon sets (the one PoB's
   calculation uses is marked), each item's art at its own size on a slot tinted by its rarity, rune sockets,
   the flasks and charms (a charm beyond the slots the belt gives is shown locked) and the tree's jewel sockets.
   Pointing at an item previews it and a click pins it. The tooltip is the game's frame around PoB's own tooltip
-  text, ending with what the build would gain or lose without the item ("Without it" and "With it"). Items can
-  be looked at, not changed.
+  text, ending with what the build would gain or lose without the item ("Without it" and "With it"). Items are
+  put in from the Stash: while an item from it is held, the slots it can go in are lit.
+- **Stash**: the build's items, PoB's uniques, PoB's rare templates and the items shared between builds, as tabs
+  of the game's stash. Every tab is a list with a row per item: its picture, its name in its rarity's colour, its
+  base and the slot it goes in. A narrow pane leaves out the slot, then the base. Only the rows in sight are drawn,
+  so a list has no limit. The tabs have PoB's own filters, search and sorting (the uniques also by what a stat
+  of the build would be with each, worked out across the engines), and the build's tab has PoB's loadout filter, Sort, Del Unused and Del All. Pointing at an item shows
+  PoB's tooltip with what equipping it would change in each slot it fits, asked for once the pointer stays on
+  it. To equip an item: click it to pick it up and click a lit slot of the Gear pane, drag it onto one, or
+  Ctrl+click it as in PoB (Ctrl+Shift+click: the second ring slot). A picked-up item can also be added to the
+  build without equipping it, shared, or deleted. Undo takes any of it back. The shared items are the ones in
+  PoB's own `Settings.xml` (in `Documents/Path of Building (PoE2)/`, or PoB's own folder when only that one
+  has settings), so PoB's window has the same ones.
+- **Item viewer**: PoB's item viewer (the right half of its Items tab) and its windows, in a window of the game's
+  look over the app. "Craft item…" in the Stash's build tab opens PoB's Craft Item window (rarity, name, type, and
+  the base with its tooltip); "Create custom…" opens PoB's text window, which reads an item's text with PoB's
+  parser; Ctrl+V anywhere outside a text field does the same with an item copied in the game (Ctrl+C on it there).
+  "Edit…" on the item shown in the Gear pane, or on an item picked up in the Stash, opens that item. With an item
+  in it, the window has PoB's controls on the left, part by part: variants, rune sockets, Anoint… and Corrupt…,
+  quality, catalyst, runes (with their pictures), the affixes of a crafted item with each one's tier and roll,
+  custom modifiers (Add modifier…, Remove) and the rolls of the other lines. On the right is PoB's tooltip for the
+  item, with what equipping it in each slot would change; a click on a line switches it off and on, as in PoB. A
+  list shows PoB's tooltip for the choice under the pointer (an affix: what adding it would give; a base: the
+  base). The lines PoB can't read are listed under the tooltip: they count for nothing. "Add to build" (or "Save"
+  for an item of the build, which puts it back in its place) and "Equip in …" are one edit each, undone with the
+  others. "Edit text…" opens PoB's text window for the item.
 - **Skills**: each skill group is a row in the style of the game's Skills panel: the skill's icon, level and
   quality, and the support gems in their sockets with the game's art. The main skill shows its DPS; "Set main"
   on another group makes it the main skill, and the sidebar and node power follow. A click on a socket opens
@@ -99,11 +157,37 @@ What it does today:
   gem at once across the engines (559 supports in about 0.2 s on 8 engines). Rank by any stat PoB's gem list
   offers, sort by tier or by change, choose the gem level the numbers are for, and hide unusable gems. A gem's
   tooltip is PoB's own. A click puts the gem in, and undo takes it back.
+- **List view of Skills and Gear**: PoB's own Skills and Items tabs, as plain text lists with no pictures, for
+  people who know PoB. Two buttons in the top bar, next to the layout tabs, switch the whole window: "Game look"
+  (pictures, the start) and "PoB look" (lists). The choice is the same in every layout, and it comes back
+  after a restart (local storage, `pob.look.v1`).
+  - Skills: the socket groups ("(Active)" for the main skill, "(Disabled)", "(FullDPS)"), with New, Delete All
+    and Delete. A click selects a group, a right-click makes it the main skill, `Ctrl` with a click switches it
+    on or off and with a right-click switches its Full DPS box. The selected group's Label, Set 1, Set 2, Enabled
+    and "Include in Full DPS", then its gems: × takes one out, the name box finds and picks a gem, Level and
+    Quality have − and +, and Enabled. The name box opens PoB's text list, names coloured by attribute (red,
+    green, blue), filtered by PoB's Gem Options box under the groups. With "Sort gems by DPS" on, the gems
+    that change the chosen stat come first, best first, with PoB's marks (green better, red worse, yellow no
+    change), from the same gem power as the gem picker; the engines only work that out while the list is open.
+  - Gear: "Equipped items:" with the Weapon Set I/II switch, then a row per slot PoB shows (weapons, armour,
+    jewellery, belt, flasks and charms with their Activate boxes, the tree's jewel sockets), each a dropdown of
+    the build's items that fit, names coloured by rarity. Items can be put into slots and taken out, not
+    created or changed. While an item from the Stash is held, the slots it can go in are tinted green, as PoB
+    tints them while an item is dragged, and a click or a drop there puts it in.
+  - Hovering a gem or an item, in a row or in an open list, shows the game's tooltip, then PoB's differences:
+    "Selecting this gem will give you:" or "Equipping this item in Gloves will give you:", each stat with its
+    change and percentage, green when better and red when worse. `Ctrl+D` hides and shows the differences.
+  - The lists follow PoB's look on purpose: its font, its colours, black boxes with grey frames. Panes in list
+    view fetch and decode no pictures; only a tooltip shows the game's frame.
 - **Calcs**: the sections of PoB's Calcs tab, with a filter and sections that open and close.
 - **Config**: the options of PoB's Configuration tab that apply to the build (the enemy, charges, conditions,
   quest rewards), shown by PoB's own rules, with a filter and a switch that shows only the options that were
   changed. Changing one recalculates the build; a gold mark shows what differs from PoB's default.
-- **Saves the result** ("Save as...") as a normal build file that PoB opens.
+- **Saves the result** as a normal build file that PoB opens. Save (`Ctrl+S`) writes the open build to its
+  file; a build without one (new, imported, the sample) asks for a name and a folder, as PoB's Save does.
+  "Save as..." writes it anywhere. A `*` after the name means changes not saved yet. Before such a build is
+  replaced (opening another, New, importing) the window asks whether to save it, as PoB does. Renaming or
+  moving the open build's file keeps it open under the new name; deleting it keeps it open with no file.
 
 While node power is on, the whole tree is ranked again after every change. On the PC below that takes about
 0.75 s for the combined view and 1.7 to 2.4 s for a single stat with per-point values, with 8 engines.
@@ -113,6 +197,11 @@ While node power is on, the whole tree is ranked again after every change. On th
 Needs Rust (`winget install Rustlang.Rustup`), Node.js, and WebView2, which Windows 11 has. LuaJIT and the
 `lua-utf8` module are compiled as part of the Rust build (`app/engine/build.rs`), which needs a C compiler:
 the MSVC build tools on Windows, `gcc` and `make` on Linux. Nothing else has to be installed.
+
+On a Mac (Apple silicon): the Xcode Command Line Tools (`xcode-select --install`, for the C compiler and
+`make`), Rust from [rustup.rs](https://rustup.rs) and Node.js. The window uses the system's WebKit. The
+commands are the same; `npm run app:build` makes the bare program, `app/target/release/path-of-slop`. The
+`Path of Slop.app` that testers get is made by the release workflow (see `FORK.md`, Releases).
 
 ```
 cd app
@@ -125,12 +214,40 @@ For the game's pictures the game has to be installed on the same PC (see above);
 when it is the Steam version in a Steam library.
 
 The first run compiles for a few minutes. The program has to stay inside this checkout: it finds PoB's `src/`
-and `runtime/` by walking up from its own folder (or set `POB_ROOT`). `POB_ENGINES=4` sets the number of engines
+and `runtime/` by walking up from its own folder (or set `POB_ROOT`). In the macOS app they are inside
+the app, in `Contents/Resources`. `POB_ENGINES=4` sets the number of engines
 node power and gem power use (see "Engines on demand" below).
 
 The window keeps its own data in `%LOCALAPPDATA%\io.github.aleynikovich.pathofslop`: the saved arrangement and
-preferences (in the web view's storage) and the cache of the game's pictures (`gameart\`). Builds stay where
-PoB keeps them.
+preferences (in the web view's storage), the cache of the game's pictures (`gameart\`) and the update setting
+(`updates.json`). Builds stay where PoB keeps them. None of this is in the program's folder, so an update
+never touches it. On a Mac the cache is in
+`~/Library/Caches/io.github.aleynikovich.pathofslop/gameart` and web view storage is under `~/Library/WebKit`.
+
+### Updating
+
+A release copy of the window updates itself, the way PoB's own updater does:
+
+- **It checks** GitHub for a newer release once when the window starts and then at most once a day while it
+  stays open (a timer, nothing in between). Only published releases count: drafts and pre-releases don't. The
+  small `v0.3.0` at the right of the top bar opens a menu with "Check for updates now" and "Check for updates by
+  itself"; the second turns the checks off (saved in `updates.json`).
+- **It asks first.** A newer release shows "Path of Slop slop-v0.3.0 is out" in the top bar, with a link to the
+  release notes and an Update button. Nothing is downloaded before that click.
+- **It downloads, checks and unpacks** the archive for this system next to the program's folder (`Path of Slop.new`).
+  The archive must match the size and SHA-256 in the release's `update-manifest.json` and carry a minisign
+  signature from the key in `src-tauri/update-key.pub`. One that doesn't is deleted and never unpacked.
+- **"Restart to update"** stops the engines (they run from the same program file), copies the program to a temp
+  folder and exits. The copy renames the folder to `Path of Slop.old` and the new one into its place, starts
+  the new program and deletes `.old`. If a rename or the start fails, it puts the old folder back and starts that
+  one, and the window says so. A failed or interrupted update leaves the version that was running.
+- **Builds and settings stay.** Builds are in Documents, the window's data in the app data folder. PoB's
+  `src/Builds` and `src/Settings.xml` (only there if PoB runs from the folder) are copied into the new one.
+
+The program knows its version from `src-tauri/Cargo.toml`; the release workflow stamps the tag's version in
+(`tools/stamp_version.py`). A copy run from a checkout or `target/` is never updated. Until the real key is in
+`src-tauri/update-key.pub` (it is a placeholder), the updater is off and says so in that menu.
+`src-tauri/src/updater.rs` has the code and its tests; `panels/UpdateNotice.tsx` the notice.
 
 #### On Linux (in progress, issue #2)
 
@@ -145,28 +262,41 @@ Rust, it needs:
 LuaJIT and `lua-utf8` need no installing: they are built into the program (see above). Then `npm install` and
 `npm run app` as above.
 
+Checking the window on Linux needs no window of your own: `app/tools/window-shot` draws it on a hidden X
+display (Xvfb) and saves a picture at each width you ask for, and `app/tools/window-drive` drives it over
+WebDriver, which also works there. Both need a few packages; each says which when they are missing. Neither
+uses your own screen. `window-shot` gives the window a fresh data folder of its own each run; `window-drive`
+uses your real one, so it opens your own build and arrangement (`--forget-layouts` drops the arrangement).
+
 ### How it is built
 
 - `src-tauri/` (Rust) is the program. `main.rs` holds the commands the window can send; `session.rs` owns the
   engine pool and the open build, starts and stops the other engines (`idle.rs` is the timer) and lets one request at the engines at a time (a node preview goes to
   one engine and changes nothing); `builds.rs` finds builds,
-  unpacks build codes and writes build files; `art.rs` reads the tree's artwork from `src/TreeData/` and
+  unpacks build codes and writes build files; `build_files.rs` makes, copies, renames, moves and deletes
+  builds and folders, only inside the builds folders, with PoB's naming rules, and deletes through the
+  recycle bin (the `trash` crate); `character.rs` starts new builds and sets class, ascendancy and level;
+  `links.rs` downloads the build behind a pasted link using PoB's site list; `art.rs` reads the tree's artwork from `src/TreeData/` and
   unpacks it; `gameart.rs` serves the game's pictures and fonts (see below); `popout.rs` makes the pop-out
-  windows (see below).
+  windows (see below); `updater.rs` updates the program from GitHub releases (see Updating).
 - `src/` (TypeScript, React) is the window. `tree/renderer.ts` draws the tree with WebGL and handles the
   pointer; `tree/art.ts` puts PoB's texture files on the graphics card as they are (they are compressed
   textures already), and its PNG and WebP pictures once the browser has decoded them (the 1.0 tree has only WebP); `tree/model.ts` ranks the nodes; `panels/` is everything around the tree, one file for
   each pane, with the larger ones also having a folder (`GearPane.tsx` with `panels/gear/`, `SkillsView.tsx`
-  with `panels/skills/`, `GemPicker.tsx` with `panels/gempicker/`); `text/PobText.tsx` colours text that
+  with `panels/skills/`, `GemPicker.tsx` with `panels/gempicker/`, `StashPane.tsx` with `panels/stash/`, where
+  `Workbench.tsx` and `panels/bench/` hold the item viewer; `model.ts` holds the Stash's lists and choices apart from how they are drawn; the list view of Skills and Gear is
+  `panels/lists/`; the Builds list and the class, ascendancy and level controls are in `panels/buildmanager/`);
+  `text/PobText.tsx` colours text that
   carries PoB's colour codes. `gameart/` is the provider every pane gets pictures from: it asks the program
   for the art once the engines are ready, injects one style per window (the Fontin fonts and the interface
   pictures as CSS variables), and switches every pane to its text look when there is no game. `look/` holds
-  the look's stylesheets: shared, gear, skills and picker.
+  the look's stylesheets: shared, gear, skills, picker, stash and builds, and lists for the list view, which
+  copies PoB.
 - The workspace is [dockview](https://dockview.dev) (`dockview-react`, pinned to one exact version), themed
   with our own CSS in `panels/dock.css`. `panels/layout.ts` holds the table of first arrangements by width
   and PoB classic's columns; `panels/layouts.ts` holds the set of layouts, the one in use and what is saved of
-  each (local storage, `pob.layouts.v1`; the older `pob.layout.v1` is read once and becomes the Workspace
-  layout); `panels/LayoutTabs.tsx` is the tabs in the top bar; `panels/Workspace.tsx` hosts the dock, the box
+  each (local storage, `pob.layouts.v1`; the older `pob.layout.v1`
+  is read once and becomes the Workspace layout); `panels/LayoutTabs.tsx` is the tabs in the top bar; `panels/Workspace.tsx` hosts the dock, the box
   headers and the pop-outs, and switches layouts (the dock's `toJSON` saved into the layout left, `fromJSON` of
   the one entered; the pop-out windows close and open one after the other, as for any change of arrangement). The panes keep running in the main page: a pop-out window is
   `public/popout.html`, an empty page the main page draws into, so the tree keeps its renderer and its
@@ -176,7 +306,8 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   by the app, never by the page: a page's own `window.close()` leaves an empty frame behind. Tauri 2.13 also
   hangs if a window finishes closing while another is being made (both need the same lock, and making a
   window runs Windows' message loop), so `popout.rs` lets a closing pop-out finish before making the next one,
-  and puts off a close that arrives while one is being made.
+  and puts off a close that arrives while one is being made. On macOS making a window runs no message loop of
+  its own, so there is nothing to wait for there; whether the hang can happen on a Mac hasn't been checked.
 - The game's pictures: `gameart.rs` serves them to every window, pop-outs included, over a `gameart` address
   scheme (`http://gameart.localhost/` on Windows), as PNG, and serves the game's fonts as they are. The
   crate in `gameart/` finds the install (the `POE2_PATH` folder, else Steam's library folders, else what the
@@ -197,12 +328,22 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   node with position, text and artwork, the connections, what is allocated, how to reach the rest),
   `tree.alloc`, `tree.dealloc`, and `tree.preview` (what allocating or removing one node would change, for the
   tooltip). `src/Ext/Engine/Sheet.lua`: `sheet` (skills, items, the inventory, configuration, calcs),
-  `skills.main`, `config.set`. `src/Ext/Engine/Gems.lua`: `gems.catalog`, `gems.candidates`, `gems.run`,
-  `gems.tooltip` and the gem edits `skills.setGem`, `skills.gem` and `skills.removeGem`. `undo` and `redo` go
-  through one journal of the edits to the tree, the gems and the configuration
-  (`src/Ext/Engine/Journal.lua`). And `save`. A change goes to every engine that runs, so they keep holding the
-  same build and nothing is loaded again; after each change the window takes the summary, the tree state and the
-  sheet again. The list at the top of `src/Ext/Engine/Engine.lua` is the reference.
+  `skills.main`, `skills.part`, `config.set`. `src/Ext/Engine/Gems.lua`: `gems.catalog`, `gems.candidates`, `gems.run`,
+  `gems.tooltip` and the gem edits `skills.setGem`, `skills.gem` and `skills.removeGem`.
+  `src/Ext/Engine/Items.lua`: the Stash's lists `items.list`, `items.catalog`, `items.db`, `items.power`, the
+  tooltip `items.tooltip`, the edits `items.add`, `items.equip`, `items.delete`, `items.sort`, and the shared
+  items `items.shared`, `items.share`, `items.unshare`; they run the Items tab's own controls (its lists, their
+  filters and buttons, a drop on a slot, Ctrl+click). The item viewer uses `items.bench`; `items.keep` puts its item in the build. The window holds the item as PoB's `Item:BuildRaw` text and sends it with each request; the engine applies the requested viewer action and returns its text, controls and tooltip. The Gear list uses the same `items.equip` and
+  `items.tooltip`, which with a slot do what that slot's dropdown does. For the rest of the list view,
+  `src/Ext/Engine/Groups.lua` (`skills.group`, `skills.newGroup`, `skills.deleteGroup`, `skills.deleteAll`,
+  `skills.options`) and `src/Ext/Engine/Slots.lua` (`items.activate`, `items.weaponSet`) work PoB's Skills and
+  Items tabs through their own controls, and `gems.compare` gives the tooltip of a gem dropdown.
+  `src/Ext/Engine/BuildInfo.lua`: `build.new`, `build.classes`, `build.class`, `build.ascendancy` and
+  `build.level`. `undo` and `redo` go through one journal of the edits to the tree, the skills, the items, the
+  configuration and the level (`src/Ext/Engine/Journal.lua`). And `save`. A change goes to every engine that
+  runs, so they keep holding the same build and nothing is loaded again; after each change the window takes
+  the summary, the tree state and the sheet again. `src/Ext/Engine/Links.lua` answers `links.match` with PoB's supported sites and download addresses. The list at the top of `src/Ext/Engine/Engine.lua` is the
+  reference.
 - The look follows the game's own screens: its frames, fonts and pictures where there is a game to read them
   from, and near-black neutral surfaces, hairlines and dense text elsewhere. The colour comes from the game:
   its artwork in the tree and in the panes, PoB's own colours for stats, gems and item text.
@@ -384,9 +525,9 @@ on every system; only the name of the number differs, because each system counts
 | pss | `Pss`: resident with each shared page split between the processes that map it | | |
 
 "Private" is memory only that process holds: it is what the PC gets back when the engine stops, and the number to add up over engines.
-"Resident" also counts the shared libraries, which several processes map once, so it is what Task Manager's
-Working set shows and it is higher. "Lua heap" is `collectgarbage("count")` inside the engine. The Windows and macOS
-readers are written the same way but have only been run on Linux so far.
+"Resident" counts pages currently in RAM, including shared libraries. Windows private commit and macOS footprint
+can include compressed or swapped pages, so they can be higher than the resident set. "Lua heap" is
+`collectgarbage("count")` inside the engine. CI exercises the readers on Linux, Windows and macOS.
 
 Linux, i9-14900HX, release build, `witch61.xml`, 2026-12-10, MB for engine 0. The run is the whole tree in one
 engine (`--engines 1`), where one engine has all the garbage; with 8 engines each has an eighth.
@@ -461,8 +602,16 @@ Lua side (`src/Ext/Engine/`, runs inside each engine):
   tells PoB the real size of each image, which PoB's layout of the tree's connections depends on.
 - `Engine.lua` answers JSON requests: `load` a build's XML, `summary`, `save`, `power.plan`, `power.run`,
   `power.stats`, `tree`, the tree edits and `tree.preview`, `sheet` and its edits (`skills.main`,
-  `config.set`, the gem edits), `undo` and `redo`, the `gems.` requests, the `gameart.` requests, `gc`, `mem`. The
-  list is at the top of the file.
+  `skills.part`, `config.set`, the gem edits, the list view's skill group edits), `undo` and `redo`, the `gems.` requests,
+  the `items.` requests, the `build.` requests, the `gameart.` requests, `gc`, `mem`. The list is at the top of
+  the file.
+- `Screen.lua` draws PoB's own window for "PoB UI". While it draws a frame it stands in for SimpleGraphic's
+  drawing functions (images, quads, text, colour, layers, viewports) and PoB's questions about the screen
+  (size, cursor, keys held, text width, time, clipboard), and runs PoB's input callbacks with the window's
+  mouse and keys. Between frames every function is what it was. `ScreenFonts.lua` measures text with the
+  bitmap fonts PoB's own window uses (`runtime/SimpleGraphic/Fonts`), which the window paints with too
+  (`app/src/pob/`). The engines run PoB in developer mode (for its folders); "PoB UI" hides the two notices
+  that say so.
 - `Tree.lua` gives the passive tree as plain data, with the artwork PoB draws each part with and where, and
   makes the edits, with upstream's `PassiveSpec` doing the allocating, so the rules are PoB's. It also works
   out what a node would change, from PoB's own node tooltip, without touching the build. And it makes every
@@ -475,7 +624,17 @@ Lua side (`src/Ext/Engine/`, runs inside each engine):
 - `Gems.lua` lists every gem PoB knows and ranks the gems a socket could take: it puts each in the socket the
   way PoB's gem list does, reads the build's number, and takes it out again. It also edits the gems with the
   rules of PoB's gem boxes.
-- `Journal.lua` is the one undo history of tree, gem and configuration edits.
+- `Items.lua` gives the Items tab's lists (the build's items, PoB's uniques and rare templates) and tooltips,
+  and adds, equips, deletes and sorts items through the tab's own controls; it reads and writes the shared
+  items in PoB's `Settings.xml`. `Groups.lua` and `Slots.lua` work the rest of PoB's Skills and Items tabs for
+  the list view: skill groups and the Gem Options box, the flask and charm Activate boxes and the weapon set.
+- `BuildInfo.lua` starts a new build the way PoB's New does and sets the class, ascendancy and level with
+  PoB's own calls, the ones its top bar makes. The class and ascendancy are undone with the tree (PoB keeps
+  them in the tree's history); the level gets a history of its own in the journal.
+- `Journal.lua` is the one undo history of tree, skill, item, configuration and level edits. Another file can add
+  a part to it (`Journal.AddPart`). After loading a build, `Engine.lua` takes the Items tab's first undo state
+  again, once the tree's jewels are in their sockets (PoB takes it before), and after an item undo or redo the
+  journal sets the flask and charm Activate boxes from the item set (PoB's own undo leaves them).
 - `GameArt.lua` turns the game's data tables into the art map: the picture and size of each base, unique and
   rune, the Gemcutting tabs, and the supports' icons.
 - `NodePower.lua` splits node power into slices. It runs upstream's `CalcsTab:PowerBuilder` unchanged and
@@ -503,16 +662,17 @@ Rust side (`app/engine/`):
   differ and both values.
 - `worker.rs` is the engine process. The pool starts its own program again with `engine-worker` as the first
   argument, so a program that uses a pool must call `pob_engine::run_worker_if_requested()` first in `main`.
-- `cores.rs` finds the physical cores (Windows and Linux) and pins threads (Windows only so far), and holds the
-  default number of engines.
+- `cores.rs` finds the physical cores and pins threads (Windows only so far). On a Mac it counts the
+  performance cores: one engine each (see Limits).
 - `main.rs` is the `pob-engine` command line.
 
 The game's pictures (`app/gameart/`): `install.rs` finds the game, `index.rs` reads its bundle index, `bundle.rs`
 and `oodle.rs` unpack the blocks of the files asked for, `dds.rs` and `picture.rs` turn them into PNG, and
 `cache.rs` keeps what was made. Everything read from the game's files is checked before use: a damaged or
 changed file is an error, never a crash. Two tools use the crate on this PC's install: `examples/art.rs` tries
-it out, with timings, and `examples/passive_ids.rs` makes `src/Ext/Fixes/PassiveIds_1_0.lua`, the game's
-passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
+it out, with timings, and `examples/passive_ids.rs` writes the game's passive ids for a PoB tree as a Lua table.
+PoB's 1.0 tree lacked those ids until PoB 0.26.0, and a fix of the fork's put them on from that table; the tool
+is kept for a tree that comes without them.
 
 ## Tests
 
@@ -522,36 +682,80 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
   artwork), edits do what a click in PoB does, a saved build loads again with its edits, and the preview of a
   node is what PoB's tooltip says and changes nothing.
 - `spec/System/TestEngineSheet_spec.lua` (same): the sidebar, skills, items, Calcs sections and configuration
-  options are the ones PoB shows, and setting the main skill or an option does what PoB's own controls do.
+  options are the ones PoB shows, and setting the main skill, its part or an option does what PoB's own controls
+  do, with undo.
+- `spec/System/TestEngineLists_spec.lua` (same): the list view's edits of skill groups, the Gem Options, item
+  slots, flasks and the weapon set do what PoB's own controls do and are undone in order, refusals change
+  nothing, and the dropdowns' tooltips end with PoB's differences.
 - `spec/System/TestEngineGameArt_spec.lua` (same): the art map from made-up tables, and that tables which
   don't match their layout are refused.
 - `spec/System/TestEngineGems_spec.lua` (same): the rankings equal PoB's own gem list, a gem put in gives the
   number promised, gem edits do what PoB's gem boxes do, and undo and redo work across tree, gems and
   configuration.
-- `cargo test --release` in `app/` (Windows; CI runs it, `.github/workflows/slop-app.yml`): three engine
+- `spec/System/TestEngineLinks_spec.lua` (same): for a link to each site PoB's Import tab knows, the address is
+  the one PoB itself downloads, and links it doesn't know aren't matched.
+- `spec/System/TestEngineItems_spec.lua` (same): the Stash's lists and filters are PoB's, sorting the uniques by
+  a stat equals PoB's unique list, tooltips equal PoB's, adding, equipping (into a slot and with Ctrl+click),
+  deleting and sorting do what PoB's Items tab does and are undone and redone in order, and shared items are
+  read and written in a `Settings.xml` that PoB reads, with the rest of the file kept.
+- `spec/System/TestEngineCraft_spec.lua` (same): the item viewer makes the item PoB's own Craft Item window and
+  affix lists make, reads an item's text and a game paste as PoB does and lists the lines it can't read, opens an
+  item of the build and changes it, adds modifiers, anoints and corrupts, moves rolls, refuses what it can't do and
+  leaves PoB's Items tab as it was; keeping an item adds or equips it, undo and redo take it back, and a saved
+  build has the crafted item as PoB writes it.
+- `spec/System/TestEngineBuildInfo_spec.lua` (same): a new build is PoB's new build, and setting the class,
+  ascendancy and level does what PoB's top bar does, with undo and redo.
+- `cargo test --release` in `app/` (Windows, Linux and macOS; CI runs it, `.github/workflows/slop-app.yml`): three engine
   processes give the numbers of one engine, over real pipes, also after an edit; engines started later give
-  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files and the build list; which
+  the numbers of one engine too, after edits, undo and redo, and after stopping and starting again; build codes, build files, the build list and pasted links;
+  making, copying, renaming, moving and deleting builds and folders, in a temporary folder (the test empties
+  what it put in the recycle bin); which
   addresses may open a pop-out window, and the bookkeeping that keeps a closing pop-out from hanging the app;
   the `pob-gameart` crate (finding the install, the index, bundles, pictures, the cache) and the `gameart`
-  address scheme.
-- The window itself has no automated tests. It was checked by hand, driving the real window.
+  address scheme; where the shared items' `Settings.xml` is.
+- `npm test` in `app/` (vitest; CI runs it, `.github/workflows/slop-app.yml`): the window's own logic, which
+  nothing used to check. The arrangement each width starts with and where a closed pane goes back; the saved
+  layouts, including the one that came before layouts and the panes the app starts without; the ranking of
+  nodes and what the tree's search finds; the gem picker's sums, its tab order and its list of blocks. And that
+  every command the window asks for in `src/`, with the arguments it gives it, is a command the program
+  registers in `src-tauri/src/main.rs`, and the other way round: a window that asks for something else fails when
+  it is clicked and not before.
+- What the window looks like on screen is still checked by hand, with a real window:
+  - `app/tools/window-shot` takes a picture of the window at a list of widths under Xvfb (needs `xvfb`,
+    `imagemagick` and `xdotool`), for a quick look at how a change sits next to the game's own screens.
+  - `app/tools/window-drive` drives a real window over WebDriver (needs `tauri-driver` and WebKit's
+    `WebKitWebDriver`): click, hover, keys, JavaScript and screenshots, in steps given on the command line. It
+    is what says what a pane shows after a click, rather than just what it shows at the start.
 
 ## Limits
 
-- Items can be looked at but not changed or crafted. Gems can be put in, replaced and taken out, but their
-  level, quality and enabling can't be edited from the window yet. Not there yet: the breakdown behind each
+- Items can be crafted, made from text, pasted, edited, equipped, added, shared, sorted and deleted. The item
+  viewer has no item level: PoB's has none either, and doesn't limit the affixes by it ("Edit text…" can add an
+  "Item Level:" line). Its tooltips are worked out on one engine. Item sets can't be switched or edited from the
+  window. PoB's own window keeps its shared items while it runs and writes
+  them when it closes: an item shared here while PoB is open is gone once PoB closes. The list view leaves out
+  some of PoB's Skills tab: skill sets, the Corrupt and Count columns, dragging groups into another order, and
+  the S and A buttons of PoB's gem list (searching by `:tag` works). The Stash has no list view yet. Not there
+  yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, importing a character from the game, weapon set passives,
-  changing class or ascendancy, and a build's other tree specs. The build is calculated with them as saved.
+  creating, renaming or deleting tree specs. The build is calculated with them as saved.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) is calculated, but the paper doll has places
   for sets I and II only: set III's weapons are listed below it, with the tree's jewels.
 - The pictures need Path of Exile 2 installed on the same PC. The standalone (non-Steam) client's files, which
   are in one `Content.ggpk`, can't be read yet; without the game the panes show text.
 - Windows is the only platform the window has been used on. On Linux it builds, opens a build and draws the tree
-  (Ubuntu 24.04, in a container without a GPU); the rest is issue #2, macOS is issue #4.
+  (Ubuntu 24.04, in a container without a GPU); the rest is issue #2, macOS builds and passes tests in CI, but needs testing on a real Mac.
+- Closing the window does not ask about unsaved changes yet.
+- In "PoB UI", PoB's own Save, Save As, Options, links and imports into a new build still use PoB's folders and
+  the first engine only; the window's Builds list and Save as are the ways in and out. An edit made there stops
+  the extra engines until the next build is opened. Text widths follow SimpleGraphic's rules as read from its
+  font files; they were not compared with PoB's own program.
 - A node power run can't be stopped. An edit made while one is running waits for it to finish.
-- Node power and the gem picker's rankings are split across engines. Item comparisons are not.
+- Node power, the gem picker's rankings and sorting the uniques by a stat are split across engines. Item
+  comparisons (the tooltips) are not.
 - Pinning is Windows only. LuaJIT and `lua-utf8` are built into the program on every platform, so nothing has
   to be installed.
+- On a Mac one engine starts per performance core. `POB_ENGINES` can override it.
 - If upstream changes how PowerBuilder walks the tree, the slicing may stop matching. The spec catches
   that, and the nightly sync then leaves `main` alone and opens an issue.
 
@@ -560,3 +764,11 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 The code in this folder is MIT, like the rest of the source. Built copies of `path-of-slop.exe` are distributed
 under the GPL-3.0-or-later, because `oozextract` is a port of the GPL `ooz`: see `FORK.md` (Licences),
 `licenses/GPL-3.0.txt`, and `tools/notices.py`, which lists everything a build is made from.
+
+## Working fork
+
+Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. `FORK.md` records the integrated parent PRs
+and the PoB revision. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
+The old exported overlay is no longer loaded. The updater checks this fork's releases. Signed release publishing
+needs an update signing key; unattended upstream sync needs a suitable credential, as described in `RELEASE.md`
+and `.github/workflows/fork-sync.yml`.

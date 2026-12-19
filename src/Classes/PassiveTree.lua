@@ -96,7 +96,6 @@ function PassiveTreeClass:PassiveTree(treeVersion)
 	for k, v in pairs(assert(loadstring(treeText))()) do
 		self[k] = v
 	end
-	LoadModule("Ext/Fixes/Fixes").TreeRead(self) -- Path of Slop #68
 
 	self.size = m_min(self.max_x - self.min_x, self.max_y - self.min_y) * self.scaleImage * 1.1
 	
@@ -611,6 +610,21 @@ function PassiveTreeClass:ProcessNode(node)
 			end
 
 			self:ProcessStats(switchNode)
+		end
+	end
+
+	-- Cache all choices for display and search without adding their effects to modList.
+	if node.isMultipleChoiceVariant then
+		node.sd = copyTable(node.stats)
+		for _, option in ipairs(node.options) do
+			t_insert(node.sd, option.dn)
+			t_insert(node.mods, { isVariantName = true })
+			for i, line in ipairs(option.sd) do
+				if not isValueInArray(node.stats, line) then
+					t_insert(node.sd, line)
+					t_insert(node.mods, option.mods[i])
+				end
+			end
 		end
 	end
 end

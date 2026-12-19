@@ -16,7 +16,8 @@ rules in a form agents follow.
 | `src/Ext/Engine/` | The requests the engines answer (tree, sheet, gems, undo, node power) | Lua |
 | `src/Ext/LiveSync/` | Live character sync and build history, in PoB's classic window | Lua |
 | `src/Ext/Fixes/` | The fork's own fixes to PoB's calculations and data, one per issue. Upstream files call them through `Fixes.lua` | Lua |
-| `spec/System/TestEngine*`, `TestLiveSync*`, `TestSlopFix*` | Specs for the three folders above | Lua (busted) |
+| `src/Ext/Data1_0/` | Path of Exile 2 1.0's gems, skills, stat descriptions and bases, loaded over PoB's own until upstream has them. Don't edit the exported files: hand-made changes go in `Tune/` | Lua |
+| `spec/System/TestEngine*`, `TestLiveSync*`, `TestSlopFix*`, `TestSlopData*` | Specs for the four folders above | Lua (busted) |
 | everything else | Path of Building, as upstream has it | Lua |
 
 [app/README.md](../app/README.md) explains how the window and the engines work, and lists what isn't done yet.
@@ -44,7 +45,9 @@ Upstream is merged into `main` every night by `.github/workflows/fork-sync.yml`.
 
 You need Windows 10 or 11, [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) (current LTS),
 and Rust (`winget install Rustlang.Rustup`, then the default stable MSVC toolchain). Path of Exile 2 from
-Steam is optional: without it the window shows text instead of the game's pictures.
+Steam is optional: without it the window shows text instead of the game's pictures. On a Mac with Apple silicon
+it builds too: install the Xcode Command Line Tools (`xcode-select --install`), Node.js and Rust from
+[rustup.rs](https://rustup.rs) instead; the rest is the same.
 
 ```
 git clone https://github.com/Aleynikovich/path-of-slop.git
@@ -64,7 +67,9 @@ per core).
 
 - Rust: `cargo test --release --workspace` in `app/`. The game-art tests use the game when it is installed and
   pass without doing anything when it isn't.
-- TypeScript: `npm run build` in `app/` (type check, then bundle).
+- TypeScript: `npm run build` in `app/` (type check, then bundle), and `npm test` for the window's own logic:
+  the layout table, the saved layouts, the tree's ranking, the gem picker's sums, and that the commands the
+  window asks for are the ones the program answers.
 - Lua specs: with Docker running, from Git Bash at the repository root:
 
   ```
@@ -72,9 +77,12 @@ per core).
     ghcr.io/pathofbuildingcommunity/pathofbuilding-tests:latest busted --lua=luajit ../spec/System/TestEngineTree_spec.lua
   ```
 
-  Leave out the spec path to run them all (slow).
-- The window has no automated tests. Say in your pull request what you clicked through to check it.
-  [AGENTS.md](../AGENTS.md#checking-the-window) shows how to drive the window over the DevTools protocol.
+  Leave out the spec path to run them all (slow). CI runs them all, and builds the window, on every pull request,
+  so locally the specs your change touches are usually enough.
+- Nothing tests what the window looks like on screen, so look at it yourself. Say in your pull request what
+  you clicked through to check it, and put the screenshots in the pull request.
+  [AGENTS.md](../AGENTS.md#checking-the-window) shows how: two tools in `app/tools/` do it on Linux without
+  touching your desktop, and Windows still uses the DevTools protocol.
 
 CI runs the Rust tests, the type check, a licence check and all Lua specs on every pull request.
 
@@ -99,6 +107,11 @@ Assign yourself before you start, so two people don't do the same thing.
    an ultrawide monitor.
 5. Say what changed and how you checked it.
 6. If an agent wrote it, open it as a draft and mark it ready once you have read the whole diff and run it.
+7. **After a base change** (a stacked pull request moved to `main` once its base merged), GitHub can keep the
+   merge commit it built against the old base, and closing and reopening or re-running the checks tests that
+   old one. Push a new commit instead: merge `main` into the branch, or use "Update branch". GitHub then builds
+   a fresh merge commit. The checks print the commit they tested and its parents (`Print what is tested`
+   step); one parent should be the current `main`. The workflows can't force a fresh one: the merge ref is GitHub's.
 
 Commit messages: one plain sentence saying what the change does ("Show the gem's level in the picker"), with
 more detail below when it helps.

@@ -139,6 +139,16 @@ function calcs.mergeSkillInstanceMods(env, modList, skillEffect, statSet, extraS
 	end
 end
 
+-- A saved stat set may have been removed. Keep the selection used by the dropdown and future saves in sync.
+function calcs.resolveStatSetIndex(grantedEffect, selections, key)
+	local index = selections and selections[key]
+	if index and not grantedEffect.statSets[index] then
+		selections[key] = 1
+		return 1
+	end
+	return index or 1
+end
+
 -- Create an active skill using the given active gem and list of support gems
 -- It will determine the base flag set, and check which of the support gems can support this skill
 function calcs.createActiveSkill(activeEffect, supportList, env, actor, socketGroup, summonSkill)
@@ -176,7 +186,10 @@ function calcs.createActiveSkill(activeEffect, supportList, env, actor, socketGr
 		activeEffect.statSet.statSet = statSet
 		activeEffect.statSet.skillFlags = skillFlags
 	end
-	skillFlags.hit = skillFlags.hit or activeSkill.skillTypes[SkillType.Attack] or activeSkill.skillTypes[SkillType.Damage] or activeSkill.skillTypes[SkillType.Projectile]
+	-- An exported hit = false marks a part that deals no hit despite its skill types.
+	if skillFlags.hit == nil then
+		skillFlags.hit = activeSkill.skillTypes[SkillType.Attack] or activeSkill.skillTypes[SkillType.Damage] or activeSkill.skillTypes[SkillType.Projectile]
+	end
 
 	-- Process support skills
 	activeSkill.effectList = { activeEffect }
@@ -271,6 +284,10 @@ function calcs.getActiveSkillDisplayName(activeSkill)
 		elseif skillName:match("^Spectre:") then
 			return "Spectre: "..skillMinion.minionData.name
 		end
+	end
+	local context = activeSkill.activeEffect.grantedEffect.supportContext
+	if context then
+		return skillName .. " (" .. context:sub(1, 1):upper() .. context:sub(2) .. ")"
 	end
 	return skillName
 end
@@ -436,6 +453,9 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 		activeStatSet = activeEffect.statSet.statSet
 		skillFlags = activeEffect.statSet.skillFlags
 	end
+	if activeStatSet.infoMessage then
+		activeSkill.infoMessage = activeStatSet.infoMessage
+	end
 	-- Active skills granted by support gems inherit the level of the skill that support applied to.
 	local supportGrantedInheritedLevel
 	if activeEffect.gemData and activeEffect.gemData.grantedEffect.support then
@@ -447,8 +467,8 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 				-- a skill to which this specific support instance was applied.
 				for _, supportEffect in ipairs(skill.effectList) do
 					if supportEffect.grantedEffect.support and supportEffect.srcInstance == activeEffect.srcInstance then
-						supportGrantedInheritedLevel = effect.level
-						activeEffect.level = effect.level
+						supportGrantedInheritedLevel = m_max(effect.level - (effect.corruptLevel or 0), 1)
+						activeEffect.level = supportGrantedInheritedLevel
 						activeSkill.skillData.inheritsGemLevel = true
 						break
 					end
@@ -852,6 +872,9 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 	if level.attackSpeedMultiplier then
 		activeSkill.skillData.attackSpeedMultiplier = level.attackSpeedMultiplier
 	end
+	if level.additionalAttackTime then
+		activeSkill.skillData.additionalAttackTime = level.additionalAttackTime
+	end
 	if level.cooldown then
 		activeSkill.skillData.cooldown = level.cooldown
 	end
@@ -897,6 +920,11 @@ function calcs.buildActiveSkillModList(env, activeSkill)
 		end
 	end
 
+	local stagesPerProjectile = skillModList:Sum("BASE", activeSkill.skillCfg, "MaxStagesPerAdditionalProjectile")
+	if stagesPerProjectile ~= 0 then
+		local additionalProjectiles = skillModList:Sum("BASE", activeSkill.skillCfg, "ProjectileCount") * skillModList:More(activeSkill.skillCfg, "ProjectileCount") - 1
+		skillModList:NewMod("Multiplier:"..activeGrantedEffect.name:gsub("%s+", "").."MaxStages", "BASE", m_floor(additionalProjectiles * stagesPerProjectile), "Additional Projectiles")
+	end
 	if skillModList:Sum("BASE", activeSkill.skillCfg, "Multiplier:"..activeGrantedEffect.name:gsub("%s+", "").."MaxStages") > 0 then
 		skillFlags.multiStage = true
 		activeSkill.activeStageCount = m_max((env.mode == "CALCS" and activeEffect.srcInstance.skillStageCountCalcs) or (env.mode ~= "CALCS" and activeEffect.srcInstance.skillStageCount) or 1, 1 + skillModList:Sum("BASE", activeSkill.skillCfg, "Multiplier:"..activeGrantedEffect.name:gsub("%s+", "").."MinimumStage"))
@@ -1173,12 +1201,11 @@ function calcs.createMinionSkills(env, activeSkill)
 			level = 1,
 			quality = 0,
 		}
-		activeEffect.statSet = {
-			index = minionStatSetLookup and minionStatSetLookup[skillIndex] or 1,
-		}
-		activeEffect.statSetCalcs = {
-			index = minionStatSetLookupCalcs and minionStatSetLookupCalcs[skillIndex] or 1,
-		}
+		if env.mode == "CALCS" then
+			activeEffect.statSetCalcs = { index = calcs.resolveStatSetIndex(activeEffect.grantedEffect, minionStatSetLookupCalcs, skillIndex) }
+		else
+			activeEffect.statSet = { index = calcs.resolveStatSetIndex(activeEffect.grantedEffect, minionStatSetLookup, skillIndex) }
+		end
 		if #activeEffect.grantedEffect.levels > 1 then
 			for level, levelData in ipairs(activeEffect.grantedEffect.levels) do
 				if levelData.levelRequirement > minion.level then

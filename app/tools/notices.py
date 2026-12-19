@@ -6,7 +6,7 @@ which goes into the build next to this file.
 
     python app/tools/notices.py <output file> [<target triple>]
 
-The target is x86_64-pc-windows-msvc (the default) or x86_64-unknown-linux-gnu.
+The target is x86_64-pc-windows-msvc (the default), x86_64-unknown-linux-gnu or aarch64-apple-darwin.
 
 Run it after `npm ci` (it reads app/node_modules) with cargo on PATH.
 """

@@ -8,6 +8,8 @@
 -- Requests ("cmd"):
 --   ping                                    -> { version }
 --   load       { xml | file, name? }        -> { summary }     load a build from its XML
+--   buildfile  { json, name? }              -> { xml, name, unknowns }   a game build planner .build file as a build's XML for
+--                                                              load; what PoB can't take is in unknowns; see Ext/Engine/BuildFile.lua
 --   summary                                 -> { summary }
 --   save                                    -> { xml }         the build as PoB saves it, edits included
 --   power.plan { slices, stat? }            -> { slices = { { id, ... }, ... } }
@@ -16,15 +18,19 @@
 --   tree                                    -> { version, nodes, links, art, classStart, state }   see Ext/Engine/Tree.lua
 --   sheet                                   -> { sheet = { skills, items, inventory, config, calcs } }   see Ext/Engine/Sheet.lua
 --   skills.main  { index }                  -> { summary, state }                             the group the numbers are for
+--   skills.part  { part }                   -> { summary, state }   the part of the main skill the numbers are for,
+--                                                              counted from 1; sheet lists the parts on the main group
 --   config.set   { var, value? }            -> { summary, state }   one option of the Configuration tab
 --   sheet.state                             -> { summary, state, sheet }
 --   tree.state                              -> { state }
+--   tree.spec  { index }                    -> { summary, state }   select a saved tree; starts a new undo history
 --   tree.alloc   { id, attribute? }         -> { summary, state }   allocate a node and the path to it
 --   tree.dealloc { id }                     -> { summary, state }   deallocate a node and what hangs off it
 --   tree.undo, tree.redo                    -> { summary, state }
 --   undo, redo                              -> { summary, state }   one step back or forward through the edits to
---                                                              the tree, the skills and the configuration (Ext/Engine/
---                                                              Journal.lua); tree.undo and tree.redo are the same
+--                                                              the tree, the skills, the items and the configuration
+--                                                              (Ext/Engine/Journal.lua); tree.undo and tree.redo are
+--                                                              the same
 --   gems.catalog                            -> { gems, stats, stat }   every gem PoB knows; see Ext/Engine/Gems.lua
 --   gems.candidates { group, slot, kind?, stat?, level?, measure? }
 --                                           -> { kind, group, slot, current?, stat, measure, base, ids, canSupport }
@@ -37,12 +43,68 @@
 --   skills.setGem    { group | "new", slot, gemId, level? } -> { summary, state }   put a gem in a socket
 --   skills.gem       { group, slot, level?, quality?, enabled? } -> { summary, state }
 --   skills.removeGem { group, slot }                       -> { summary, state }
+--   gems.compare { group, slot, gemId }     -> { lines }       PoB's tooltip for a gem under the pointer in a gem box's
+--                                                              list: the gem and "Selecting this gem will give you:"
+--   skills.group  { group, label?, set1?, set2?, enabled?, fullDPS? } -> { summary, state }   a group's own boxes
+--   skills.newGroup                         -> { summary, state }   a new empty group, as PoB's "New" button
+--   skills.deleteGroup { group }            -> { summary, state }
+--   skills.deleteAll                        -> { summary, state }
+--   skills.options { sortByDPS?, sortStat?, defaultLevel?, defaultQuality?, showSupports?, showLegacy? }
+--                                           -> { summary, state }   the Gem Options box; see Ext/Engine/Groups.lua
+--   items.list    { loadout? }              -> { items, loadouts, loadout }   the build's items, as PoB's list of them
+--                                                              shows them for one choice of its loadout filter; see
+--                                                              Ext/Engine/Items.lua, also for how an item is named
+--   items.catalog { db }                    -> { items }       every unique ("unique") or rare template ("rare") PoB has
+--   items.db      { db, slot?, type?, league?, requirement?, obtainable?, searchMode?, search? }
+--                                           -> { db, names, filters, search, sorts? }   the names PoB's filters let
+--                                                              through, sorted by name, and the filters' choices
+--   items.power   { db, names, stat }       -> { stat, rows = { { name, value? } } }   the build's stat with each unique,
+--                                                              as the unique list's "Sort by" works it out
+--   items.tooltip { id | db, name | raw, slot? }  -> { lines, slots, item }   PoB's tooltip for an item of any list,
+--                                                              with what equipping it would change in each slot it
+--                                                              fits; with `slot`, as that slot's dropdown shows it
+--                                                              ("Equipping this item in <slot> will give you:");
+--                                                              changes nothing
+--   items.add     { db, name | raw }        -> { summary, state }   a copy into the build's items
+--   items.equip   { id | db, name | raw, slot?, second? }  -> { summary, state }   into a slot, or where Ctrl+click
+--                                                              (with Shift: `second`) puts it; id 0 with a slot
+--                                                              empties it, as "None" in the slot's dropdown
+--   items.activate { slot, on }             -> { summary, state }   a flask's or charm's Activate box
+--   items.weaponSet { set }                 -> { summary, state }   the Items tab's weapon set I or II
+--   items.delete  { id | unused | all }     -> { summary, state }   one of the build's items, the unused ones, or all
+--   items.sort                              -> { summary, state }   the build's items, with its list's Sort button
+--   items.shared  { file }                  -> { file, items }  the items shared between builds, in PoB's Settings.xml
+--   items.share   { file, id | db, name | raw }  -> { file, items }   adds one to them, and writes the file
+--   items.unshare { file, index, raw? }     -> { file, items }  takes one out of them, and writes the file
+--   items.bench   { raw?, id?, open?, ui?, act? | popup? | tip? }  -> { bench?, popup?, tip?, unread?, next? }
+--                                                              PoB's item viewer: crafting, an item's text, Ctrl+V, an
+--                                                              item opened to change it, and its windows (Add modifier,
+--                                                              Anoint, Corrupt); changes nothing. See Items.Bench
+--   items.keep    { raw, id?, slot? }       -> { summary, state }   the viewer's item into the build: "Add to build", or
+--                                                              "Save" for one of the build's; with `slot`, equipped there
 --   tree.preview { id }                     -> { preview }     what allocating (or deallocating) a node would
 --                                                              change, as PoB's tooltip says; changes nothing
+--   build.new                               -> { xml }         the empty build PoB's New button makes, to load into
+--                                                              every engine; replaces this engine's build
+--   build.classes                           -> { classes = { { name, ascendancies, connected }, ... }, className,
+--                                                ascendancy, level, levelAuto }   what the class and ascendancy boxes
+--                                                              offer; see Ext/Engine/BuildInfo.lua
+--   build.class  { name, tree? }            -> { summary, state }   change class; tree = "reset" or "connect" when
+--                                                              the class isn't connected to the allocated tree
+--   build.ascendancy { name }               -> { summary, state }   change ascendancy, or "None"
+--   build.level  { level } | { auto = true } -> { summary, state }   character level (Manual), or back to Auto
 --   gc                                      -> { heapMB }      full garbage collection; send it while idle
 --   mem                                     -> { heapMB }      the Lua heap as it is, nothing collected (pob-engine mem)
 --   gameart.tables                          -> { tables }      the game's data tables gameart.map reads, as <name>.datc64
 --   gameart.map  { dir }                    -> { map = { bases, uniques, runes, icons, tabs, gemTabs, supports, counts, problems } }   art and size of items, the Gemcutting window's tabs and the support icons, from those tables in dir; see Ext/Engine/GameArt.lua
+--   links.match  { links }                  -> { matches = { { index, link, site, url }, ... } }   the links PoB's Import tab
+--                                                              knows a build site for, and where each one's code downloads
+--                                                              from; see Ext/Engine/Links.lua
+--   screen.frame { width, height, x, y, keys, events, time, paste? }
+--                                           -> { frame, words, strings, images, clips, busy, edited, copy?, urls, builds, summary?, state?, sheet? }
+--                                                              one frame of PoB's own window ("PoB UI"), after its
+--                                                              input; summary, state and sheet when the input
+--                                                              edited the build. See Ext/Engine/Screen.lua
 -- Every answer has ok = true, or ok = false and error = "...".
 -- JSON has no NaN or infinity: such numbers are left out of the answer.
 --
@@ -53,12 +115,23 @@ local Sheet = LoadModule("Ext/Engine/Sheet")
 local GameArt = LoadModule("Ext/Engine/GameArt")
 local Gems = LoadModule("Ext/Engine/Gems")
 local Journal = LoadModule("Ext/Engine/Journal")
+local Groups = LoadModule("Ext/Engine/Groups")
+local Slots = LoadModule("Ext/Engine/Slots")
+local Items = LoadModule("Ext/Engine/Items")
+local BuildInfo = LoadModule("Ext/Engine/BuildInfo")
+local Links = LoadModule("Ext/Engine/Links")
+local Screen = LoadModule("Ext/Engine/Screen")
+local BuildFile = LoadModule("Ext/Engine/BuildFile")
+local TreeSpecs = LoadModule("Ext/Engine/TreeSpecs")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
 -- Every engine takes the tree's nodes in the same order, so that they all take the same of two equally short paths
 -- (Ext/Engine/Tree)
 Tree.LoadTreesSteadily(main, build)
+
+-- PoB keeps no undo for the character level; the engine does, in the same journal (Ext/Engine/BuildInfo)
+Journal.AddPart("level", BuildInfo.LevelHistory)
 
 local SUMMARY_STATS = {
 	"Life", "Mana", "EnergyShield", "Spirit", "SpiritUnreserved", "Armour", "Evasion", "TotalEHP",
@@ -114,6 +187,8 @@ function Engine.Summary()
 		className = build.spec.curClassName,
 		ascendancy = build.spec.curAscendClassName,
 		level = build.characterLevel,
+		-- PoB works the level out from the points spent (its Auto button), or the level was set (Manual)
+		levelAuto = build.characterLevelAutoMode,
 		allocatedNodes = allocated,
 		stats = stats,
 		-- PoB's sidebar and its warnings, line by line (Ext/Engine/Sheet)
@@ -142,6 +217,22 @@ handlers["load"] = function(request)
 		error("load needs the build's XML in 'xml' or its path in 'file'", 0)
 	end
 	launch.promptMsg = nil
+	local current = rawget(_G, "build")
+	if current then
+		-- PoB runs in developer mode here, which saves the build it closes to ~~temp~~.xml in the builds folder (and
+		-- opens an error popup, which "PoB UI" would show, when it can't). The window keeps its builds itself.
+		current.abortSave = true
+		-- What PoB's window had in focus, and its popups, belong to the build that closes. PoB keeps its build object
+		-- for the next build, focus included, so the first clicks would go to a box that is gone.
+		if current.selControl then
+			current.selControl:SetFocus(false)
+			current.selControl = nil
+		end
+		local popups = launch.main and launch.main.popups or { }
+		for index = #popups, 1, -1 do
+			popups[index] = nil
+		end
+	end
 	loadBuildFromXML(xml, request.name or "Build")
 	if launch.promptMsg then
 		-- PoB reports a build it can't load as an on-screen prompt
@@ -149,9 +240,20 @@ handlers["load"] = function(request)
 		launch.promptMsg = nil
 		error("PoB couldn't load the build: "..tostring(message), 0)
 	end
+	-- PoB takes the Items tab's first undo state while it loads the items, before the tree puts its jewels in their
+	-- sockets, so undoing the first item edit would take the jewels out. Take it again now that the build is whole.
+	build.itemsTab:ResetUndo()
 	Journal.Reset(build)
 	countGems()
 	return { summary = Engine.Summary() }
+end
+
+-- Not a load: it only makes the XML (in this engine's build, which the load that follows replaces)
+handlers["buildfile"] = function(request)
+	if type(request.json) ~= "string" then
+		error("buildfile needs the file's text in 'json'", 0)
+	end
+	return BuildFile.Import(request.json, request.name or "Build")
 end
 
 handlers["summary"] = function()
@@ -214,6 +316,8 @@ end
 local function withHistory(state)
 	state.canUndo = Journal.CanUndo(build)
 	state.canRedo = Journal.CanRedo(build)
+	state.activeSpec = build.treeTab.activeSpec
+	state.specs = jsonArray(TreeSpecs.List(build))
 	return state
 end
 
@@ -234,6 +338,15 @@ local function edited()
 	Journal.Note(build)
 	countGems()
 	return { summary = Engine.Summary(), state = withHistory(Tree.State(build)) }
+end
+
+handlers["tree.spec"] = function(request)
+	requireBuild()
+	if TreeSpecs.Select(build, request.index) then
+		-- The old tree's undo states belong to that tree. Its edits remain in its spec.
+		Journal.Reset(build)
+	end
+	return edited()
 end
 
 handlers["tree.alloc"] = function(request)
@@ -278,6 +391,12 @@ handlers["skills.main"] = function(request)
 	return edited()
 end
 
+handlers["skills.part"] = function(request)
+	requireBuild()
+	Sheet.SetSkillPart(build, request.part)
+	return edited()
+end
+
 handlers["config.set"] = function(request)
 	requireBuild()
 	Sheet.SetConfig(build, request.var, request.value)
@@ -286,6 +405,34 @@ end
 
 handlers["undo"] = handlers["tree.undo"]
 handlers["redo"] = handlers["tree.redo"]
+
+-- Not an edit: the engines all load the XML afterwards
+handlers["build.new"] = function()
+	return { xml = BuildInfo.NewXML() }
+end
+
+handlers["build.classes"] = function()
+	requireBuild()
+	return BuildInfo.Classes(build)
+end
+
+handlers["build.class"] = function(request)
+	requireBuild()
+	BuildInfo.SetClass(build, request.name, request.tree)
+	return edited()
+end
+
+handlers["build.ascendancy"] = function(request)
+	requireBuild()
+	BuildInfo.SetAscendancy(build, request.name)
+	return edited()
+end
+
+handlers["build.level"] = function(request)
+	requireBuild()
+	BuildInfo.SetLevel(build, request.level, request.auto)
+	return edited()
+end
 
 handlers["gems.catalog"] = function()
 	requireBuild()
@@ -331,6 +478,136 @@ handlers["skills.removeGem"] = function(request)
 	return edited()
 end
 
+-- Not an edit: the build stays as it is. The numbers are a calculation of the build with the gem in the socket
+handlers["gems.compare"] = function(request)
+	requireBuild()
+	local lines = Sheet.GemCompareTooltip(build, Gems.Compare(build, request))
+	if not lines then
+		error("PoB has no tooltip for the gem "..tostring(request.gemId), 0)
+	end
+	return { lines = lines }
+end
+
+handlers["skills.group"] = function(request)
+	requireBuild()
+	Groups.Edit(build, request.group, { label = request.label, set1 = request.set1, set2 = request.set2, enabled = request.enabled, fullDPS = request.fullDPS })
+	return edited()
+end
+
+handlers["skills.newGroup"] = function()
+	requireBuild()
+	Groups.New(build)
+	return edited()
+end
+
+handlers["skills.deleteGroup"] = function(request)
+	requireBuild()
+	Groups.Delete(build, request.group)
+	return edited()
+end
+
+handlers["skills.deleteAll"] = function()
+	requireBuild()
+	Groups.DeleteAll(build)
+	return edited()
+end
+
+handlers["skills.options"] = function(request)
+	requireBuild()
+	Groups.SetOptions(build, request)
+	return edited()
+end
+
+handlers["items.list"] = function(request)
+	requireBuild()
+	return Items.List(build, request.loadout)
+end
+
+handlers["items.catalog"] = function(request)
+	requireBuild()
+	return Items.Catalog(build, request.db)
+end
+
+handlers["items.db"] = function(request)
+	requireBuild()
+	return Items.Db(build, request)
+end
+
+-- Not an edit: the build stays as it is
+handlers["items.power"] = function(request)
+	requireBuild()
+	return Items.Power(build, request)
+end
+
+-- Not an edit either: the numbers are a calculation of the build with the item in a slot
+handlers["items.tooltip"] = function(request)
+	requireBuild()
+	return Items.Tooltip(build, request)
+end
+
+handlers["items.add"] = function(request)
+	requireBuild()
+	Items.Add(build, request)
+	return edited()
+end
+
+-- The Stash's drop and Ctrl+click, and the list view's slot dropdowns
+handlers["items.equip"] = function(request)
+	requireBuild()
+	Items.Equip(build, request)
+	return edited()
+end
+
+handlers["items.activate"] = function(request)
+	requireBuild()
+	Slots.Activate(build, request.slot, request.on)
+	return edited()
+end
+
+handlers["items.weaponSet"] = function(request)
+	requireBuild()
+	Slots.WeaponSet(build, request.set)
+	return edited()
+end
+
+handlers["items.delete"] = function(request)
+	requireBuild()
+	Items.Delete(build, request)
+	return edited()
+end
+
+handlers["items.sort"] = function()
+	requireBuild()
+	Items.Sort(build)
+	return edited()
+end
+
+-- The shared items are PoB's, not the build's: these change no build and go into no undo history
+handlers["items.shared"] = function(request)
+	return Items.Shared(request.file)
+end
+
+handlers["items.share"] = function(request)
+	requireBuild()
+	return Items.Share(build, request)
+end
+
+handlers["items.unshare"] = function(request)
+	return Items.Unshare(request)
+end
+
+-- Not an edit: the window holds the item, and the build stays as it is
+handlers["items.bench"] = function(request)
+	requireBuild()
+	return Items.Bench(build, request)
+end
+
+handlers["items.keep"] = function(request)
+	requireBuild()
+	Items.Keep(build, request)
+	return edited()
+end
+
 handlers["sheet.state"] = function()
 	requireBuild()
 	local answer = edited()
@@ -361,6 +638,25 @@ end
 
 handlers["gameart.map"] = function(request)
 	return { map = GameArt.Map(request.dir) }
+end
+
+-- Links to builds: needs no build. The host downloads what PoB's list says.
+handlers["links.match"] = function(request)
+	if type(request.links) ~= "table" then
+		error("links.match needs a list of links in 'links'", 0)
+	end
+	return { matches = jsonArray(Links.MatchAll(request.links)) }
+end
+
+handlers["screen.frame"] = function(request)
+	requireBuild()
+	local answer = Screen.Frame(request)
+	if answer.edited then
+		-- Into the journal, and the build as the new panes show it
+		local after = handlers["sheet.state"]()
+		answer.summary, answer.state, answer.sheet = after.summary, after.state, after.sheet
+	end
+	return answer
 end
 
 -- Takes one JSON request, returns one JSON answer (a single line). Never raises.

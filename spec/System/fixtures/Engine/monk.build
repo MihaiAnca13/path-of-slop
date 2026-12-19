@@ -1,0 +1,39 @@
+{
+  "name": "Test Monk Guide",
+  "ascendancy": "invoker",
+  "author": "Fixture",
+  "description": "Written by hand for the specs.",
+  "passives": [
+    "attack_speed25",
+    { "id": "evasion_and_energy_shield1", "weapon_set": 1 },
+    "intelligence3",
+    "intelligence3",
+    "attack_speed27",
+    "no_such_node99",
+    "dexterity102"
+  ],
+  "skills": [
+    { "id": "Metadata/Items/Gems/SkillGemNotARealGem", "support_skills": [] },
+    {
+      "id": "Metadata/Items/Gems/SkillGemKillingPalm",
+      "level_interval": [1, 12],
+      "support_skills": [
+        "Metadata/Items/Gems/SupportGemDeadlyPoisonTwo",
+        { "id": "Metadata/Items/Gems/SupportGemNoSuchSupport" }
+      ]
+    }
+  ],
+  "inventory_slots": [
+    {
+      "inventory_id": "Ring1",
+      "slot_x": 0,
+      "additional_text": "<rgb(255, 255, 119)>{<b>{Fixture Loop\nIron Ring}}\n<rgb(136, 136, 255)>{+10 to maximum Life}\n<rgb(136, 136, 255)>{+12% to Fire Resistance}"
+    },
+    {
+      "inventory_id": "Helm1",
+      "slot_x": 0,
+      "additional_text": "<red>{Odd Hat\nNo Such Base}\n{+5 to Strength}"
+    },
+    { "inventory_id": "Cape9", "slot_x": 0, "additional_text": "x\ny" }
+  ]
+}

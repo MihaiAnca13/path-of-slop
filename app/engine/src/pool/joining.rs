@@ -286,6 +286,24 @@ impl Pool {
         }
     }
 
+    /// How many pieces to cut other work into, so that it is shared as [`Pool::share_as_engines_join`] shares it: one
+    /// per engine when none is starting, otherwise enough for the engines that join late to find some left.
+    pub fn work_slices(&self) -> usize {
+        if self.joining.starting.is_empty() {
+            self.len().max(1)
+        } else {
+            self.capacity * SLICES_PER_ENGINE
+        }
+    }
+
+    /// Hands each of `requests` to whichever engine is free first, as node power and gem power do: engine 0 starts at
+    /// once, and engines that are starting take a share as they join. `take` gets each answer with the request's
+    /// place in `requests`. For other work cut into pieces (see [`Pool::work_slices`]), such as sorting the uniques by
+    /// a stat.
+    pub fn share_as_engines_join(&mut self, requests: &[String], take: &mut dyn FnMut(usize, Value) -> Result<()>) -> Result<()> {
+        self.share_out(requests, &mut |slice, answer, _, _| take(slice, answer))
+    }
+
     /// Hands the requests in `slices` to the engines, the next to whichever is free first, engine 0 first and the
     /// engines that join on the way included. `take` gets each answer with the slice's number, the time spent on it
     /// and the number of engines now working.

@@ -2,6 +2,7 @@
 
 use crate::builds;
 use crate::idle::{IdleTimer, Signal};
+use base64::Engine as _;
 use pob_engine::{find_pob_root, Error, GemOptions, GemRow, Pool, PoolConfig, PowerMax, PowerNode, PowerOptions, PowerProgress, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -41,6 +42,9 @@ struct Loaded {
 struct Session {
     pool: Pool,
     build: Option<Loaded>,
+    /// The build was edited in PoB's own window ("PoB UI"). The other engines can't repeat such an edit, so until the next build
+    /// is loaded they stay off and engine 0 does node power and gem power alone.
+    pob_edited: bool,
 }
 
 /// A build that was just loaded into every engine.
@@ -57,6 +61,8 @@ pub struct Opened {
     /// Skill groups and equipped items: `src/Ext/Engine/Sheet.lua`.
     pub sheet: Value,
     pub load_ms: u64,
+    /// What a game build planner file named that PoB can't take; empty for any other build.
+    pub unknowns: Vec<String>,
 }
 
 /// The build after an edit.
@@ -67,6 +73,9 @@ pub struct Edited {
     pub state: Value,
     /// Skills, items, configuration and calcs as they are after the edit.
     pub sheet: Value,
+    /// A different saved tree can have different nodes, art, class and ascendancy positions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Value>,
     pub ms: u64,
 }
 
@@ -208,7 +217,7 @@ impl Shared {
     /// Starts the engines for node power and gem power that aren't running, without waiting for them: they load
     /// the build and join the work as they come up. Engine 0 does the work alone if they can't start.
     fn prepare_power(&self, session: &mut Session) {
-        if session.pool.needs_extra_engines() {
+        if session.pool.needs_extra_engines() && !session.pob_edited {
             if let Err(error) = session.pool.begin_extra_engines() {
                 eprintln!("path-of-slop: the engines for node power couldn't start: {error}");
             }
@@ -310,7 +319,7 @@ impl Shared {
                     pob_root: Some(root.to_string_lossy().into_owned()),
                     pob_version: version,
                 };
-                *lock(&self.session) = Some(Session { pool, build: None });
+                *lock(&self.session) = Some(Session { pool, build: None, pob_edited: false });
                 status
             }
             Err(error) => Status { state: "failed", engines: 0, capacity: 0, growing: false, pinned: false, boot_ms: 0, error: Some(error.to_string()), pob_root: None, pob_version: None },
@@ -322,7 +331,7 @@ impl Shared {
         status
     }
 
-    fn load(&self, name: String, path: Option<String>, xml: String) -> Result<Opened> {
+    pub(crate) fn load(&self, name: String, path: Option<String>, xml: String) -> Result<Opened> {
         let mut guard = lock(&self.session);
         let session = guard.as_mut().ok_or_else(not_ready)?;
         let began = Instant::now();
@@ -337,15 +346,51 @@ impl Shared {
         let power_stats = session.pool.request(0, &json!({ "cmd": "power.stats" }))?["stats"].take();
         let sheet = session.pool.request(0, &json!({ "cmd": "sheet" }))?["sheet"].take();
         session.build = Some(Loaded { name: name.clone(), xml });
-        Ok(Opened { name, path, summary, tree, power_stats, sheet, load_ms })
+        session.pob_edited = false;
+        Ok(Opened { name, path, summary, tree, power_stats, sheet, load_ms, unknowns: Vec::new() })
+    }
+
+    /// A game build planner file (`.build`, JSON): `buildfile` in `src/Ext/Engine/BuildFile.lua` makes a build of
+    /// it, which then loads like any other.
+    fn open_build_file(&self, name: String, json: &str) -> Result<Opened> {
+        let answer = {
+            let mut guard = lock(&self.session);
+            let session = guard.as_mut().ok_or_else(not_ready)?;
+            // The request builds in engine 0, which leaves it with a build that isn't the open one. If it fails
+            // part way, engine 0 gets the open build back so it still matches the others.
+            let open = session.build.take();
+            match session.pool.request(0, &json!({ "cmd": "buildfile", "json": json, "name": name })) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    if let Some(open) = open {
+                        session.pool.request(0, &json!({ "cmd": "load", "xml": open.xml, "name": open.name }))?;
+                        session.build = Some(open);
+                    }
+                    return Err(error.into());
+                }
+            }
+        };
+        let xml = answer["xml"].as_str().ok_or_else(|| Error::new("the engine answered without the build's XML"))?.to_string();
+        let name = answer["name"].as_str().unwrap_or(&name).to_string();
+        let mut opened = self.load(name, None, xml)?;
+        opened.unknowns = answer["unknowns"].as_array().map(|list| list.iter().filter_map(|line| line.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        Ok(opened)
     }
 
     pub fn open_file(&self, path: &Path) -> Result<Opened> {
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("build")) {
+            let json = builds::read_text(path)?;
+            let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Build").to_string();
+            return self.open_build_file(name, &json);
+        }
         let (name, xml) = builds::read_file(path)?;
         self.load(name, Some(path.to_string_lossy().into_owned()), xml)
     }
 
     pub fn open_code(&self, pasted: &str) -> Result<Opened> {
+        if pasted.trim_start().starts_with('{') {
+            return self.open_build_file("Imported build".to_string(), pasted.trim());
+        }
         self.load("Imported build".to_string(), None, builds::decode_code(pasted)?)
     }
 
@@ -357,7 +402,8 @@ impl Shared {
         let began = Instant::now();
         let summary = session.pool.load_build(&loaded.xml, &loaded.name)?;
         let mut answer = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
-        Ok(Edited { summary, state: answer["state"].take(), sheet: answer["sheet"].take(), ms: millis(began) })
+        let tree = Some(session.pool.request(0, &json!({ "cmd": "tree" }))?);
+        Ok(Edited { summary, state: answer["state"].take(), sheet: answer["sheet"].take(), tree, ms: millis(began) })
     }
 
     /// Writes the open build, with its edits, to a build file that PoB can open. Returns
@@ -401,6 +447,15 @@ impl Shared {
         self.edit_sheet(&json!({ "cmd": "skills.main", "index": index }))
     }
 
+    pub fn set_tree_spec(&self, index: u32) -> Result<Edited> {
+        self.edit_sheet(&json!({ "cmd": "tree.spec", "index": index }))
+    }
+
+    /// Chooses the part of the main skill the numbers are for, counted from 1 (the sheet lists the parts).
+    pub fn set_skill_part(&self, part: u32) -> Result<Edited> {
+        self.edit_sheet(&json!({ "cmd": "skills.part", "part": part }))
+    }
+
     /// Sets one option of PoB's Configuration tab: true or false, a number (or "" to empty the field), or the
     /// number of the choice in a list.
     pub fn set_config(&self, var: &str, value: Value) -> Result<Edited> {
@@ -408,7 +463,7 @@ impl Shared {
     }
 
     /// An edit on every engine; answers with the build as it is afterwards.
-    fn edit_sheet(&self, request: &Value) -> Result<Edited> {
+    pub(crate) fn edit_sheet(&self, request: &Value) -> Result<Edited> {
         let mut guard = lock(&self.session);
         let session = guard.as_mut().ok_or_else(not_ready)?;
         if session.build.is_none() {
@@ -419,7 +474,64 @@ impl Shared {
         // The item texts hold "removing this would give you" numbers, which differ in the last digits between
         // engines, so the sheet is asked of one engine instead of compared across all
         let mut answer = session.pool.request(0, &json!({ "cmd": "sheet.state" }))?;
-        Ok(Edited { summary: answer["summary"].take(), state: answer["state"].take(), sheet: answer["sheet"].take(), ms: millis(began) })
+        let tree = if request["cmd"] == "tree.spec" { Some(session.pool.request(0, &json!({ "cmd": "tree" }))?) } else { None };
+        Ok(Edited { summary: answer["summary"].take(), state: answer["state"].take(), sheet: answer["sheet"].take(), tree, ms: millis(began) })
+    }
+
+    /// One frame of PoB's own window ("PoB UI"), drawn by engine 0 after its input
+    /// (`src/Ext/Engine/Screen.lua`): the frame's details, and its records as bytes. When the input edited the
+    /// build, the other engines stop, since they can't repeat that edit.
+    pub fn screen_frame(&self, mut request: Value) -> Result<(Value, Vec<u8>)> {
+        let mut guard = lock(&self.session);
+        let session = guard.as_mut().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        request["cmd"] = json!("screen.frame");
+        let mut answer = session.pool.request(0, &request)?;
+        let frame = answer.as_object_mut().and_then(|fields| fields.remove("frame"));
+        let records = match frame {
+            Some(Value::String(text)) => base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| Error::new(format!("the PoB frame isn't base64: {e}")))?,
+            _ => return Err(Error::new("engine 0 answered without a frame")),
+        };
+        if answer["edited"] == json!(true) && !session.pob_edited {
+            session.pob_edited = true;
+            session.pool.stop_extra_engines();
+            self.update_status(|status| {
+                status.engines = 1;
+                status.growing = false;
+            });
+        }
+        Ok((answer, records))
+    }
+
+    /// Runs `work` with the engines while a build is open, holding them for as long as it takes.
+    pub(crate) fn with_build<T>(&self, work: impl FnOnce(&Pool) -> Result<T>) -> Result<T> {
+        let guard = lock(&self.session);
+        let session = guard.as_ref().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        work(&session.pool)
+    }
+
+    /// Runs `work` with every engine, as node power and gem power do: the engines after engine 0 start for it without
+    /// being waited for (`work` shares itself out with [`Pool::share_as_engines_join`] so that they join it), and stop
+    /// again once nothing has needed them for a while. `wanted` is asked once the engines are free: false gives up (a
+    /// newer request came in meanwhile) and answers None.
+    pub(crate) fn with_power<T>(&self, wanted: impl FnOnce() -> bool, work: impl FnOnce(&mut Pool) -> Result<T>) -> Result<Option<T>> {
+        let mut guard = lock(&self.session);
+        if !wanted() {
+            return Ok(None);
+        }
+        let session = guard.as_mut().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        self.prepare_power(session);
+        let result = work(&mut session.pool);
+        self.power_done(session);
+        result.map(Some)
     }
 
     /// One request to engine 0 that doesn't touch the build, such as `gameart.map` (see gameart.rs). Holds the
@@ -538,4 +650,61 @@ impl Shared {
     pub fn remove_gem(&self, group: u32, slot: u32) -> Result<Edited> {
         self.edit_sheet(&json!({ "cmd": "skills.removeGem", "group": group, "slot": slot }))
     }
+
+    /// Stops every engine (the update replaces the program file they run from). Waits for a request in progress.
+    pub fn stop_engines(&self) {
+        *lock(&self.session) = None;
+    }
+    /// An edit of the list view, which works PoB's Skills and Items tabs as their own controls do: `cmd` is one
+    /// of [`LIST_EDITS`] and `args` holds the request's other fields (see `src/Ext/Engine/Engine.lua`).
+    pub fn list_edit(&self, cmd: &str, args: Value) -> Result<Edited> {
+        if !LIST_EDITS.contains(&cmd) {
+            return Err(Error::new(format!("'{cmd}' isn't an edit of the list view")));
+        }
+        self.edit_sheet(&with_cmd(cmd, args)?)
+    }
+
+    /// A question of the list view that changes nothing, asked of engine 0: one of [`LIST_ASKS`].
+    pub fn list_ask(&self, cmd: &str, args: Value) -> Result<Value> {
+        if !LIST_ASKS.contains(&cmd) {
+            return Err(Error::new(format!("'{cmd}' isn't a question of the list view")));
+        }
+        let guard = lock(&self.session);
+        let session = guard.as_ref().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        let mut answer = session.pool.request(0, &with_cmd(cmd, args)?)?;
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("ok");
+        }
+        Ok(answer)
+    }
+}
+
+/// The edits of PoB's Skills and Items tabs that the list view makes: skill groups, the Gem Options box, the flask
+/// and charm Activate boxes and the weapon set. Its item slots use the Stash's commands (items.rs), which do what a
+/// slot's dropdown does.
+const LIST_EDITS: &[&str] = &[
+    "skills.group",
+    "skills.newGroup",
+    "skills.deleteGroup",
+    "skills.deleteAll",
+    "skills.options",
+    "items.activate",
+    "items.weaponSet",
+];
+
+/// The tooltips of the list view's gem dropdowns, with PoB's differences; an item's is items.rs's `item_tooltip`.
+const LIST_ASKS: &[&str] = &["gems.compare"];
+
+/// A request: `args` (an object, or null for none) with `cmd` set.
+fn with_cmd(cmd: &str, args: Value) -> Result<Value> {
+    let mut request = match args {
+        Value::Object(fields) => fields,
+        Value::Null => serde_json::Map::new(),
+        _ => return Err(Error::new("a request's arguments are an object")),
+    };
+    request.insert("cmd".into(), Value::String(cmd.into()));
+    Ok(Value::Object(request))
 }

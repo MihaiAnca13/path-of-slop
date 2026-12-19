@@ -1,5 +1,7 @@
-# Fork-only: builds the portable Windows zip and Linux tar.gz of Path of Slop.
-#  - Pushing a tag slop-vX.Y.Z makes a DRAFT GitHub release with both archives. Nothing is public until someone
+# Fork-only: builds the portable Windows zip, Linux tar.gz and macOS app of Path of Slop.
+#  - A tag build is signed (secret UPDATE_SIGNING_KEY) and gets update-manifest.json, which the program's updater reads;
+#    it fails without the secret. See RELEASE.md.
+#  - Pushing a tag slop-vX.Y.Z makes a DRAFT GitHub release with all archives. Nothing is public until someone
 #    presses Publish on it.
 #  - Running it by hand (Actions tab, any branch) keeps the archives with the run for 14 days, for testers.
 # Tags are slop-v*, never v*, so they can't collide with upstream's version tags.
@@ -19,6 +21,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # Fail now rather than after the builds: a tag without the signing key can't make a release anyone can update to
+      - name: Check the signing key is there
+        if: github.ref_type == 'tag'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::The repository secret UPDATE_SIGNING_KEY is not set, so the archives can't be signed. Make the key pair and store the secret as RELEASE.md says."
+            exit 1
+          fi
+        shell: bash
       - name: Node
         uses: actions/setup-node@v4
         with:
@@ -31,6 +44,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app
+
+      # The program's version is the tag's: the updater compares it with the newest release
+      - name: Stamp the version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: python app/tools/stamp_version.py ($env:GITHUB_REF_NAME -replace '^slop-v', '')
 
       - name: Build the program
         working-directory: app
@@ -55,6 +74,9 @@ jobs:
           # (with its DLLs and updater) runs from a clone, not from this zip
           New-Item -ItemType Directory -Force "$out\runtime" | Out-Null
           Copy-Item -Recurse runtime\lua "$out\runtime\lua"
+          # PoB's bitmap fonts: "PoB UI" measures and draws PoB's text with them
+          New-Item -ItemType Directory -Force "$out\runtime\SimpleGraphic" | Out-Null
+          Copy-Item -Recurse runtime\SimpleGraphic\Fonts "$out\runtime\SimpleGraphic\Fonts"
           Copy-Item manifest.xml, LICENSE.md, THIRD-PARTY-NOTICES.txt, app\licenses\GPL-3.0.txt $out
           @"
           Path of Slop $version
@@ -79,6 +101,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # Fail now rather than after the builds: a tag without the signing key can't make a release anyone can update to
+      - name: Check the signing key is there
+        if: github.ref_type == 'tag'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::The repository secret UPDATE_SIGNING_KEY is not set, so the archives can't be signed. Make the key pair and store the secret as RELEASE.md says."
+            exit 1
+          fi
+        shell: bash
       # Tauri 2's Linux prerequisites; the archive needs the system's WebKitGTK 4.1 at run time
       - name: Linux packages
         run: |
@@ -96,6 +129,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app
+
+      # The program's version is the tag's: the updater compares it with the newest release
+      - name: Stamp the version
+        if: github.ref_type == 'tag'
+        run: python3 app/tools/stamp_version.py "${GITHUB_REF_NAME#slop-v}"
 
       - name: Build the program
         working-directory: app
@@ -116,6 +154,9 @@ jobs:
           # The same layout as the Windows zip
           cp -r src "$out/src"
           cp -r runtime/lua "$out/runtime/lua"
+          # PoB's bitmap fonts: "PoB UI" measures and draws PoB's text with them
+          mkdir -p "$out/runtime/SimpleGraphic"
+          cp -r runtime/SimpleGraphic/Fonts "$out/runtime/SimpleGraphic/Fonts"
           cp manifest.xml LICENSE.md THIRD-PARTY-NOTICES.txt app/licenses/GPL-3.0.txt "$out/"
           cat > "$out/README.txt" <<EOF
           Path of Slop $version
@@ -137,21 +178,156 @@ jobs:
           path: dist/*.tar.gz*
           retention-days: 14
 
-  # One draft release holds both archives
+  # Apple silicon. The app is signed ad hoc only (no Apple Developer ID) and not notarised, so macOS stops it on its
+  # first start until the user allows it in System Settings: README.txt below says how.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      # Tauri's bundler puts the program in Path of Slop.app (Info.plist, icon). Bundling stays off in tauri.conf.json,
+      # so it is switched on here only.
+      - name: Build the app
+        working-directory: app
+        run: |
+          npm ci
+          npx tauri build --bundles app --config '{"bundle":{"active":true,"macOS":{"minimumSystemVersion":"11.0"}}}'
+
+      - name: Third-party notices
+        run: python3 app/tools/notices.py THIRD-PARTY-NOTICES.txt aarch64-apple-darwin
+
+      - name: Assemble the app and zip it
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#slop-v}"; else version="dev-${GITHUB_SHA:0:9}"; fi
+          out="dist/Path of Slop"
+          app="$out/Path of Slop.app"
+          mkdir -p "$out"
+          cp -R "app/target/release/bundle/macos/Path of Slop.app" "$app"
+          # PoB goes inside the app, in Contents/Resources, where the program looks for it: the same src/, runtime/lua/
+          # and manifest.xml as the other archives
+          resources="$app/Contents/Resources"
+          cp -R src "$resources/src"
+          mkdir -p "$resources/runtime"
+          cp -R runtime/lua "$resources/runtime/lua"
+          cp manifest.xml "$resources/"
+          # One ad-hoc signature over the whole app, PoB's files included: Apple silicon runs nothing unsigned, and macOS
+          # calls an app whose files don't match its signature damaged, with no way to open it
+          codesign --force --sign - "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          # The engine inside the app loads PoB from Contents/Resources
+          echo '{"cmd":"ping"}' | "$app/Contents/MacOS/path-of-slop" engine-worker --pob "$resources"
+          cp LICENSE.md THIRD-PARTY-NOTICES.txt app/licenses/GPL-3.0.txt "$out/"
+          cat > "$out/README.txt" <<EOF
+          Path of Slop $version for macOS (Apple silicon)
+
+          Drag "Path of Slop.app" to Applications and open it. Path of Building's files are inside the app.
+
+          The app isn't signed with an Apple Developer ID or notarised by Apple, so macOS stops it the first time
+          ("Apple could not verify ..."). Click Done. Then open System Settings > Privacy & Security, scroll down to
+          the message about Path of Slop, click Open Anyway and confirm with your password. After that it opens
+          normally. The button is there for about an hour after macOS stopped the app.
+          Or, in Terminal: xattr -dr com.apple.quarantine "/Applications/Path of Slop.app"
+
+          The pictures come from your own Path of Exile 2. The app looks in Steam's library and in
+          ~/Library/Application Support/Path of Exile 2. If the panes show text instead, start the app from Terminal
+          with POE2_PATH set to the game's folder (the one with Bundles2 in it):
+          POE2_PATH="/path/to/the/game" "/Applications/Path of Slop.app/Contents/MacOS/path-of-slop"
+
+          Licences: LICENSE.md (Path of Building), THIRD-PARTY-NOTICES.txt and GPL-3.0.txt.
+          Source and help: https://github.com/${GITHUB_REPOSITORY}
+          EOF
+          archive="PathOfSlop-$version-macos-arm64.zip"
+          # ditto keeps what the signature and the program need (the executable bit, the bundle as it is)
+          (cd dist && ditto -c -k --keepParent "Path of Slop" "$archive" && shasum -a 256 "$archive" > "$archive.sha256")
+          # The app as a tester unpacks it must still carry a whole signature
+          mkdir unpacked && ditto -x -k "dist/$archive" unpacked
+          codesign --verify --strict --verbose=2 "unpacked/Path of Slop/Path of Slop.app"
+          rm -rf unpacked
+
+      # Starts the app as a user would (from Finder, so it must find PoB in the app itself) and takes a picture of the
+      # screen. Only a check: the archive is kept whatever happens here.
+      - name: Start the app and take a screenshot
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          set -u
+          open "dist/Path of Slop/Path of Slop.app"
+          sleep 40
+          echo "Processes (the window and its engines):"
+          pgrep -fl "Path of Slop.app/Contents/MacOS/path-of-slop" || echo "none: the app isn't running"
+          screencapture -x dist/macos-start.png || true
+          pkill -f "Path of Slop.app/Contents/MacOS/path-of-slop" || true
+          test -f dist/macos-start.png
+
+      - name: Keep the archive with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: PathOfSlop-macos-arm64
+          path: dist/*.zip*
+          retention-days: 14
+      - name: Keep the screenshot with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-start-screenshot
+          path: dist/macos-start.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # One draft release holds the archives and the signed update manifest
   release:
     if: github.ref_type == 'tag'
-    needs: [ zip, linux ]
+    needs: [ zip, linux, macos ]
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      # No key, no release: an unsigned release would be one no window can update to. RELEASE.md says how to make it.
+      # (The build jobs check this too, to fail before the builds.)
+      - name: Check the signing key is there
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::The repository secret UPDATE_SIGNING_KEY is not set, so the archives can't be signed. Make the key pair and store the secret as RELEASE.md says."
+            exit 1
+          fi
       - name: Get the archives
         uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: PathOfSlop-*
           merge-multiple: true
+      - name: Minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      # Signs every archive, checks each signature against app/src-tauri/update-key.pub (fails if that is still the
+      # placeholder or another key), and writes dist/update-manifest.json
+      - name: Sign the archives and write the manifest
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key_file="$RUNNER_TEMP/update-signing.key"
+          (umask 077 && printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key_file")
+          UPDATE_SIGNING_KEY_FILE="$key_file" python3 app/tools/update_manifest.py dist "$GITHUB_REF_NAME"
+          rm -f "$key_file"
       # Not --generate-notes: on the first release it would list every upstream pull request ever merged
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/* --draft --title "Path of Slop ${{ github.ref_name }}" --notes "Draft - write the notes before publishing. The Linux archive needs the system's WebKitGTK 4.1 (libwebkit2gtk-4.1-0)."
+          gh release create "${{ github.ref_name }}" dist/* --draft --title "Path of Slop ${{ github.ref_name }}" --notes "Draft - write the notes before publishing. The Linux archive needs the system's WebKitGTK 4.1 (libwebkit2gtk-4.1-0). The macOS app (Apple silicon) is not signed with an Apple Developer ID and not notarised: macOS stops it on its first start, and it opens after System Settings > Privacy & Security > Open Anyway (README.txt in the zip)."

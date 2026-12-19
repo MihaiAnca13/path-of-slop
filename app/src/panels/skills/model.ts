@@ -67,7 +67,7 @@ export function initials(name: string): string {
   return short.slice(0, 4) || "?";
 }
 
-export type Line = [text: string, size: number] | false;
+export type Line = import("../../api").TipLine;
 
 /**
  * PoB's tooltip lines for a gem without what the pane shows another way: the name (the plate has it), the padding PoB

@@ -92,6 +92,10 @@ pub fn physical_core_count() -> usize {
     if cores > 0 {
         return cores;
     }
+    #[cfg(target_os = "macos")]
+    if let Some(cores) = mac_engine_cores() {
+        return cores;
+    }
     let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
     (logical / 2).max(1)
 }
@@ -103,4 +107,45 @@ pub const DEFAULT_ENGINES_MAX: usize = 8;
 /// How many engines to run when nobody says: one per physical core, at most [`DEFAULT_ENGINES_MAX`].
 pub fn default_engine_count() -> usize {
     physical_core_count().min(DEFAULT_ENGINES_MAX)
+}
+
+/// Apple silicon has fast performance cores and slower efficiency cores, and no core has two threads. Node
+/// power gives every engine an equal share and waits for the last one, so an engine on an efficiency core
+/// would hold the others up: one engine per performance core. The efficiency cores stay free for the window,
+/// macOS and the game. Not measured on a Mac yet; `POB_ENGINES` overrides it. Without that split (an Intel
+/// Mac, a virtual machine): every physical core.
+#[cfg(target_os = "macos")]
+fn mac_engine_cores() -> Option<usize> {
+    sysctl_number("hw.perflevel0.physicalcpu").or_else(|| sysctl_number("hw.physicalcpu"))
+}
+
+/// A whole number macOS reports with `sysctl`, if it is there and above 0.
+#[cfg(target_os = "macos")]
+fn sysctl_number(name: &str) -> Option<usize> {
+    use std::ffi::{c_char, c_int, c_void, CString};
+    extern "C" {
+        fn sysctlbyname(name: *const c_char, old: *mut c_void, old_len: *mut usize, new: *mut c_void, new_len: usize) -> c_int;
+    }
+    let name = CString::new(name).ok()?;
+    let mut value: i32 = 0;
+    let mut len = std::mem::size_of::<i32>();
+    // SAFETY: reads one 32-bit number into `value`, whose size `len` gives; nothing is written to the system.
+    let read = unsafe { sysctlbyname(name.as_ptr(), (&mut value as *mut i32).cast(), &mut len, std::ptr::null_mut(), 0) } == 0;
+    (read && len == std::mem::size_of::<i32>() && value > 0).then_some(value as usize)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mac_starts_one_engine_per_performance_core() {
+        let all = sysctl_number("hw.physicalcpu").expect("macOS reports its cores");
+        let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap();
+        assert!(all <= logical, "{all} cores, {logical} logical processors");
+        let engines = physical_core_count();
+        assert!(engines >= 1 && engines <= all, "{engines} engines for {all} cores");
+        assert_eq!(sysctl_number("hw.no.such.number"), None);
+        println!("{all} cores, {} performance cores, {engines} engines", sysctl_number("hw.perflevel0.physicalcpu").map_or("no".to_string(), |n| n.to_string()));
+    }
 }

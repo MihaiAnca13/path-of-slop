@@ -2,13 +2,19 @@
 --
 -- Module: ModParser1_0
 -- Patterns for lines of the 1.0 ascendancies' passives (the Shadow's Assassin and Infiltrator, the Duelist's
--- Master at Arms and Knight) that PoB's mod parser doesn't read yet. Modules/ModParser.lua calls this once, with
--- its pattern lists, while it builds them (before it anchors specialModList with ^ and $). Every pattern makes mods
--- that PoB's calculation already uses; the conditions they need are in Ext/Fixes/ConfigOptions1_0.lua.
+-- Master at Arms) that PoB's mod parser doesn't read yet. Modules/ModParser.lua calls this once, with its pattern
+-- lists, while it builds them (before it anchors specialModList with ^ and $). Every pattern makes mods that PoB's
+-- calculation already uses; the conditions they need are in Ext/Fixes/ConfigOptions1_0.lua.
+--
+-- PoB takes a line from its mod cache (Data/ModCache.lua, made by upstream's parser) before it parses it.
+-- Ext/Fixes/ModCacheLines.lua takes the lines these patterns match out of the loaded cache, and runs this file
+-- against empty lists to learn the patterns: keep everything here inside the function, working on its lists.
 --
 -- Take a pattern out when a nightly merge brings upstream's own pattern for the same line: the line then parses
--- without it, and spec/System/TestSlopAscendancy1_0_spec.lua still passes. When the file is empty, take it out
--- with its hook in ModParser.lua (the line marked "-- Path of Slop #66").
+-- without it, and spec/System/TestSlopAscendancy1_0_spec.lua still passes. The Knight's "while a single Rare or
+-- Unique enemy is in your Presence" and the Master at Arms' "Martial Weapons have 20% reduced Attribute
+-- Requirements" went that way with PoB 0.26.0. When the file is empty, take it out with its hook in ModParser.lua
+-- (the line marked "-- Path of Slop #66").
 --
 return function(lists)
 	local mod, flag = lists.mod, lists.flag
@@ -29,12 +35,6 @@ return function(lists)
 	-- Assassin "Ambush Damage": "20% increased Damage with Ambushing Skills", and the Shadow's tree nodes like it.
 	-- An Attack is Ambushing if it is used while in Stealth and breaks Stealth.
 	modTagList["with ambushing skills"] = { tag = { type = "Condition", var = "Ambushing" } }
-	-- Knight "Crusade of Justice" and "Crusade of Faith". The enemy is Rare or Unique, and the Configuration's
-	-- "# of nearby Rare or Unique Enemies", when set, is at most 1.
-	modTagList["while a single rare or unique enemy is in your presence"] = { tagList = {
-		{ type = "ActorCondition", actor = "enemy", varList = { "NearbyRareOrUniqueEnemy", "RareOrUnique" } },
-		{ type = "MultiplierThreshold", var = "NearbyRareOrUniqueEnemies", threshold = 1, upper = true },
-	} }
 	-- Infiltrator "Expert Planning": "Non-Instant Skills with Cooldowns have +1 Cooldown Use".
 	preFlagList["^non%-instant skills with cooldowns have "] = { tagList = {
 		{ type = "SkillType", skillType = SkillType.Cooldown },
@@ -76,11 +76,6 @@ return function(lists)
 		} end,
 		["%+(%d+) to maximum runic ward per (%d+) energy shield on equipped body armour"] = function(num, _, div) return {
 			mod("Ward", "BASE", num, { type = "PerStat", stat = "EnergyShieldOnBody Armour", div = tonumber(div) }),
-		} end,
-		-- Master at Arms "Manifold Master" and "Vaal Artefacts". Upstream reads "triple attribute requirements of
-		-- martial weapons" into the same mod.
-		["martial weapons have (%d+)%% reduced attribute requirements"] = function(num) return {
-			mod("GlobalWeaponAttributeRequirements", "INC", -num),
 		} end,
 		-- Master at Arms "Maraketh Artefacts": "Cold Damage from Hits also Contributes to Flammability and Ignite
 		-- Magnitudes".

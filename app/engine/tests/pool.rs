@@ -62,7 +62,13 @@ fn several_engines_give_the_numbers_of_one() {
     // Memory as the system counts it, one entry per engine process, next to the Lua heap
     let memory = three.memory().expect("each engine's memory");
     assert_eq!(memory.len(), 3);
-    assert!(memory.iter().all(|engine| engine.heap_mb > 50.0 && engine.private_mb >= engine.heap_mb && engine.resident_mb >= engine.private_mb * 0.9));
+    // Commit/footprint can include compressed or swapped pages outside the resident set. The OS counters
+    // and Lua's heap measure different things, so their relative sizes are not an invariant.
+    for engine in &memory {
+        assert!(engine.heap_mb.is_finite() && engine.heap_mb > 50.0, "{engine:?}");
+        assert!(engine.private_mb.is_finite() && engine.private_mb > 0.0, "{engine:?}");
+        assert!(engine.resident_mb.is_finite() && engine.resident_mb > 0.0, "{engine:?}");
+    }
     assert!(memory[0].pid != memory[1].pid && memory[1].pid != memory[2].pid);
     assert!(one.memory().is_err(), "engines that are threads can't be told apart");
     assert_eq!(power(&three, Some("Life"), Some(3)).nodes, power(&one, Some("Life"), Some(3)).nodes);
@@ -346,6 +352,23 @@ fn engines_join_the_work_as_they_come_up() {
     let ranking = lazy.gem_power_as_engines_join(&group, slot, &supports).expect("gem power while engines join");
     let expected = one.gem_power(&group, slot, &supports).expect("one engine ranks");
     assert_eq!((ranking.base, &ranking.rows), (expected.base, &expected.rows));
+
+    // Nor does other work shared out among them: each request is answered once, in its place
+    lazy.stop_extra_engines();
+    lazy.begin_extra_engines().expect("the others start again");
+    assert_eq!(lazy.work_slices(), 3 * 4);
+    let held = one.request(0, &json!({ "cmd": "summary" })).expect("one engine's summary")["summary"].clone();
+    let requests = vec![json!({ "cmd": "summary" }).to_string(); lazy.work_slices()];
+    let mut answered = vec![0; requests.len()];
+    lazy.share_as_engines_join(&requests, &mut |slice, answer| {
+        assert_eq!(answer["summary"], held);
+        answered[slice] += 1;
+        Ok(())
+    })
+    .expect("shared work while engines join");
+    assert!(answered.iter().all(|&count| count == 1), "{answered:?}");
+    lazy.start_extra_engines().expect("the others join");
+    assert_eq!(lazy.work_slices(), 3);
 
     // A build opened while engines start: they open it too
     lazy.stop_extra_engines();

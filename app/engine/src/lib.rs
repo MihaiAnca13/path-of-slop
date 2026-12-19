@@ -49,6 +49,7 @@ fn is_pob_root(dir: &Path) -> bool {
 
 /// Finds the PoB checkout: `explicit` if given, else the `POB_ROOT` variable, else the
 /// nearest folder above the current directory or above this program that holds PoB's `src/`.
+/// In a macOS app (`Path of Slop.app`) PoB's `src/` and `runtime/` are in `Contents/Resources`.
 pub fn find_pob_root(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = explicit {
         return if is_pob_root(dir) {
@@ -65,6 +66,11 @@ pub fn find_pob_root(explicit: Option<&Path>) -> Result<PathBuf> {
         starts.push(dir);
     }
     if let Ok(exe) = std::env::current_exe() {
+        // The program is Contents/MacOS/path-of-slop
+        #[cfg(target_os = "macos")]
+        if let Some(resources) = exe.parent().and_then(Path::parent).map(|contents| contents.join("Resources")).filter(|dir| is_pob_root(dir)) {
+            return Ok(resources);
+        }
         starts.push(exe);
     }
     for start in starts {

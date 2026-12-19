@@ -719,7 +719,7 @@ function SkillsTabClass:PasteSocketGroup(testInput)
 			end
 
 			local nameSpec, level, quality, state, count, cFlag, cLevel =
-				currentLine:match("^([ %a':]+) (%d+)/(%d+)%s*(%u*)%s+([%d%.]+)%s*(C?)([+%-]?%d*)%s*$")
+				currentLine:match("^([ %a':%-]+) (%d+)/(%d+)%s*(%u*)%s+([%d%.]+)%s*(C?)([+%-]?%d*)%s*$")
 
 			-- Ignore invalid or mismatched skillId
 			if skillId and not (self.build.data.skills[skillId] and self.build.data.skills[skillId].baseTypeName == nameSpec) then
@@ -772,6 +772,21 @@ function SkillsTabClass:PasteSocketGroup(testInput)
 			end
 		end
 		if #newGroup.gemList > 0 then
+			-- Copied groups only store names. Item skills are excluded from normal gem search.
+			local first = newGroup.gemList[1]
+			if not first.skillId then
+				local set = self:GetSocketGroupWeaponSet(newGroup)
+				for _, group in ipairs(self.socketGroupList) do
+					local gem = group.gemList[1]
+					if group.source == "Default Attack" and group["set" .. set] and gem and gem.nameSpec == first.nameSpec then
+						if first.skillId then
+							first.skillId = nil -- Ambiguous within this set.
+							break
+						end
+						first.skillId = gem.skillId
+					end
+				end
+			end
 			t_insert(self.socketGroupList, newGroup)
 			self.controls.groupList.selIndex = #self.socketGroupList
 			self.controls.groupList.selValue = newGroup
@@ -1263,7 +1278,7 @@ function SkillsTabClass:FindSkillGem(nameSpec)
 	for i, pattern in ipairs(patternList) do
 		local foundGemData
 		for gemId, gemData in pairs(self.build.data.gems) do
-			if not gemData.uniqueTriggered and (" "..gemData.name):match(pattern) then
+			if not gemData.uniqueTriggered and not gemData.grantedEffect.fromItem and not gemData.grantedEffect.fromTree and (" "..gemData.name):match(pattern) then
 				if foundGemData then
 					return "Ambiguous gem name '" .. nameSpec .. "': matches '" .. foundGemData.name .. "', '" .. gemData.name .. "'"
 				end

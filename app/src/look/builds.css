@@ -1,0 +1,416 @@
+/* The build manager (panels/buildmanager/), in the look of the game's character select: each build a character with its
+   round class art, its name in the game's title font and "Level 61 Infernalist" under it; the selected one in the
+   game's selection corners. The dialogs are the game's windows: its title bar and buttons. The class, ascendancy and
+   level controls of the top bar are at the end.
+
+   The rules of look/shared.css apply: class names that don't clash with styles.css, a `.noart` rule after each piece
+   that needs another look without the game, and flat pictures only. */
+
+/* The Builds list is wider and as tall as the window: a list of characters */
+.builds-pop {
+  width: min(600px, calc(100vw - 24px));
+  height: calc(100vh - 60px);
+}
+
+.bm {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: linear-gradient(#0e0d0b, #060606);
+}
+
+.bm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px 8px;
+}
+.bm-tools .g-btn:disabled { cursor: default; opacity: .45; }
+.bm-sort {
+  height: 24px;
+  margin-left: auto;
+  padding: 0 6px;
+  background: #0d0c0a;
+  border-color: #3a3224;
+  color: #b9ad90;
+  font: 12px var(--title);
+  letter-spacing: .03em;
+}
+
+.bm-search {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 0 10px;
+  padding: 0 12px;
+  background: var(--ui-search) 0 0 / 100% 100% no-repeat, #0d0c0a;
+}
+.bm-search:focus-within { box-shadow: inset 0 0 0 1px rgb(201 166 107 / .3); }
+.bm-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f1e8d0;
+  font: 15px var(--serif);
+}
+.bm-search input::placeholder { color: #8d8676; opacity: 1; }
+.noart .bm-search { border: 1px solid var(--line-strong); }
+
+/* Builds ▸ League ▸ …: each a place to go to, and to drop onto */
+.bm-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 12px 4px;
+  font: 14px var(--title);
+  letter-spacing: .03em;
+}
+.bm-crumb { display: inline-flex; align-items: center; gap: 2px; }
+.bm-crumb button {
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--dim);
+}
+.bm-crumb button:hover { color: var(--gold-bright); }
+.bm-crumb button.is-here { color: #e6d7b0; }
+.bm-crumb button.is-drop { border-color: var(--gold); color: var(--gold-bright); }
+.bm-sep { color: var(--faint); font-size: 11px; }
+
+.bm-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 10px 8px;
+  overflow-y: auto;
+  list-style: none;
+  outline: none;
+}
+
+/* One character: portrait, name, level and class, when it was last edited */
+.bm-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 12px;
+  margin: 4px 0;
+  padding: 6px 12px 6px 8px;
+  background: linear-gradient(90deg, rgb(33 29 22 / .92), rgb(15 13 11 / .92));
+  border: 1px solid #2a241b;
+  cursor: default;
+  user-select: none;
+}
+.bm-row:hover { border-color: #4d4130; }
+.bm-row .bm-portrait { grid-row: 1 / 3; }
+.bm-name {
+  align-self: end;
+  min-width: 0;
+  overflow: hidden;
+  color: #e8dcc0;
+  font: 17px/1.15 var(--title);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bm-sub { color: var(--faint); }
+.bm-line {
+  grid-column: 2;
+  align-self: start;
+  min-width: 0;
+  overflow: hidden;
+  color: #a99f88;
+  font: 13px/1.3 var(--serif);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bm-when {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: end;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+.bm-open {
+  grid-column: 3;
+  grid-row: 2;
+  align-self: start;
+  color: var(--gold);
+  font: 12px var(--title);
+  letter-spacing: .04em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Selected: the game's selection corners and a warmer panel */
+.bm-row.is-sel {
+  background: linear-gradient(90deg, rgb(58 47 30 / .95), rgb(24 20 15 / .95));
+  border-color: #6f5a36;
+}
+.bm-row.is-sel::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  background:
+    var(--ui-sel-tl) 0 0 / 18px 18px no-repeat,
+    var(--ui-sel-tr) 100% 0 / 18px 18px no-repeat,
+    var(--ui-sel-bl) 0 100% / 18px 18px no-repeat,
+    var(--ui-sel-br) 100% 100% / 18px 18px no-repeat;
+}
+.noart .bm-row.is-sel::after { box-shadow: inset 0 0 0 1px var(--gold); }
+.bm-row.is-open { box-shadow: inset 3px 0 0 var(--gold); }
+.bm-row.is-cut { opacity: .5; }
+.bm-row.is-drop { border-color: var(--gold); background: linear-gradient(90deg, rgb(70 56 34 / .95), rgb(30 25 18 / .95)); }
+.bm-list:focus-visible .bm-row.is-sel { border-color: var(--gold-bright); }
+
+/* The class art: a disc, as the game draws it */
+.bm-portrait {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #5d4c2e;
+  box-shadow: 0 0 0 2px #0b0a08, 0 0 0 3px #2d2518;
+  background: #0b0a08;
+}
+.bm-portrait.none {
+  display: grid;
+  place-content: center;
+  color: var(--dim);
+  font: 22px var(--title);
+}
+/* A folder (and another builds folder): a dark disc with a folder drawn in it */
+.bm-portrait.folder,
+.bm-portrait.root {
+  position: relative;
+  display: block;
+  background: radial-gradient(circle, #1d1913, #0b0a08 70%);
+}
+.bm-portrait.folder::before,
+.bm-portrait.root::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 17px;
+  width: 10px;
+  height: 4px;
+  border: 1px solid #9c8156;
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+}
+.bm-portrait.folder::after,
+.bm-portrait.root::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 21px;
+  width: 22px;
+  height: 14px;
+  border: 1px solid #9c8156;
+  border-radius: 0 2px 2px 2px;
+  background: rgb(156 129 86 / .12);
+}
+.bm-row.root .bm-name { color: var(--gold); }
+
+.bm-heading {
+  padding: 12px 4px 2px;
+  color: var(--faint);
+  font: 12px var(--title);
+  letter-spacing: .08em;
+}
+.bm-empty {
+  padding: 14px 6px;
+  color: var(--dim);
+  font: 13px/1.4 var(--serif);
+}
+.bm-empty code {
+  display: block;
+  margin-top: 4px;
+  font: 12px var(--font);
+  word-break: break-all;
+  user-select: text;
+}
+
+.bm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid #231f18;
+}
+.bm-foot .g-btn { min-width: 110px; height: 28px; font-size: 14px; }
+.bm-foot .g-btn:disabled { cursor: default; opacity: .45; }
+.bm-count { color: var(--faint); font-size: 12px; }
+
+/* --- The dialogs: the game's window, its title bar and buttons --- */
+
+.g-dialog {
+  width: min(440px, 92vw);
+  padding: 0;
+  background: #0b0a08;
+  border: 1px solid #3a3224;
+  color: var(--text);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .7);
+}
+.g-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.g-dialog-title {
+  display: grid;
+  grid-template-columns: 72px 1fr 72px;
+  height: 40px;
+  background: #16140f;
+}
+.g-dialog-title::before { content: ""; background: var(--ui-title-l) 0 0 / 100% 100% no-repeat; }
+.g-dialog-title::after { content: ""; background: var(--ui-title-r) 0 0 / 100% 100% no-repeat; }
+.g-dialog-title h2 {
+  display: grid;
+  place-content: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  background: var(--ui-title-m) 0 0 / 62px 100% repeat-x;
+  color: #e6d7b0;
+  font: 18px/1 var(--title);
+  letter-spacing: .06em;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+}
+.noart .g-dialog-title { border-bottom: 1px solid var(--line-strong); }
+.g-dialog-body { display: grid; gap: 10px; padding: 16px 20px 6px; }
+.g-dialog-text { color: #c9bfa8; font: 14px/1.45 var(--serif); }
+.g-dialog-text p { margin: 0 0 8px; }
+.g-dialog-text b { color: #e8dcc0; font-weight: 400; }
+.g-dialog-field { display: grid; gap: 4px; color: var(--dim); font: 13px var(--serif); }
+.g-dialog-field input,
+.g-dialog-field select {
+  height: 30px;
+  padding: 0 8px;
+  background: #050504;
+  border: 1px solid #3a3224;
+  border-radius: 0;
+  color: #f1e8d0;
+  font: 15px var(--serif);
+}
+.g-dialog-field input:focus,
+.g-dialog-field select:focus { border-color: var(--gold); outline: none; }
+.g-dialog-problem { min-height: 16px; margin: 0; color: var(--t-down); font-size: 12px; }
+.g-dialog-buttons { display: flex; justify-content: center; gap: 8px; padding: 8px 20px 16px; }
+.g-dialog-buttons .g-btn { min-width: 92px; height: 28px; font-size: 13px; }
+.g-dialog-buttons .g-btn:disabled { cursor: default; opacity: .45; }
+
+/* --- Class, ascendancy and level in the top bar --- */
+
+.topbar-build:has(.charbar) {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  max-width: none;
+}
+.topbar-build:has(.charbar) strong { max-width: 220px; }
+.charbar { display: flex; align-items: center; gap: 8px; }
+.cb-portrait {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #5d4c2e;
+  background: #0b0a08;
+}
+.cb-portrait.small { width: 28px; height: 28px; }
+.cb-portrait.tiny { width: 22px; height: 22px; }
+.cb-portrait.none { display: grid; place-content: center; color: var(--dim); font: 12px var(--title); }
+.cb-level { display: inline-flex; align-items: center; gap: 2px; }
+.cb-label { margin-right: 4px; color: var(--faint); font-size: 11.5px; }
+.cb-step {
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line-strong);
+  color: var(--dim);
+  line-height: 1;
+}
+.cb-step:hover:not(:disabled) { color: var(--gold-bright); border-color: var(--gold); }
+.cb-number {
+  width: 34px;
+  height: 22px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cb-auto {
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 6px;
+  background: none;
+  border: 1px solid var(--line-strong);
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.cb-auto.is-on { border-color: #6f5a36; color: var(--gold); }
+.cb-pick { position: relative; }
+.cb-drop {
+  height: 24px;
+  padding: 0 20px 0 8px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  white-space: nowrap;
+  position: relative;
+}
+.cb-drop::after { content: "▾"; position: absolute; right: 6px; color: var(--faint); }
+.cb-drop:hover:not(:disabled), .cb-drop.is-open { border-color: var(--gold); color: var(--gold-bright); }
+.cb-menu {
+  position: absolute;
+  z-index: 2;
+  top: 29px;
+  left: 0;
+  display: grid;
+  min-width: 210px;
+  max-height: 70vh;
+  padding: 4px 0;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 32px rgb(0 0 0 / .6);
+}
+.cb-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 8px;
+  background: none;
+  border: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.cb-menu button:hover { background: var(--hover); color: var(--gold-bright); }
+.cb-menu button[aria-checked="true"] { color: var(--gold); }
+.cb-note { margin-left: auto; padding-left: 12px; color: var(--faint); font-size: 11px; }
+.cb-wait { padding: 4px 12px; color: var(--faint); }
+.cb-scrim { z-index: 1; }
+
+/* Narrower windows (down to the smallest, 1100 px): the portrait and the word "Level" go first, then the − and +
+   (the arrow keys step the level in its box) and the engines' text, leaving their dot */
+@media (max-width: 1399px) {
+  .charbar .cb-portrait.small,
+  .charbar .cb-label { display: none; }
+  .topbar-build:has(.charbar) strong { max-width: 140px; }
+}
+@media (max-width: 1279px) {
+  .charbar .cb-step { display: none; }
+  .topbar:has(.charbar) .engines { font-size: 0; }
+  .topbar:has(.charbar) .engines .dot { margin-right: 0; }
+  .topbar-build:has(.charbar) strong { max-width: 120px; }
+}
