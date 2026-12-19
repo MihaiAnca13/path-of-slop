@@ -61,6 +61,8 @@ pub struct Opened {
     /// Skill groups and equipped items: `src/Ext/Engine/Sheet.lua`.
     pub sheet: Value,
     pub load_ms: u64,
+    /// What a game build planner file named that PoB can't take; empty for any other build.
+    pub unknowns: Vec<String>,
 }
 
 /// The build after an edit.
@@ -342,15 +344,50 @@ impl Shared {
         let sheet = session.pool.request(0, &json!({ "cmd": "sheet" }))?["sheet"].take();
         session.build = Some(Loaded { name: name.clone(), xml });
         session.pob_edited = false;
-        Ok(Opened { name, path, summary, tree, power_stats, sheet, load_ms })
+        Ok(Opened { name, path, summary, tree, power_stats, sheet, load_ms, unknowns: Vec::new() })
+    }
+
+    /// A game build planner file (`.build`, JSON): `buildfile` in `src/Ext/Engine/BuildFile.lua` makes a build of
+    /// it, which then loads like any other.
+    fn open_build_file(&self, name: String, json: &str) -> Result<Opened> {
+        let answer = {
+            let mut guard = lock(&self.session);
+            let session = guard.as_mut().ok_or_else(not_ready)?;
+            // The request builds in engine 0, which leaves it with a build that isn't the open one. If it fails
+            // part way, engine 0 gets the open build back so it still matches the others.
+            let open = session.build.take();
+            match session.pool.request(0, &json!({ "cmd": "buildfile", "json": json, "name": name })) {
+                Ok(answer) => answer,
+                Err(error) => {
+                    if let Some(open) = open {
+                        session.pool.request(0, &json!({ "cmd": "load", "xml": open.xml, "name": open.name }))?;
+                        session.build = Some(open);
+                    }
+                    return Err(error.into());
+                }
+            }
+        };
+        let xml = answer["xml"].as_str().ok_or_else(|| Error::new("the engine answered without the build's XML"))?.to_string();
+        let name = answer["name"].as_str().unwrap_or(&name).to_string();
+        let mut opened = self.load(name, None, xml)?;
+        opened.unknowns = answer["unknowns"].as_array().map(|list| list.iter().filter_map(|line| line.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        Ok(opened)
     }
 
     pub fn open_file(&self, path: &Path) -> Result<Opened> {
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("build")) {
+            let json = builds::read_text(path)?;
+            let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Build").to_string();
+            return self.open_build_file(name, &json);
+        }
         let (name, xml) = builds::read_file(path)?;
         self.load(name, Some(path.to_string_lossy().into_owned()), xml)
     }
 
     pub fn open_code(&self, pasted: &str) -> Result<Opened> {
+        if pasted.trim_start().starts_with('{') {
+            return self.open_build_file("Imported build".to_string(), pasted.trim());
+        }
         self.load("Imported build".to_string(), None, builds::decode_code(pasted)?)
     }
 

@@ -138,6 +138,15 @@ fn looks_like_build(xml: &str) -> bool {
     xml.contains("<PathOfBuilding")
 }
 
+/// Reads the text of a file that is small enough to be a build.
+pub fn read_text(path: &Path) -> Result<String> {
+    let size = fs::metadata(path).map_err(|e| Error::new(format!("can't read {}: {e}", path.display())))?.len();
+    if size > MAX_XML_BYTES {
+        return Err(Error::new(format!("{} is too large to be a build", path.display())));
+    }
+    fs::read_to_string(path).map_err(|e| Error::new(format!("can't read {}: {e}", path.display())))
+}
+
 /// Reads a build file.
 pub fn read_file(path: &Path) -> Result<(String, String)> {
     let size = fs::metadata(path).map_err(|e| Error::new(format!("can't read {}: {e}", path.display())))?.len();

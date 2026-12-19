@@ -199,6 +199,7 @@ export function App() {
       setFocus(null);
       setHover(null);
       setSearch("");
+      if (opened.unknowns.length) setNotice(`Opened, but PoB can't take ${opened.unknowns.length}: ${opened.unknowns.join("; ")}. They are in the build's notes.`);
       if (opened.path) localStorage.setItem(LAST_BUILD_KEY, opened.path);
     } catch (error) {
       setNotice(errorText(error));
@@ -245,7 +246,7 @@ export function App() {
   saveNow.current = manager.save;
 
   const pick = useCallback(async () => {
-    const path = await pickFile({ title: "Open a Path of Building build", multiple: false, filters: [{ name: "Path of Building build", extensions: ["xml"] }] });
+    const path = await pickFile({ title: "Open a Path of Building build", multiple: false, filters: [{ name: "Path of Building build", extensions: ["xml", "build"] }] });
     if (typeof path === "string") manager.open(path);
   }, [manager]);
 

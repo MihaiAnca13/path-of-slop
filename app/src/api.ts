@@ -401,6 +401,8 @@ export interface Opened {
   powerStats: PowerStat[];
   sheet: Sheet;
   loadMs: number;
+  /** What a game build planner file named that PoB can't take. */
+  unknowns: string[];
 }
 
 export interface Edited {

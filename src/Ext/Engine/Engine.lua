@@ -8,6 +8,8 @@
 -- Requests ("cmd"):
 --   ping                                    -> { version }
 --   load       { xml | file, name? }        -> { summary }     load a build from its XML
+--   buildfile  { json, name? }              -> { xml, name, unknowns }   a game build planner .build file as a build's XML for
+--                                                              load; what PoB can't take is in unknowns; see Ext/Engine/BuildFile.lua
 --   summary                                 -> { summary }
 --   save                                    -> { xml }         the build as PoB saves it, edits included
 --   power.plan { slices, stat? }            -> { slices = { { id, ... }, ... } }
@@ -118,6 +120,7 @@ local Items = LoadModule("Ext/Engine/Items")
 local BuildInfo = LoadModule("Ext/Engine/BuildInfo")
 local Links = LoadModule("Ext/Engine/Links")
 local Screen = LoadModule("Ext/Engine/Screen")
+local BuildFile = LoadModule("Ext/Engine/BuildFile")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -241,6 +244,14 @@ handlers["load"] = function(request)
 	Journal.Reset(build)
 	countGems()
 	return { summary = Engine.Summary() }
+end
+
+-- Not a load: it only makes the XML (in this engine's build, which the load that follows replaces)
+handlers["buildfile"] = function(request)
+	if type(request.json) ~= "string" then
+		error("buildfile needs the file's text in 'json'", 0)
+	end
+	return BuildFile.Import(request.json, request.name or "Build")
 end
 
 handlers["summary"] = function()
