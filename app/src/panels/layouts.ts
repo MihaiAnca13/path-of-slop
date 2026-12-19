@@ -14,12 +14,20 @@ export interface LayoutEntry {
   dock: SerializedDockview | null;
 }
 
+/** The window's look: the Skills and Gear panes show the game's pictures, or plain lists as PoB's Skills and Items tabs. */
+export type PaneView = "pictures" | "list";
+
+/** The panes that have a list view as well as their pictures. */
+export const LIST_PANES: readonly PaneId[] = ["skills", "gear"];
+
 interface State {
   active: string;
   layouts: LayoutEntry[];
 }
 
 const KEY = "pob.layouts.v1";
+/** The look, kept on its own: it is the same in every layout. */
+const LOOK_KEY = "pob.look.v1";
 /** The one arrangement this replaces, from before there were layouts: it becomes the Workspace layout. */
 const LEGACY_KEY = "pob.layout.v1";
 /** The sizes of the workspace before that, from before it had a dock. */
@@ -163,8 +171,9 @@ export function renameLayout(id: string, name: string): void {
 
 /** Back to how the layout came: the layout in use is arranged again, one that isn't forgets what it had. */
 export function resetLayout(id: string): void {
-  if (id === state.active && driver) return driver.reset();
-  change({ ...state, layouts: state.layouts.map((entry) => (entry.id === id ? { ...entry, dock: null } : entry)) });
+  const active = id === state.active && driver;
+  change({ ...state, layouts: state.layouts.map((entry) => (entry.id === id ? { ...entry, dock: active ? entry.dock : null } : entry)) });
+  if (active) driver?.reset();
 }
 
 /** Whether a layout can go: the last one can't. */
@@ -177,6 +186,25 @@ export function deleteLayout(id: string): void {
   // The one in use gives way to its neighbour first, so that the dock shows another before this one is forgotten
   if (id === state.active) select((state.layouts[at + 1] ?? state.layouts[at - 1]).id);
   change({ ...state, layouts: state.layouts.filter((entry) => entry.id !== id) });
+}
+
+// --- the look of the window ---
+
+let look: PaneView = localStorage.getItem(LOOK_KEY) === "list" ? "list" : "pictures";
+
+/** How the panes that have a list view show: one choice for the whole window, pictures unless it was changed. */
+export function paneView(pane: PaneId): PaneView {
+  return LIST_PANES.includes(pane) ? look : "pictures";
+}
+
+export const currentLook = (): PaneView => look;
+
+/** Shows every pane that has a list view one way, and keeps that. */
+export function setLook(next: PaneView): void {
+  if (next === look) return;
+  look = next;
+  localStorage.setItem(LOOK_KEY, next);
+  change({ ...state });
 }
 
 // --- the arrangement of the layout in use, for the dock ---

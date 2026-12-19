@@ -21,6 +21,8 @@ export interface Pane {
   /** Shown at the right end of the header of the box the pane is in front of. */
   aside?: ReactNode;
   body: ReactNode;
+  /** What the pane adds at the top of its box's menu while it is in front, such as another view of it. */
+  menu?: MenuItem[];
 }
 
 export interface WorkspaceHandle {
@@ -114,7 +116,7 @@ function PaneTab({ api }: IDockviewPanelHeaderProps) {
   );
 }
 
-interface MenuItem {
+export interface MenuItem {
   label: string;
   action(): void;
 }
@@ -170,12 +172,12 @@ function BoxAside({ activePanel }: IDockviewHeaderActionsProps) {
 }
 
 /** The right end of a box's header: what can be done with the box. */
-function BoxActions({ api, group, panels }: IDockviewHeaderActionsProps) {
+function BoxActions({ api, group, panels, activePanel }: IDockviewHeaderActionsProps) {
   const shared = useContext(SharedContext);
   if (!shared) return null;
   const closed = PANES.filter((pane) => !shared.open.has(pane));
   const where = api.location.type;
-  const more: MenuItem[] = [];
+  const more: MenuItem[] = [...((activePanel && shared.panes[activePanel.id as PaneId]?.menu) ?? [])];
   if (where !== "popout") more.push({ label: "Pop out to a window", action: () => shared.popOut(group) });
   if (where === "grid") more.push({ label: "Float over the others", action: () => shared.float(group) });
   if (where !== "grid") more.push({ label: "Dock in the main window", action: () => shared.dock(group) });

@@ -180,6 +180,12 @@ export interface SkillGroup {
   weaponSets: WeaponSet[];
   /** The group counts towards Full DPS: it is ticked for it and enabled. */
   fullDPS: boolean;
+  /** What the group's Label box holds: "" when PoB names the group after its skill (`label`). */
+  ownLabel: string;
+  /** Its "Include in Full DPS" box, ticked or not (`fullDPS` also needs the group enabled). */
+  inFullDPS: boolean;
+  /** Why PoB doesn't let its Set 1 and Set 2 boxes change; absent when it does. */
+  setsFixed?: string;
   gems: Gem[];
   /** On the main group only, when its main skill has two parts or more (Hexblast's "Curse at least half expired", a
    *  secondary explosion): the names of the parts, as PoB's sidebar lists them, and the one the numbers are for,
@@ -232,7 +238,76 @@ export interface Inventory {
   charmSlots: number;
   /** PoB shows the third ring slot: something grants it. */
   ring3: boolean;
+  /** The weapon set the Items tab's I/II switch shows. */
+  shownSet: 1 | 2;
 }
+
+/** One choice of a list in PoB's Gem Options box. */
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+/** PoB's Gem Options box on its Skills tab: settings of the build, saved with it (src/Ext/Engine/Groups.lua). */
+export interface GemOptions {
+  /** "Sort gems by DPS", and the stat it sorts by: one of `stats`. */
+  sortByDPS: boolean;
+  sortStat: string;
+  /** The level a gem goes in at: one of `levels` ("normalMaximum", "characterLevel"...). */
+  defaultLevel: string;
+  defaultQuality: number;
+  /** Which supports the gem lists offer: one of `supports` ("ALL", "NORMAL", "LINEAGE"). */
+  showSupports: string;
+  showLegacy: boolean;
+  stats: Choice[];
+  levels: Choice[];
+  supports: Choice[];
+}
+
+/** One slot of PoB's Items tab, shown or not, as its list of slots has it (src/Ext/Engine/Slots.lua). */
+export interface SlotRow {
+  slot: string;
+  label: string;
+  /** PoB's Items tab shows the slot now: the weapon set shown, the third ring slot only with the slot, a socket in
+   *  the tree only when it is allocated. */
+  shown: boolean;
+  /** The id of the item in it, 0 for none. */
+  item: number;
+  /** The ids of the items its dropdown offers besides "None", in the dropdown's order (`Sheet.stock`). */
+  choices: number[];
+  /** A flask's or charm's "Activate" box; absent for other slots. */
+  on?: boolean;
+  weaponSet?: 1 | 2;
+  /** For a jewel socket on an item: the item's slot. */
+  parent?: string;
+  /** For a jewel socket in the passive tree: its node. */
+  socket?: number;
+}
+
+/** One item of the build, equipped or not. */
+export interface StockItem {
+  id: number;
+  name: string;
+  /** "NORMAL", "MAGIC", "RARE", "UNIQUE" or "RELIC". */
+  rarity: string;
+  type?: string;
+}
+
+/** An item as `ItemSlot` describes an equipped one, for any item of the build in any slot: its tooltip then says
+ *  what putting it there would give (an `ItemTip` for that slot, with the slot's name and label). */
+export type ItemShown = Omit<ItemSlot, "active" | "on" | "weaponSet" | "parent">;
+
+/** A change to a skill group's own boxes; a field left out stays as it is. */
+export interface GroupChange {
+  label?: string;
+  set1?: boolean;
+  set2?: boolean;
+  enabled?: boolean;
+  fullDPS?: boolean;
+}
+
+/** A change to the Gem Options box; a field left out stays as it is. */
+export type GemOptionsChange = Partial<Pick<GemOptions, "sortByDPS" | "sortStat" | "defaultLevel" | "defaultQuality" | "showSupports" | "showLegacy">>;
 
 /** The parts of a build beside the tree (src/Ext/Engine/Sheet.lua). */
 export interface Sheet {
@@ -241,6 +316,10 @@ export interface Sheet {
   inventory: Inventory;
   config: ConfigSection[];
   calcs: CalcSection[];
+  /** PoB's Items tab, slot by slot, and every item of the build: for the list view. */
+  slots: SlotRow[];
+  stock: StockItem[];
+  gemOptions: GemOptions;
 }
 
 /** One row of a section of PoB's Calcs tab. A row without a label holds the headings of the section's columns. */
@@ -675,6 +754,23 @@ export const api = {
     invoke<Edited>("edit_gem", { group, slot, level: change.level ?? null, quality: change.quality ?? null, enabled: change.enabled ?? null }),
   /** Takes a gem out of its group; the gems after it move up. */
   removeGem: (group: number, slot: number) => invoke<Edited>("remove_gem", { group, slot }),
+  // The list view's edits, made through PoB's own controls on its Skills and Items tabs; undo takes them back, except
+  // the Gem Options, which PoB doesn't undo either. Its item slots use equipItem and itemTooltip below.
+  editGroup: (group: number, change: GroupChange) => invoke<Edited>("list_edit", { cmd: "skills.group", args: { group, ...change } }),
+  /** A new empty skill group at the end, as PoB's "New" button. */
+  newGroup: () => invoke<Edited>("list_edit", { cmd: "skills.newGroup", args: {} }),
+  /** Rejects for a group an item or the tree grants. */
+  deleteGroup: (group: number) => invoke<Edited>("list_edit", { cmd: "skills.deleteGroup", args: { group } }),
+  deleteAllGroups: () => invoke<Edited>("list_edit", { cmd: "skills.deleteAll", args: {} }),
+  setGemOptions: (change: GemOptionsChange) => invoke<Edited>("list_edit", { cmd: "skills.options", args: change }),
+  /** A flask's or charm's Activate box. */
+  activateItem: (slot: string, on: boolean) => invoke<Edited>("list_edit", { cmd: "items.activate", args: { slot, on } }),
+  /** The Items tab's weapon set switch, I or II. */
+  setWeaponSet: (set: 1 | 2) => invoke<Edited>("list_edit", { cmd: "items.weaponSet", args: { set } }),
+  /** PoB's tooltip for a gem under the pointer in a gem box's list: the gem as it would go into the socket, then
+   *  "Selecting this gem will give you:" when anything changes. Changes nothing. */
+  gemCompare: (group: number, slot: number, gemId: string) =>
+    invoke<{ lines: ([text: string, size: number] | false)[] }>("list_ask", { cmd: "gems.compare", args: { group, slot, gemId } }),
   /** The build's items for a choice of the list's loadout filter (from 1; null: the first, "Any Loadout"). */
   itemList: (loadout: number | null = null) => invoke<BuildItems>("item_list", { loadout }),
   /** Every unique or rare template PoB has: the same for every build. */
@@ -684,12 +780,15 @@ export const api = {
   /** The uniques sorted by a stat of the build, as the unique list's "Sort by" does; the engines share the work. Null
    *  when a newer sort overtook this one while it waited for the engines. */
   itemPower: (names: string[], stat: string, ticket: number) => invoke<ItemPower | null>("item_power", { names, stat, ticket }),
-  /** PoB's tooltip for an item, with its comparison. Null when another tooltip was asked for while it waited. */
-  itemTooltip: (item: ItemRef) => invoke<ItemTip | null>("item_tooltip", { item }),
+  /** PoB's tooltip for an item, with its comparison in every slot it fits, or with `slot` in that slot alone, as the
+   *  slot's dropdown shows it ("Equipping this item in Ring 2 will give you:"). Changes nothing. Null when another
+   *  tooltip was asked for while it waited. */
+  itemTooltip: (item: ItemRef, slot: string | null = null) => invoke<ItemTip | null>("item_tooltip", { item, slot }),
   /** A copy of a unique, template or shared item into the build's items, not equipped. Undo takes it back. */
   addItem: (item: ItemRef) => invoke<Edited>("add_item", { item }),
   /** Equips an item into `slot`, or with none where PoB's Ctrl+click puts it (`second`: as with Shift held, the second
-   *  ring slot). An item that isn't the build's goes in as a copy. Undo takes it back. */
+   *  ring slot). An item that isn't the build's goes in as a copy; `{ id: 0 }` empties the slot, as "None" in its
+   *  dropdown. Undo takes it back. */
   equipItem: (item: ItemRef, slot: string | null, second = false) => invoke<Edited>("equip_item", { item, slot, second }),
   /** Deletes one of the build's items, the unused ones, or all, as PoB's list's buttons do. Undo brings them back. */
   deleteItems: (which: { id: number } | { unused: true } | { all: true }) =>

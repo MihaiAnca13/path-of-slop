@@ -68,28 +68,9 @@ local function database(build, name)
 	return main[entry.data], control, entry
 end
 
--- What a pane needs to draw an item without its tooltip:
---   name, title?, base?, baseId? (the base's id in the game's BaseItemTypes table, which its art is found by), type?,
---   rarity, quality?, corrupted, sockets (rune sockets), runes (what is in them: a name, or false for an empty socket)
-local function describe(item)
-	local runes = { }
-	for index = 1, item.itemSocketCount or 0 do
-		local rune = item.runes and item.runes[index]
-		runes[index] = rune ~= nil and rune ~= "None" and rune or false
-	end
-	return {
-		name = item.name,
-		title = item.title,
-		base = item.baseName,
-		baseId = item.base and item.base.id,
-		type = item.type,
-		rarity = item.rarity,
-		quality = item.quality,
-		corrupted = item.corrupted and true or false,
-		sockets = item.itemSocketCount or 0,
-		runes = jsonArray(runes),
-	}
-end
+-- What a pane needs to draw an item without its tooltip: the item's own fields, as the sheet gives an equipped one's
+-- (Sheet.ItemFields: name, title?, base?, baseId?, type?, rarity, quality?, corrupted, sockets, runes)
+local describe = Sheet.ItemFields
 
 local function parse(raw)
 	local ok, item = pcall(function()
@@ -379,12 +360,21 @@ end
 
 -- PoB's tooltip for an item, as its lists show it when the pointer is on the item, ending with what equipping it would
 -- change in each slot it fits ("Equipping this item in Ring 1 will give you:", or "Removing this item from ..." where
--- it is): { lines, slots, item }. `lines` are in the shape of the sheet's item tooltips (Ext/Engine/Sheet.lua), `slots`
--- are the slots it can be put in now (a drop there is taken), `item` is describe()'s. Changes nothing.
+-- it is): { lines, slots, item }. With `slot` (PoB's name), as that slot's dropdown shows the item under the pointer
+-- (ItemSlotControl's tooltip), which compares with that slot alone. `lines` are in the shape of the sheet's item
+-- tooltips (Ext/Engine/Sheet.lua), `slots` are the slots it can be put in now (a drop there is taken), `item` is
+-- describe()'s. Changes nothing.
 function Items.Tooltip(build, request)
 	local tab = build.itemsTab
 	local item, _, fromDb = itemOf(build, request)
-	return { lines = Sheet.ItemTooltip(tab, item, nil, fromDb ~= nil), slots = slotsFor(tab, item), item = describe(item) }
+	local slot
+	if request.slot ~= nil then
+		slot = tab.slots[request.slot]
+		if not slot then
+			error("PoB has no item slot '"..tostring(request.slot).."'", 0)
+		end
+	end
+	return { lines = Sheet.ItemTooltip(tab, item, slot, fromDb ~= nil), slots = slotsFor(tab, item), item = describe(item) }
 end
 
 -- Puts a copy of an item into the build's items, as dropping it on PoB's list of them does (ItemListControl:ReceiveDrag):
@@ -399,12 +389,25 @@ function Items.Add(build, request)
 end
 
 -- Equips an item. With `slot` (PoB's name, "Ring 2", "Weapon 1 Swap", "Jewel 26725"), as dropping it there does
--- (ItemSlotControl:ReceiveDrag): an item that isn't the build's goes in as a copy. Without, as Ctrl+click in the list
--- it is in does, with Shift held for `second`: the item's first slot (or the second, "Ring 2"), in the weapon set in
--- use; an item of the build that is there already comes out again, and an item of a list to pick from is added to
--- the build whether or not it has a slot to go in.
+-- (ItemSlotControl:ReceiveDrag), which is what picking it in the slot's dropdown does too: an item that isn't the
+-- build's goes in as a copy. `id` 0 with a slot empties it, as "None" in its dropdown. Without a slot, as Ctrl+click
+-- in the list it is in does, with Shift held for `second`: the item's first slot (or the second, "Ring 2"), in the
+-- weapon set in use; an item of the build that is there already comes out again, and an item of a list to pick from
+-- is added to the build whether or not it has a slot to go in.
 function Items.Equip(build, request)
 	local tab = build.itemsTab
+	if request.slot ~= nil and tonumber(request.id) == 0 then
+		local slot = tab.slots[request.slot]
+		if not slot then
+			error("PoB has no item slot '"..tostring(request.slot).."'", 0)
+		end
+		if slot.selItemId ~= 0 then
+			slot.selIndex = 1
+			slot.selFunc(1, slot.list[1])
+			rebuild(build)
+		end
+		return
+	end
 	local item, owned = itemOf(build, request)
 	tab:UpdateSockets()
 	if request.slot ~= nil then

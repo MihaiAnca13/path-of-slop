@@ -1,6 +1,7 @@
 //! The Stash: the build's items, PoB's uniques and rare templates, and the items shared between builds
 //! (`src/Ext/Engine/Items.lua`). Lists and tooltips are asked of engine 0; edits go to every engine, as the other edits
-//! do; sorting the uniques by a stat is shared between the engines, as gem rankings are.
+//! do; sorting the uniques by a stat is shared between the engines, as gem rankings are. The list view's Gear list
+//! equips and shows its items with the same commands (`equip_item`, `item_tooltip` with a slot).
 //!
 //! An item is named by a JSON object the window sends as it is: `{ id }` for one of the build's items,
 //! `{ db, name }` for a unique ("unique") or a rare template ("rare"), `{ raw }` for an item's text.
@@ -125,10 +126,15 @@ impl Shared {
         })
     }
 
-    /// PoB's tooltip for an item, with what equipping it would change, and the slots it can go in. None when the
-    /// pointer has moved on to another item while this one waited for the engines.
-    pub fn item_tooltip(&self, item: &Value) -> Result<Option<Value>> {
-        let request = Value::Object(naming("items.tooltip", item)?);
+    /// PoB's tooltip for an item, with what equipping it would change (in `slot` alone, as that slot's dropdown shows
+    /// it, or in every slot it fits), and the slots it can go in. None when the pointer has moved on to another item
+    /// while this one waited for the engines.
+    pub fn item_tooltip(&self, item: &Value, slot: Option<String>) -> Result<Option<Value>> {
+        let mut request = naming("items.tooltip", item)?;
+        if let Some(slot) = slot {
+            request.insert("slot".to_string(), json!(slot));
+        }
+        let request = Value::Object(request);
         let arrival = TOOLTIP_REQUESTS.fetch_add(1, Ordering::SeqCst) + 1;
         self.with_build(|pool| {
             if TOOLTIP_REQUESTS.load(Ordering::SeqCst) != arrival {
@@ -143,7 +149,8 @@ impl Shared {
         self.edit_sheet(&Value::Object(naming("items.add", item)?))
     }
 
-    /// Equips an item: into `slot`, or where PoB's Ctrl+click puts it (`second`: as with Shift held).
+    /// Equips an item: into `slot`, or where PoB's Ctrl+click puts it (`second`: as with Shift held). `{ id: 0 }`
+    /// with a slot empties it, as "None" in the slot's dropdown.
     pub fn equip_item(&self, item: &Value, slot: Option<String>, second: bool) -> Result<Edited> {
         let mut request = naming("items.equip", item)?;
         request.insert("slot".to_string(), json!(slot));
@@ -214,10 +221,10 @@ pub async fn item_power(shared: State<'_, Arc<Shared>>, names: Vec<String>, stat
     blocking(&shared, move |shared| shared.item_power(names, &stat, ticket)).await
 }
 
-/// PoB's tooltip for an item of any list, with its comparison.
+/// PoB's tooltip for an item of any list, with its comparison: in `slot` alone, or in every slot it fits.
 #[tauri::command]
-pub async fn item_tooltip(shared: State<'_, Arc<Shared>>, item: Value) -> Answer<Option<Value>> {
-    blocking(&shared, move |shared| shared.item_tooltip(&item)).await
+pub async fn item_tooltip(shared: State<'_, Arc<Shared>>, item: Value, slot: Option<String>) -> Answer<Option<Value>> {
+    blocking(&shared, move |shared| shared.item_tooltip(&item, slot)).await
 }
 
 #[tauri::command]

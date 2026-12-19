@@ -68,17 +68,19 @@ Local remotes: `origin` is this fork, `upstream` is the community repo (fetch on
   asked for (the work starts at once on the first engine, and the others join it as they come up), and stop
   after 5 minutes without either, so the window stays light next to the game. Gear is shown as the game's inventory, and skills as rows in the style of the
   game's Skills panel, with a gem picker in the shape of the game's Gemcutting window that shows what each gem
-  would change in its socket. The Stash holds the build's items, PoB's uniques and rare templates and the items
-  shared between builds (in PoB's own settings), as tabs of the game's stash with PoB's filters; its tooltips
-  show what equipping an item would change, and an item is equipped by dragging it onto the Gear pane, picking
-  it up and clicking a slot, or Ctrl+click. Item art, skill and gem icons, the game's interface frames and its fonts are read
-  at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at it by hand); none
-  of it is in the repository, and without the game the panes show text. Tree edits, gem edits, item edits and
-  configuration changes share one undo history, and the main skill can be changed. How to run it, and what it
-  can't do yet: `app/README.md`.
+  would change in its socket. Skills and Gear can also be shown as plain lists in the shape of PoB's own Skills
+  and Items tabs, where skill groups, gems, the Gem Options and the items in each slot can be changed; the PoB
+  classic layout starts with them. The Stash holds the build's items, PoB's uniques and rare templates and the
+  items shared between builds (in PoB's own settings), as tabs of the game's stash with PoB's filters; its
+  tooltips show what equipping an item would change, and an item is equipped by dragging it onto the Gear pane,
+  picking it up and clicking a slot, or Ctrl+click. Item art, skill and gem icons, the game's interface frames and
+  its fonts are read at run time from your own Path of Exile 2 install (the Steam version; `POE2_PATH` points at
+  it by hand); none of it is in the repository, and without the game the panes show text. Tree edits, skill and
+  gem edits, item edits and configuration changes share one undo history, and the main skill can be changed. How
+  to run it, and what it can't do yet: `app/README.md`.
   Specs: `spec/System/TestEngineTree_spec.lua`, `spec/System/TestEngineSheet_spec.lua`,
   `spec/System/TestEngineGameArt_spec.lua`, `spec/System/TestEngineGems_spec.lua`,
-  `spec/System/TestEngineItems_spec.lua`, and
+  `spec/System/TestEngineLists_spec.lua`, `spec/System/TestEngineItems_spec.lua`, and
   `cargo test --release` in `app/`.
 
 ## Fork fixes

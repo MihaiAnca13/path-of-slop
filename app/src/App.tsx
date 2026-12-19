@@ -1,5 +1,5 @@
 import { open as pickFile, save as pickSavePath } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GameArtProvider } from "./gameart";
 import { api, errorText, type Attribute, type BuildList as Builds, type Edited, type EditOp, type EngineStatus, type GemSocket, type NodePreview, type Opened, type Power, type PowerPart, type PowerStat, type Sheet, type Summary, type TreeState } from "./api";
 import { BuildList } from "./panels/BuildList";
@@ -16,6 +16,9 @@ import { START_CHOICES, type HeldItem, type StashChoices } from "./panels/stash/
 import { TopBar } from "./panels/TopBar";
 import { Legend, NodeTooltip, TreeToolbar } from "./panels/TreeOverlays";
 import { PANES, type PaneId } from "./panels/layout";
+import { paneView, snapshot as layoutsNow, subscribe as onLayouts } from "./panels/layouts";
+import { GearList } from "./panels/lists/GearList";
+import { SkillsList } from "./panels/lists/SkillsList";
 import { Workspace, type WorkspaceHandle } from "./panels/Workspace";
 import { buildModel, buildView, pathTo, rank, searchNodes, type TreeModel } from "./tree/model";
 import type { Anchor, Marks } from "./tree/renderer";
@@ -281,6 +284,11 @@ export function App() {
     else setNotice(`${node.name} can't be reached from your tree.`);
   }, [model, view, edit]);
 
+  // The Skills and Gear panes show pictures or PoB's lists, as the look in the top bar says
+  useSyncExternalStore(onLayouts, layoutsNow);
+  const skillsView = paneView("skills");
+  const gearView = paneView("gear");
+
   /** Node power shows on the tree and in the list of the best nodes: with both closed, nobody would see it. */
   const powerSeen = openPanes.has("tree") || openPanes.has("power");
 
@@ -481,7 +489,12 @@ export function App() {
               stats: { body: <Sidebar summary={summary} baseline={build.baseline} skills={sheet.skills} busy={changing} onMainSkill={setMainSkill} onSkillPart={setSkillPart} /> },
               gear: {
                 aside: <span>Weapon set <strong>{roman(sheet.inventory.weaponSet)}</strong></span>,
-                body: <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} held={held} onPlace={placeInGear} />,
+                body:
+                  gearView === "list" ? (
+                    <GearList slots={sheet.slots} stock={sheet.stock} items={sheet.items} inventory={sheet.inventory} busy={changing} revision={revision} buildKey={build.key} onChange={change} held={held} onPlace={placeInGear} />
+                  ) : (
+                    <GearPane items={sheet.items} inventory={sheet.inventory} jewelSockets={jewelSockets} held={held} onPlace={placeInGear} />
+                  ),
               },
               tree: {
                 aside: (
@@ -527,7 +540,14 @@ export function App() {
                   </div>
                 ),
               },
-              skills: { body: <SkillsView skills={sheet.skills} summary={summary} busy={changing} onMainSkill={setMainSkill} onPickGem={pickGem} onChange={change} /> },
+              skills: {
+                body:
+                  skillsView === "list" ? (
+                    <SkillsList skills={sheet.skills} options={sheet.gemOptions} summary={summary} busy={changing} revision={revision} buildKey={build.key} onMainSkill={setMainSkill} onChange={change} />
+                  ) : (
+                    <SkillsView skills={sheet.skills} summary={summary} busy={changing} onMainSkill={setMainSkill} onPickGem={pickGem} onChange={change} />
+                  ),
+              },
               power: {
                 body: (
                   <PowerPanel

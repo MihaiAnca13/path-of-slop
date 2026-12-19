@@ -13,6 +13,8 @@ local t_insert = table.insert
 local t_sort = table.sort
 
 local gemTooltip = LoadModule("Classes/GemTooltip")
+local Groups = LoadModule("Ext/Engine/Groups")
+local Slots = LoadModule("Ext/Engine/Slots")
 
 local Sheet = { }
 
@@ -118,6 +120,9 @@ end
 --   group: index, label, slot?, enabled, main, gems,
 --          parts?, part?   on the main group only, when its main skill has two parts or more (skillParts above): the
 --                      names of the parts, and the one the numbers are for, counted from 1
+--          ownLabel    what the group's Label box holds ("" when PoB names the group after its skill)
+--          inFullDPS   its "Include in Full DPS" box, ticked or not
+--          setsFixed?  why PoB doesn't let its Set 1 and Set 2 boxes change; absent when it does
 --          source?     PoB's group.source, what grants the skill: "Item:<item id>:<item name>", "Tree:<node id>",
 --                      "Default Attack" (a weapon's own attack), "Explode" or "Thorns"; absent for gems the build put in
 --          weaponSets  see weaponSets() above
@@ -179,6 +184,9 @@ function Sheet.Skills(build)
 			source = group.source,
 			weaponSets = weaponSets(build, group),
 			fullDPS = group.includeInFullDPS and group.enabled and true or false,
+			ownLabel = group.label or "",
+			inFullDPS = group.includeInFullDPS and true or false,
+			setsFixed = Groups.SetsFixed(build.skillsTab, group),
 			gems = jsonArray(gems),
 		})
 	end
@@ -201,6 +209,28 @@ local function itemTooltip(itemsTab, item, slot, dbMode)
 	return jsonArray(lines)
 end
 Sheet.ItemTooltip = itemTooltip
+
+-- An item's own fields, the same wherever it is shown (a slot here, the Stash's lists in Ext/Engine/Items.lua):
+--   name, title?, base?, baseId?, type?, rarity, quality?, corrupted, sockets, runes (see Sheet.Items)
+function Sheet.ItemFields(item)
+	local runes = { }
+	for index = 1, item.itemSocketCount or 0 do
+		local rune = item.runes and item.runes[index]
+		runes[index] = rune ~= nil and rune ~= "None" and rune or false
+	end
+	return {
+		name = item.name,
+		title = item.title,
+		base = item.baseName,
+		baseId = item.base and item.base.id,
+		type = item.type,
+		rarity = item.rarity,
+		quality = item.quality,
+		corrupted = item.corrupted and true or false,
+		sockets = item.itemSocketCount or 0,
+		runes = jsonArray(runes),
+	}
+end
 
 -- How many charms PoB applies, and which: the ticked ones in slot order, up to the limit the belt (and anything
 -- else) gives, at most 3. The same rule as mergeCharms in CalcPerform, on the charms its calculation collected.
@@ -274,35 +304,18 @@ function Sheet.Items(build)
 	for _, slot in ipairs(itemsTab.orderedSlots) do
 		local item = itemsTab.items[slot.selItemId]
 		if item then
-			local runes = { }
-			for index = 1, item.itemSocketCount or 0 do
-				local rune = item.runes and item.runes[index]
-				runes[index] = rune ~= nil and rune ~= "None" and rune or false
-			end
-			local on
+			local row = Sheet.ItemFields(item)
+			row.slot = slot.slotName
+			row.label = slot.label or slot.slotName
+			row.socket = slot.nodeId
+			row.lines = itemTooltip(itemsTab, item, slot)
 			if slot.controls and slot.controls.activate then
-				on = slot.active and true or false
+				row.on = slot.active and true or false
 			end
-			t_insert(slots, {
-				slot = slot.slotName,
-				label = slot.label or slot.slotName,
-				socket = slot.nodeId,
-				active = inUse(env, slot, item, charmsApplied),
-				on = on,
-				weaponSet = slot.weaponSet,
-				parent = slot.parentSlot and slot.parentSlot.slotName,
-				name = item.name,
-				title = item.title,
-				base = item.baseName,
-				baseId = item.base and item.base.id,
-				type = item.type,
-				rarity = item.rarity,
-				quality = item.quality,
-				corrupted = item.corrupted and true or false,
-				sockets = item.itemSocketCount or 0,
-				runes = jsonArray(runes),
-				lines = itemTooltip(itemsTab, item, slot),
-			})
+			row.active = inUse(env, slot, item, charmsApplied)
+			row.weaponSet = slot.weaponSet
+			row.parent = slot.parentSlot and slot.parentSlot.slotName
+			t_insert(slots, row)
 		end
 	end
 	return jsonArray(slots)
@@ -310,6 +323,7 @@ end
 
 -- What the inventory looks like for this build:
 --   weaponSet   1 to 3: the weapon set PoB's calculation uses (weaponSetInUse)
+--   shownSet    1 to 3: the weapon set the Items tab switch shows
 --   charmSlots  how many charms PoB applies, 0 to 3 (charmsInUse)
 --   ring3       whether PoB shows the third ring slot (something grants it)
 function Sheet.Inventory(build)
@@ -317,6 +331,7 @@ function Sheet.Inventory(build)
 	local charmSlots = charmsInUse(env)
 	return {
 		weaponSet = weaponSetInUse(build),
+		shownSet = build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1,
 		charmSlots = charmSlots,
 		ring3 = env and env.modDB and env.modDB:Flag(nil, "AdditionalRingSlot") and true or false,
 	}
@@ -506,8 +521,30 @@ function Sheet.Calcs(build)
 	return jsonArray(sections)
 end
 
+-- Also PoB's Items tab slot by slot and the build's items (`slots`, `stock`: Ext/Engine/Slots), and the Skills tab's Gem
+-- Options box (`gemOptions`: Ext/Engine/Groups), for an interface that draws those tabs as PoB does
 function Sheet.Export(build)
-	return { skills = Sheet.Skills(build), items = Sheet.Items(build), inventory = Sheet.Inventory(build), config = Sheet.Config(build), calcs = Sheet.Calcs(build) }
+	local slots, stock = Slots.Export(build)
+	return {
+		skills = Sheet.Skills(build),
+		items = Sheet.Items(build),
+		inventory = Sheet.Inventory(build),
+		config = Sheet.Config(build),
+		calcs = Sheet.Calcs(build),
+		slots = slots,
+		stock = stock,
+		gemOptions = Groups.Options(build),
+	}
+end
+
+-- PoB's tooltip for a gem under the pointer in a gem box's list (GemSelectControl:Draw): the gem, then what it would
+-- give in the socket. `compared` is what Gems.Compare answers.
+function Sheet.GemCompareTooltip(build, compared)
+	return tooltipLines(function(tooltip)
+		gemTooltip.AddGemTooltip(tooltip, build, compared.gem, { })
+		tooltip:AddSeparator(10)
+		build:AddStatComparesToTooltip(tooltip, compared.base, compared.output, "^7Selecting this gem will give you:")
+	end)
 end
 
 -- Makes a skill group the one the sidebar and node power are worked out for.

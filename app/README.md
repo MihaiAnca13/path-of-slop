@@ -46,7 +46,7 @@ What it does today:
   enter. Two layouts come with the app. **Workspace** is the arrangement above, chosen by the window's width.
   **PoB classic** is PoB's own window: Stats is a column on the left, and Tree, Skills, Gear, Stash, Calcs and
   Config share one big box as tabs, in that order, with Best next nodes as a tab after them that starts
-  closed. Only the arrangement copies PoB; the look is still the game's. "+" at the end of the tabs adds a
+  closed. "+" at the end of the tabs adds a
   layout copied from the one in use. A tab's menu (right click, or the dots on the tab in use; double click
   renames) renames, duplicates, resets (back to the arrangement it came with) or deletes it. Deleting one of
   the two that come with the app asks first, and the last layout can't be deleted. The Layout menu acts on the
@@ -82,7 +82,7 @@ What it does today:
 - **Edits the tree**: click a node to allocate it with the path to it, click an allocated node to remove it and
   what only it connects. Str/Dex/Int above the tree sets what the "+5 to any Attribute" nodes on a new path
   become.
-- **One undo history.** Tree edits, gem edits, item edits, the main skill and its part, and configuration changes share one
+- **One undo history.** Tree edits, gem and skill group edits, item edits, the main skill and its part, and configuration changes share one
   history: Undo (`Ctrl+Z`) and redo (`Ctrl+Y` or `Ctrl+Shift+Z`) step through them in the order they were made.
   Reset goes back to the build as opened.
 - **Gear**: the build's equipment as the game's inventory. The paper doll shows both weapon sets (the one PoB's
@@ -114,6 +114,28 @@ What it does today:
   gem at once across the engines (559 supports in about 0.2 s on 8 engines). Rank by any stat PoB's gem list
   offers, sort by tier or by change, choose the gem level the numbers are for, and hide unusable gems. A gem's
   tooltip is PoB's own. A click puts the gem in, and undo takes it back.
+- **List view of Skills and Gear**: PoB's own Skills and Items tabs, as plain text lists with no pictures, for
+  people who know PoB. Two buttons in the top bar, next to the layout tabs, switch the whole window: "Game look"
+  (pictures, the start) and "PoB look" (lists). The choice is the same in every layout, and it comes back
+  after a restart (local storage, `pob.look.v1`).
+  - Skills: the socket groups ("(Active)" for the main skill, "(Disabled)", "(FullDPS)"), with New, Delete All
+    and Delete. A click selects a group, a right-click makes it the main skill, `Ctrl` with a click switches it
+    on or off and with a right-click switches its Full DPS box. The selected group's Label, Set 1, Set 2, Enabled
+    and "Include in Full DPS", then its gems: × takes one out, the name box finds and picks a gem, Level and
+    Quality have − and +, and Enabled. The name box opens PoB's text list, names coloured by attribute (red,
+    green, blue), filtered by PoB's Gem Options box under the groups. With "Sort gems by DPS" on, the gems
+    that change the chosen stat come first, best first, with PoB's marks (green better, red worse, yellow no
+    change), from the same gem power as the gem picker; the engines only work that out while the list is open.
+  - Gear: "Equipped items:" with the Weapon Set I/II switch, then a row per slot PoB shows (weapons, armour,
+    jewellery, belt, flasks and charms with their Activate boxes, the tree's jewel sockets), each a dropdown of
+    the build's items that fit, names coloured by rarity. Items can be put into slots and taken out, not
+    created or changed. While an item from the Stash is held, the slots it can go in are tinted green, as PoB
+    tints them while an item is dragged, and a click or a drop there puts it in.
+  - Hovering a gem or an item, in a row or in an open list, shows the game's tooltip, then PoB's differences:
+    "Selecting this gem will give you:" or "Equipping this item in Gloves will give you:", each stat with its
+    change and percentage, green when better and red when worse. `Ctrl+D` hides and shows the differences.
+  - The lists follow PoB's look on purpose: its font, its colours, black boxes with grey frames. Panes in list
+    view fetch and decode no pictures; only a tooltip shows the game's frame.
 - **Calcs**: the sections of PoB's Calcs tab, with a filter and sections that open and close.
 - **Config**: the options of PoB's Configuration tab that apply to the build (the enemy, charges, conditions,
   quest rewards), shown by PoB's own rules, with a filter and a switch that shows only the options that were
@@ -206,16 +228,17 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   textures already), and its PNG and WebP pictures once the browser has decoded them (the 1.0 tree has only WebP); `tree/model.ts` ranks the nodes; `panels/` is everything around the tree, one file for
   each pane, with the larger ones also having a folder (`GearPane.tsx` with `panels/gear/`, `SkillsView.tsx`
   with `panels/skills/`, `GemPicker.tsx` with `panels/gempicker/`, `StashPane.tsx` with `panels/stash/`, where
-  `model.ts` holds the Stash's lists and choices apart from how they are drawn); `text/PobText.tsx` colours text that
+  `model.ts` holds the Stash's lists and choices apart from how they are drawn; the list view of Skills and Gear is
+  `panels/lists/`); `text/PobText.tsx` colours text that
   carries PoB's colour codes. `gameart/` is the provider every pane gets pictures from: it asks the program
   for the art once the engines are ready, injects one style per window (the Fontin fonts and the interface
   pictures as CSS variables), and switches every pane to its text look when there is no game. `look/` holds
-  the look's stylesheets: shared, gear, skills, picker and stash.
+  the look's stylesheets: shared, gear, skills, picker and stash, and lists for the list view, which copies PoB.
 - The workspace is [dockview](https://dockview.dev) (`dockview-react`, pinned to one exact version), themed
   with our own CSS in `panels/dock.css`. `panels/layout.ts` holds the table of first arrangements by width
   and PoB classic's columns; `panels/layouts.ts` holds the set of layouts, the one in use and what is saved of
-  each (local storage, `pob.layouts.v1`; the older `pob.layout.v1` is read once and becomes the Workspace
-  layout); `panels/LayoutTabs.tsx` is the tabs in the top bar; `panels/Workspace.tsx` hosts the dock, the box
+  each (local storage, `pob.layouts.v1`; the older `pob.layout.v1`
+  is read once and becomes the Workspace layout); `panels/LayoutTabs.tsx` is the tabs in the top bar; `panels/Workspace.tsx` hosts the dock, the box
   headers and the pop-outs, and switches layouts (the dock's `toJSON` saved into the layout left, `fromJSON` of
   the one entered; the pop-out windows close and open one after the other, as for any change of arrangement). The panes keep running in the main page: a pop-out window is
   `public/popout.html`, an empty page the main page draws into, so the tree keeps its renderer and its
@@ -252,8 +275,12 @@ LuaJIT and `lua-utf8` need no installing: they are built into the program (see a
   `src/Ext/Engine/Items.lua`: the Stash's lists `items.list`, `items.catalog`, `items.db`, `items.power`, the
   tooltip `items.tooltip`, the edits `items.add`, `items.equip`, `items.delete`, `items.sort`, and the shared
   items `items.shared`, `items.share`, `items.unshare`; they run the Items tab's own controls (its lists, their
-  filters and buttons, a drop on a slot, Ctrl+click). `undo` and `redo` go
-  through one journal of the edits to the tree, the gems, the items and the configuration
+  filters and buttons, a drop on a slot, Ctrl+click). The Gear list uses the same `items.equip` and
+  `items.tooltip`, which with a slot do what that slot's dropdown does. For the rest of the list view,
+  `src/Ext/Engine/Groups.lua` (`skills.group`, `skills.newGroup`, `skills.deleteGroup`, `skills.deleteAll`,
+  `skills.options`) and `src/Ext/Engine/Slots.lua` (`items.activate`, `items.weaponSet`) work PoB's Skills and
+  Items tabs through their own controls, and `gems.compare` gives the tooltip of a gem dropdown. `undo` and
+  `redo` go through one journal of the edits to the tree, the skills, the items and the configuration
   (`src/Ext/Engine/Journal.lua`). And `save`. A change goes to every engine that runs, so they keep holding the
   same build and nothing is loaded again; after each change the window takes the summary, the tree state and the
   sheet again. The list at the top of `src/Ext/Engine/Engine.lua` is the reference.
@@ -578,6 +605,9 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 - `spec/System/TestEngineSheet_spec.lua` (same): the sidebar, skills, items, Calcs sections and configuration
   options are the ones PoB shows, and setting the main skill, its part or an option does what PoB's own controls
   do, with undo.
+- `spec/System/TestEngineLists_spec.lua` (same): the list view's edits of skill groups, the Gem Options, item
+  slots, flasks and the weapon set do what PoB's own controls do and are undone in order, refusals change
+  nothing, and the dropdowns' tooltips end with PoB's differences.
 - `spec/System/TestEngineGameArt_spec.lua` (same): the art map from made-up tables, and that tables which
   don't match their layout are refused.
 - `spec/System/TestEngineGems_spec.lua` (same): the rankings equal PoB's own gem list, a gem put in gives the
@@ -599,9 +629,10 @@ passive ids for PoB's 1.0 tree (see `FORK.md`, fork fixes).
 
 - Items can be equipped, added, shared, sorted and deleted, but not crafted, edited or pasted in yet. Item sets
   can't be switched or edited from the window. PoB's own window keeps its shared items while it runs and writes
-  them when it closes: an item shared here while PoB is open is gone once PoB closes. Gems can be put in,
-  replaced and taken out, but their
-  level, quality and enabling can't be edited from the window yet. Not there yet: the breakdown behind each
+  them when it closes: an item shared here while PoB is open is gone once PoB closes. The list view leaves out
+  some of PoB's Skills tab: skill sets, the Corrupt and Count columns, dragging groups into another order, and
+  the S and A buttons of PoB's gem list (searching by `:tag` works). The Stash has no list view yet. Not there
+  yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, importing a character from the game, weapon set passives,
   changing class or ascendancy, and a build's other tree specs. The build is calculated with them as saved.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) is calculated, but the paper doll has places

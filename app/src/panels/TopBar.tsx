@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import type { EngineStatus, Summary, TreeState } from "../api";
 import { PANES, PANE_TITLE, type PaneId } from "./layout";
 import { LayoutTabs } from "./LayoutTabs";
 import { UpdateNotice } from "./UpdateNotice";
+import { currentLook, setLook, subscribe } from "./layouts";
 
 interface LayoutProps {
   /** The panes that are in the workspace. */
@@ -41,6 +42,17 @@ function LayoutMenu({ open, onToggle, onReset }: LayoutProps) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** One choice for the whole window: the game's pictures, or PoB's plain lists (Skills and Gear). */
+function LookSwitch() {
+  const look = useSyncExternalStore(subscribe, currentLook);
+  return (
+    <div className="look-switch" role="group" aria-label="Look of the window">
+      <button className={look === "pictures" ? "btn on" : "btn"} aria-pressed={look === "pictures"} onClick={() => setLook("pictures")} title="Skills and Gear with the game's pictures">Game look</button>
+      <button className={look === "list" ? "btn on" : "btn"} aria-pressed={look === "list"} onClick={() => setLook("list")} title="Skills and Gear as PoB's plain lists">PoB look</button>
     </div>
   );
 }
@@ -88,6 +100,7 @@ export function TopBar({ status, name, summary, state, editing, buildsOpen, buil
         )}
       </div>
       {layout && <LayoutTabs />}
+      {layout && <LookSwitch />}
       <div className="topbar-actions">
         <UpdateNotice />
         {layout && <LayoutMenu {...layout} />}

@@ -682,6 +682,43 @@ function Gems.Instance(build, gemId, level)
 	}
 end
 
+-- What PoB's gem list shows for the gem under the pointer while it is dropped down at a socket (GemSelectControl:Draw):
+-- the gem as it would go in, at the build's gem level and quality settings, and the build's numbers with it there, for
+-- "Selecting this gem will give you:". `group` and `slot` name the socket as for gems.candidates. Changes nothing.
+-- Returns { gem = the gem instance, base = the build's output, output = the output with the gem in the socket }.
+function Gems.Compare(build, request)
+	local gemData = type(request.gemId) == "string" and build.data.gems[request.gemId]
+	if not gemData then
+		error("there is no gem "..tostring(request.gemId), 0)
+	end
+	return atSocket(build, { group = request.group, slot = request.slot }, function(at)
+		local tab = at.tab
+		local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+		if not calcFunc then
+			error("PoB has no calculation of the build yet", 0)
+		end
+		local output = at.control:CalcOutputWithThisGem(calcFunc, gemData, at.stat == "FullDPS")
+		return {
+			gem = {
+				level = tab:ProcessGemLevel(gemData),
+				quality = tab.defaultGemQuality or 0,
+				count = 1,
+				enabled = true,
+				enableGlobal1 = true,
+				enableGlobal2 = true,
+				gemId = gemData.id,
+				nameSpec = gemData.name,
+				skillId = gemData.grantedEffectId,
+				gemData = gemData,
+				corruptLevel = tab.defaultCorruptionLevel,
+				corrupted = tab.defaultCorruptionState == true,
+			},
+			base = calcBase,
+			output = output,
+		}
+	end)
+end
+
 -- Puts a gem into a socket the way picking it in the gem box of PoB's Skills tab does (SkillsTab:CreateGemSlot, the
 -- callback of slot.nameSpec): a new gem keeps the quality of the gem it replaces, or gets PoB's default quality. Its
 -- level is the one `level` names, as gems.run works it out ("max", "character", "current", a gem level), or the one

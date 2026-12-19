@@ -1492,3 +1492,8 @@ textarea:focus {
 .dot.starting {
   background: var(--gold);
 }
+
+/* The look switch in the top bar: two buttons, one on */
+.look-switch { display: inline-flex; }
+.look-switch .btn { border-radius: 0; }
+.look-switch .btn + .btn { margin-left: -1px; }

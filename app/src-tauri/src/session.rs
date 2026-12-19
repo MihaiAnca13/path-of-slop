@@ -577,4 +577,56 @@ impl Shared {
     pub fn stop_engines(&self) {
         *lock(&self.session) = None;
     }
+    /// An edit of the list view, which works PoB's Skills and Items tabs as their own controls do: `cmd` is one
+    /// of [`LIST_EDITS`] and `args` holds the request's other fields (see `src/Ext/Engine/Engine.lua`).
+    pub fn list_edit(&self, cmd: &str, args: Value) -> Result<Edited> {
+        if !LIST_EDITS.contains(&cmd) {
+            return Err(Error::new(format!("'{cmd}' isn't an edit of the list view")));
+        }
+        self.edit_sheet(&with_cmd(cmd, args)?)
+    }
+
+    /// A question of the list view that changes nothing, asked of engine 0: one of [`LIST_ASKS`].
+    pub fn list_ask(&self, cmd: &str, args: Value) -> Result<Value> {
+        if !LIST_ASKS.contains(&cmd) {
+            return Err(Error::new(format!("'{cmd}' isn't a question of the list view")));
+        }
+        let guard = lock(&self.session);
+        let session = guard.as_ref().ok_or_else(not_ready)?;
+        if session.build.is_none() {
+            return Err(Error::new("no build is open"));
+        }
+        let mut answer = session.pool.request(0, &with_cmd(cmd, args)?)?;
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("ok");
+        }
+        Ok(answer)
+    }
+}
+
+/// The edits of PoB's Skills and Items tabs that the list view makes: skill groups, the Gem Options box, the flask
+/// and charm Activate boxes and the weapon set. Its item slots use the Stash's commands (items.rs), which do what a
+/// slot's dropdown does.
+const LIST_EDITS: &[&str] = &[
+    "skills.group",
+    "skills.newGroup",
+    "skills.deleteGroup",
+    "skills.deleteAll",
+    "skills.options",
+    "items.activate",
+    "items.weaponSet",
+];
+
+/// The tooltips of the list view's gem dropdowns, with PoB's differences; an item's is items.rs's `item_tooltip`.
+const LIST_ASKS: &[&str] = &["gems.compare"];
+
+/// A request: `args` (an object, or null for none) with `cmd` set.
+fn with_cmd(cmd: &str, args: Value) -> Result<Value> {
+    let mut request = match args {
+        Value::Object(fields) => fields,
+        Value::Null => serde_json::Map::new(),
+        _ => return Err(Error::new("a request's arguments are an object")),
+    };
+    request.insert("cmd".into(), Value::String(cmd.into()));
+    Ok(Value::Object(request))
 }
