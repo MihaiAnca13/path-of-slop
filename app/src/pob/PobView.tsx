@@ -1,5 +1,5 @@
 // PoB's own window for the open build, in place of the new panes while the top bar's toggle says "PoB UI". PoB's Lua
-// draws it in engine 0 (src/Ext/Engine/Screen.lua). It shows PoB's look on purpose (AGENTS.md rule 6): it is for
+// draws it in engine 0 (src/Ext/Engine/Screen.lua). It shows PoB's look on purpose: it is for
 // people who know PoB.
 
 import { useEffect, useRef, useState } from "react";

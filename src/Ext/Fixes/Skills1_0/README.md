@@ -52,7 +52,7 @@ skill types 1.0 added.
 
 ## Rules
 
-- Say where each change comes from: the game's tooltip, or the skill's stat text. AGENTS.md rule 2 applies to
-  numbers.
+- Say where each change comes from: the game's tooltip, or the skill's stat text. Follow the calculation-fix
+  requirements in [AGENTS.md](../../../../AGENTS.md#project-rules).
 - Change entries by key; don't replace whole skills that the export has, so a fresh export still reaches them.
 - When upstream exports 1.0 data with the same change, take it out here.

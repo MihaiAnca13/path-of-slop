@@ -6,7 +6,7 @@
 -- traps are thrown. Sources for the numbers below: poe2db.tw's 1.0 pages for each gem and for the item class
 -- "Traps", checked against the exported data (#2724).
 --
--- Comes out when upstream exports 1.0 trap data with the same changes (AGENTS.md rule 2).
+-- Comes out when upstream exports 1.0 trap data with the same changes.
 
 -- Each trap gem: its Throw skill and the skills its trap triggers
 local TRAPS = {

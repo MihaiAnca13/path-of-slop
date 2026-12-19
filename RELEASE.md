@@ -131,7 +131,7 @@ about including an empty directory.
 ## Path of Slop (this fork): signed releases for the window's updater
 
 Upstream's steps above are for Path of Building. The new window is released by pushing a tag `slop-vX.Y.Z`
-(see `FORK.md`, Releases). Its releases are signed, and the window updates itself from them.
+(see `.github/workflows/slop-release.yml`). Its releases are signed, and the window updates itself from them.
 
 ### One time: make the signing key
 
