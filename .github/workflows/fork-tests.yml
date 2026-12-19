@@ -26,6 +26,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || '' }}
+      - name: Print what is tested
+        run: echo "Testing $(git rev-parse HEAD), $(git cat-file -p HEAD | grep ^parent | tr '\n' ' ')"
       - name: Run tests
         run: |
           set -eu
@@ -76,6 +78,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || '' }}
+      - name: Print what is tested
+        run: echo "Testing $(git rev-parse HEAD), $(git cat-file -p HEAD | grep ^parent | tr '\n' ' ')"
       - name: Regenerate ModCache
         env:
           LUA_PATH: ../runtime/lua/?.lua;../runtime/lua/?/init.lua
