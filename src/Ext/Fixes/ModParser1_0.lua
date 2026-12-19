@@ -16,11 +16,6 @@
 -- Requirements" went that way with PoB 0.26.0. When the file is empty, take it out with its hook in ModParser.lua
 -- (the line marked "-- Path of Slop #66").
 --
--- The ModCache check in CI regenerates upstream's cache: the fork's patterns stay off for that run.
-if os.getenv("SLOP_UPSTREAM_MODCACHE") == "1" then
-	return function() end
-end
-
 return function(lists)
 	local mod, flag = lists.mod, lists.flag
 	local modNameList, modTagList, preFlagList, specialModList = lists.modNameList, lists.modTagList, lists.preFlagList, lists.specialModList

@@ -14,6 +14,16 @@ local Fixes = { }
 -- Fixes that upstream code calls many times are loaded once, here
 local Traps = LoadModule("Ext/Fixes/Traps") -- #60
 
+-- Lines upstream's generated cache doesn't carry yet (most from the 1.0 unique and tree data): parsed once and kept
+-- here so engines don't spend seconds parsing them on every start.
+function Fixes.ModCacheExtra(cache)
+	for line, parsed in pairs(LoadModule("Ext/Fixes/ModCacheExtra")) do
+		if cache[line] == nil then
+			cache[line] = parsed
+		end
+	end
+end
+
 -- Modules/Main.lua, when it has loaded Data/ModCache.lua into the mod parser's cache. cache has, for every line
 -- upstream's parser has met, { the mods it made, the text it left over }.
 function Fixes.ModCacheLoaded(cache)
@@ -28,9 +38,6 @@ end
 -- Modules/ModParser.lua, once, before it sorts specialModList: modifier lines PoB doesn't read yet. mod and flag
 -- are ModParser's own helpers for making modifiers.
 function Fixes.SpecialMods(specialModList, mod, flag)
-	if os.getenv("SLOP_UPSTREAM_MODCACHE") == "1" then
-		return
-	end
 	for line, mods in pairs(Traps.modLines(mod, flag)) do -- #60
 		specialModList[line] = mods
 	end

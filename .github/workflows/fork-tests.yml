@@ -1,5 +1,7 @@
 # Fork-only: upstream's test.yml only runs for the dev branch.
 # This runs the same tests for main and for every pull request, and is reused by fork-sync.yml.
+# No ModCache check here: src/Data/ModCache.lua is generated upstream and the fork doesn't edit it, and the
+# fork's mod patterns change some cache entries; upstream's own test.yml check covers the committed file.
 name: Fork tests
 on:
   push:
@@ -79,26 +81,3 @@ jobs:
             index=$((index + 1))
           done
           [ "$found" -eq 1 ]
-  check_modcache:
-    runs-on: ubuntu-latest
-    container: ghcr.io/pathofbuildingcommunity/pathofbuilding-tests:latest
-    steps:
-      - name: Install git dependency
-        run: apk add git
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || '' }}
-      - name: Print what is tested
-        run: echo "Testing $(git rev-parse HEAD), $(git cat-file -p HEAD | grep ^parent | tr '\n' ' ')"
-      - name: Regenerate ModCache
-        env:
-          LUA_PATH: ../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua
-          REGENERATE_MOD_CACHE: 1
-          # The committed cache is upstream's: regenerate with the fork's mod patterns off
-          SLOP_UPSTREAM_MODCACHE: 1
-        # Delete the cache first, so the check fails if Path of Building could not start and write a new one
-        run: rm src/Data/ModCache.lua; cd src; luajit HeadlessWrapper.lua
-      - run: git config --global --add safe.directory $(pwd)
-      - name: Check if the generated ModCache is different
-        run: git diff --exit-code -- src/Data/ModCache.lua
