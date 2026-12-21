@@ -14,7 +14,7 @@ describe("1.0 supports", function()
 	-- Calculates a build with the weapon, the socket groups (the first is the main one) and the Configuration tab's
 	-- options. The enemy has no armour and no resistances: armour takes less of a bigger hit, and a resistance makes
 	-- damage gained as another type count for less, which would hide the change the support's text gives.
-	local function calc(weapon, groups, config)
+	local function calc(weapon, groups, config, statSet)
 		newBuild()
 		if weapon then
 			build.itemsTab:CreateDisplayItemFromRaw("Rarity: Rare\nSpec Weapon\n" .. weapon)
@@ -22,6 +22,9 @@ describe("1.0 supports", function()
 		end
 		for _, group in ipairs(groups) do
 			build.skillsTab:PasteSocketGroup(group)
+		end
+		if statSet then
+			build.skillsTab.socketGroupList[1].gemList[1].statSet = statSet
 		end
 		build.mainSocketGroup = 1
 		for var, value in pairs(config or { }) do
@@ -67,8 +70,8 @@ describe("1.0 supports", function()
 			without = { skill }
 			with = { skill .. support }
 		end
-		local base = value(calc(case.weapon, without, case.config), case.output)
-		local output, env = calc(case.weapon, with, case.config)
+		local base = value(calc(case.weapon, without, case.config, case.statSet), case.output)
+		local output, env = calc(case.weapon, with, case.config, case.statSet)
 		if not case.buff then
 			assert.is_true(hasEffect(env, case.id), case.support .. " isn't on " .. case.skill)
 		end
@@ -144,7 +147,7 @@ describe("1.0 supports", function()
 		{ skill = "Ethereal Knives", weapon = DAGGER, support = "Volt", id = "SupportVoltPlayer", output = "AverageHit", expect = 1 },
 		{ skill = "Ethereal Knives", weapon = DAGGER, support = "Volt", id = "SupportVoltPlayer", output = "AverageHit", expect = 1.4, config = { multiplierVoltaicCharge = 100 } },
 		{ skill = "Ethereal Knives", weapon = DAGGER, support = "Volt", id = "SupportVoltPlayer", output = "ChainMax", add = 1, config = { multiplierVoltaicCharge = 100 } },
-		{ skill = "Rolling Slam", weapon = MACE, support = "Unstable Ground", id = "SupportJaggedGroundThreePlayer", output = "AverageHit", expect = 1.2, config = { conditionEnemyOnJaggedGround = true } },
+		{ skill = "Rolling Slam", weapon = MACE, support = "Unstable Ground", id = "SupportJaggedGroundThreePlayer", output = "AverageHit", expect = 1.2, config = { conditionEnemyOnJaggedGround = true }, statSet = { RollingSlamPlayer = 2 } },
 		{ skill = "Armour Piercing Rounds", weapon = CROSSBOW, support = "Ratha's Assault", id = "SupportCombatReloadPlayer", output = "BoltCount", add = 3 },
 		{ skill = "Spark", buff = "Archmage", support = "Mysticism I", output = "AverageHit", expect = 1.15, config = { conditionFullEnergyShield = true } },
 		{ skill = "Spark", buff = "Archmage", support = "Mysticism II", output = "AverageHit", expect = 1.2025, config = { conditionFullEnergyShield = true } },

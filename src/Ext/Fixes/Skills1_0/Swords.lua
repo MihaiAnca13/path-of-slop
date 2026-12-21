@@ -111,9 +111,6 @@ return {
 			["base_chance_to_inflict_bleeding_%"] = { mod("BleedChance", "BASE", nil) },
 			-- "Converts 100% of Physical Damage to Lightning Damage" in sets that convert
 			["active_skill_base_physical_damage_%_to_convert_to_lightning"] = { mod("SkillPhysicalDamageConvertToLightning", "BASE", nil) },
-			-- Buffs and stances that deal no damage themselves (Ready Stance, Arcane Parry, Seething Metal's buff, Echoing
-			-- Strikes, Sandblast's use, Shock and Awe): without this they showed a Hit of the added damage other buffs grant
-			["base_deal_no_damage"] = { flag("DealNoDamage") },
 		}
 
 		local function tune(id, fn)

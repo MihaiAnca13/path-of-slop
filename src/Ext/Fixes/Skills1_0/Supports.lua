@@ -224,17 +224,6 @@ local function statMaps(mod, flag, skill)
 		},
 	})
 
-	-- Searing Flame III: "Supported Skills deal 40% less Damage with Hits", "150% more Magnitude of Ignite inflicted
-	-- with Supported Skills", as Searing Flame I and II have them
-	add("SupportDeadlyIgnitesPlayerThree", {
-		["support_stronger_ignites_hit_damage_+%_final"] = {
-			mod("Damage", "MORE", nil, ModFlag.Hit),
-		},
-		["support_stronger_ignites_ignite_effect_+%_final"] = {
-			mod("AilmentMagnitude", "MORE", nil, 0, KeywordFlag.Ignite),
-		},
-	})
-
 	-- Swift Affliction I, II: "30% more Magnitude of Damaging Ailments inflicted with Supported Skills"
 	add({ "SupportSwiftAfflictionPlayer", "SupportSwiftAfflictionPlayerTwo" }, {
 		["support_swift_affliction_damaging_ailment_effect_+%_final"] = {

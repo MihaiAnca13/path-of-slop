@@ -9,15 +9,20 @@
 -- fixed duration; the average active Necrotic stacks are therefore expiry rate x chance x duration.
 local LethalVenom = { }
 
-function LethalVenom.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks)
-	if ailment == "Poison" and skillModList:Flag(cfg, "LethalVenom") and not skillModList:Flag(cfg, "NecroticPoison") then
+-- Upstream marks skills whose Poison is already Necrotic (or comes from a gas cloud)
+local function isNativeNecrotic(skillFlags)
+	return skillFlags and (skillFlags.necroticPoison or skillFlags.gasCloudPoison)
+end
+
+function LethalVenom.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks, skillFlags)
+	if ailment == "Poison" and skillModList:Flag(cfg, "LethalVenom") and not isNativeNecrotic(skillFlags) then
 		return 1
 	end
 	return maxStacks
 end
 
-function LethalVenom.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments)
-	if not skillModList:Flag(cfg, "LethalVenom") or skillModList:Flag(cfg, "NecroticPoison") then
+function LethalVenom.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments, skillFlags)
+	if not skillModList:Flag(cfg, "LethalVenom") or isNativeNecrotic(skillFlags) then
 		return 0
 	end
 	local chance = skillModList:Sum("BASE", cfg, "NonNecroticPoisonReapplyChance") / 100

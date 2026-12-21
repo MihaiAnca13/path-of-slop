@@ -13,7 +13,6 @@ local TUNES = {
 	"Swords",
 	"Maces",
 	"Spears",
-	"Quarterstaffs",
 	"Bows",
 	"Crossbows",
 	"Occult",

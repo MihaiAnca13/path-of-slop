@@ -31,25 +31,6 @@ return {
 		-- Ice Fragments use Escape Shot's attack time; upstream gives the triggered skill no added time.
 		addBaseMod(statSet(skills, "EscapeShotIceFragmentPlayer", "Ice Fragments"), mod("Speed", "BASE", 0.4, ModFlag.Attack))
 
-		-- 1.0 renamed channel_end_duration_as_%_of_attack_time to ..._of_use_time. Snipe's own code reads it to time
-		-- the release, so without it Snipe has no channel or hit time.
-		for _, label in ipairs({ "Arrow", "Explosion", "Icy Blast" }) do
-			addStatMap(statSet(skills, "SnipePlayer", label), "channel_end_duration_as_%_of_use_time", {
-				skill("channelPercentOfAttackTime", nil),
-				div = 100,
-			})
-		end
-
-		-- Gas Arrow's cloud: "Inflicts Necrotic Poison on targets within the cloud as though Hitting them" and "A target
-		-- cannot be affected by multiple Poisons from Gas Clouds at once". 1.0 renamed display_fake_attack_hit_poison,
-		-- which gave the cloud its poison, to display_fake_attack_hit_gas_poison.
-		local gasCloud = statSet(skills, "GasArrowPlayer", "Gas Cloud")
-		addStatMap(gasCloud, "display_fake_attack_hit_gas_poison", {
-			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
-			value = 100,
-		})
-		addBaseMod(gasCloud, mod("PoisonStacks", "OVERRIDE", 1))
-
 		-- 1.0 renamed the empowering buffs' base_skill_effect_duration to base_osm_duration ("Maximum Buff duration is
 		-- 20 seconds", Ice-Tipped Arrows). Both skills also take Spears.
 		for skillId, label in pairs({ BarragePlayer = "Barrage", IceTippedArrowsPlayer = "Ice-Tipped Arrows" }) do

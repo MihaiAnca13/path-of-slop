@@ -21,13 +21,6 @@ local function addStatMap(set, stat, map)
 	end
 end
 
-local function addBaseMod(set, mod)
-	if set then
-		set.baseMods = set.baseMods or { }
-		table.insert(set.baseMods, mod)
-	end
-end
-
 return {
 	skills = function(skills, mod, flag, skill)
 		-- Incendiary Shot: "Ignites you inflict with this skill deal Damage 200% more rapidly". 0.x had faster_burn_%,
@@ -35,15 +28,6 @@ return {
 		addStatMap(statSet(skills, "IncendiaryShotPlayer", "Projectile"), "active_skill_faster_burn_%_final", {
 			mod("IgniteFaster", "MORE", nil),
 		})
-
-		-- Gas Grenade's cloud: "Inflicts a single Necrotic Poison while enemies remain in the cloud". 1.0 renamed
-		-- display_fake_attack_hit_poison, which gave the cloud its poison, to display_fake_attack_hit_gas_poison.
-		local gasCloud = statSet(skills, "ToxicGrenadePlayer", "Gas Cloud")
-		addStatMap(gasCloud, "display_fake_attack_hit_gas_poison", {
-			mod("PoisonChance", "BASE", nil, ModFlag.Attack),
-			value = 100,
-		})
-		addBaseMod(gasCloud, mod("PoisonStacks", "OVERRIDE", 1))
 
 		-- Emergency Reload: 1.0 renamed the buff's base_skill_effect_duration to base_osm_duration
 		addStatMap(statSet(skills, "EmergencyReloadPlayer", "Emergency Reload"), "base_osm_duration", {

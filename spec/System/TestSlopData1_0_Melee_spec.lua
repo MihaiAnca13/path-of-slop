@@ -1,5 +1,5 @@
 -- Path of Slop #62: the 1.0 changes to Mace, Spear and Quarterstaff skills that need more than the exported numbers
--- (src/Ext/Fixes/Skills1_0/Maces.lua, Spears.lua and Quarterstaffs.lua). Each skill is at gem level 20, in a build with
+-- (src/Ext/Fixes/Skills1_0/Maces.lua and Spears.lua). Each skill is at gem level 20, in a build with
 -- nothing else, holding the plain lowest-level weapon of its type, against an enemy with no armour or evasion.
 describe("1.0 Mace, Spear and Quarterstaff skills", function()
 	local function setup(gem, weapon, config)

@@ -111,12 +111,12 @@ function Fixes.PerformStart(env, modDB)
 end
 
 -- Modules/CalcOffence.lua, for Poison stacks and damage after a damaging ailment is worked out.
-function Fixes.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks)
-	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonMaxStacks(skillModList, cfg, ailment, maxStacks) -- #82
+function Fixes.PoisonMaxStacks(skillModList, cfg, ailment, maxStacks, skillFlags)
+	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonMaxStacks(skillModList, cfg, ailment, maxStacks, skillFlags) -- #82
 end
 
-function Fixes.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments)
-	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments) -- #82
+function Fixes.PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments, skillFlags)
+	return LoadModule("Ext/Fixes/LethalVenom1_0").PoisonExtraDPS(skillModList, cfg, output, globalOutput, baseVal, effectMod, rateMod, effMult, activeAilments, skillFlags) -- #82
 end
 
 return Fixes

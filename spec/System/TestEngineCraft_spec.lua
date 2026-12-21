@@ -197,13 +197,12 @@ describe("Engine item viewer", function()
 	end)
 
 	it("rolls an item's lines with the viewer's sliders", function()
-		-- A rare with ranges: one slider, for the line chosen beside it
+		-- A rare with ranges: a slider for each line, as PoB shows all affixes
 		local answer = bench({ open = { paste = "Rarity: RARE\nPony Loop\nRuby Ring\nImplicits: 0\n+(40-60) to maximum Life\n+(10-20)% to Cold Resistance" } }).bench
-		assert.is_truthy(control(answer, "displayItemRangeLine"), "the line to roll isn't shown")
-		answer = bench({ raw = answer.raw, act = { control = "displayItemRangeSlider", value = 1 } }).bench
+		assert.is_truthy(control(answer, "displayItemStackedRangeSlider1"), "the lines to roll aren't shown")
+		answer = bench({ raw = answer.raw, act = { control = "displayItemStackedRangeSlider1", value = 1 } }).bench
 		assert.matches("{range:1}%+%(40%-60%) to maximum Life", answer.raw)
-		answer = bench({ raw = answer.raw, ui = { displayItemRangeLine = 2 }, act = { control = "displayItemRangeSlider", value = 0 } }).bench
-		assert.are.equal(2, answer.ui.displayItemRangeLine)
+		answer = bench({ raw = answer.raw, act = { control = "displayItemStackedRangeSlider2", value = 0 } }).bench
 		assert.matches("{range:0}%+%(10%-20%)%% to Cold Resistance", answer.raw)
 
 		-- A unique: a slider for each line, as PoB shows them all

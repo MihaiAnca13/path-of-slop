@@ -130,7 +130,6 @@ return {
 		freezing.statSets[2].statMap["freezing_trap_number_of_secondary_explosions"] = {
 			skill("dpsMultiplier", nil),
 		}
-		-- Poison Trap's gas cloud poisons through Export.lua's mapping of display_fake_attack_hit_gas_poison
 	end,
 
 	bases = function(itemBases)

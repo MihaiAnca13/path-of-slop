@@ -25,14 +25,6 @@ local OPTIONS = {
 		{ var = "multiplierDarknessExpended", type = "countAllowZero", label = "Darkness expended when Ambushing:", ifSkill = AMBUSHING_SKILLS, tooltip = "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended.\nLeave blank for your maximum Darkness: "..BASE_MAXIMUM_DARKNESS.." by default, plus modifiers (+X to Maximum Darkness).\nDarkness comes from Remnants and from Impaling targets Engulfed in Darkness.\nCounts when the Attack is Ambushing: tick \"Is the Attack Ambushing?\" too." },
 		{ var = "multiplierShadowcloakStacks", type = "countAllowZero", label = "# of Shadowcloak stacks:", ifMod = "ShadowcloakPerRemnant", tooltip = "Dark Fortune: Darkness Remnants you create also grant 5 Shadowcloak.\nShadowcloak is a stacking Buff with infinite duration: each stack causes you to take -1 Pre-mitigation Physical Damage from Hits.\nYou lose stacks equal to the amount of damage that was Mitigated." },
 	} },
-	-- Skill Options, after PoB's Empowered option
-	{ after = { "conditionEmpowered" }, options = {
-		{ label = "Jagged Edge:", ifSkill = "Jagged Edge" },
-		{ var = "multiplierJaggedEdgeShards", type = "countAllowZero", label = "# of Jagged Edge shards (if not maximum):", ifSkill = "Jagged Edge", tooltip = "Extracting Impales while Jagged Edge is active coats your Melee Weapons in shards.\nEach shard grants added Physical Damage to Melee Attacks.", apply = function(val, modList, enemyModList)
-			modList:NewMod("Multiplier:JaggedEdgeShard", "BASE", val, "Config")
-			modList:NewMod("Condition:JaggedEdgeShardsSet", "FLAG", true, "Config")
-		end },
-	} },
 	-- For Effective DPS, after PoB's Blind options
 	{ after = { "overrideBuffBlinded" }, options = {
 		{ var = "conditionEnemyEngulfedInDarkness", type = "check", label = "Is the enemy Engulfed in Darkness?", ifSkill = { "Blade of Night", "Duplicity" }, tooltip = "Engulfed targets are Blinded for as long as they are Engulfed, and explode when they are killed or Immobilised,\nor when the Debuff is Consumed. Impaling an Engulfed target grants 1 Darkness.", apply = function(val, modList, enemyModList)

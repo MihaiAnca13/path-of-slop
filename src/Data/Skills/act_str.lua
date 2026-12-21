@@ -3622,11 +3622,11 @@ skills["DefianceBannerPlayer"] = {
 			statDescriptionScope = "defiance_banner",
 			statMap = {
 				["base_skill_buff_armour_evasion_+%_final_to_apply"] = {
-					mod("Armour", "MORE", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
-					mod("Evasion", "MORE", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+					mod("Armour", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
+					mod("Evasion", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 				},
 				["base_skill_buff_movement_speed_+%_to_apply"] = {
-					mod("MovementSpeed", "INC", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+					mod("MovementSpeed", "INC", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 				},
 			},
 			baseFlags = {
@@ -3998,12 +3998,14 @@ skills["DreadBannerPlayer"] = {
 			statDescriptionScope = "dread_banner",
 			statMap = {
 				["base_skill_buff_flask_charge_per_min_to_apply"] = {
-					mod("FlaskChargesGenerated", "BASE", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+					mod("FlaskChargesGenerated", "BASE", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 					div = 60,
 				},
-				["base_skill_buff_stun_and_ailment_threshold_+%_final_to_apply"] = {
-					mod("AilmentThreshold", "MORE", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
-					mod("StunThreshold", "MORE", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+				["base_skill_buff_ailment_threshold_+%_final_to_apply"] = {
+					mod("AilmentThreshold", "MORE", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
+				},
+				["base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply"] = {
+					mod("ElementalResistMax", "BASE", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 				},
 			},
 			baseFlags = {
@@ -4156,6 +4158,9 @@ skills["EarthquakePlayer"] = {
 				duration = true,
 				melee = true, -- melee attack type or stat, and not a projectile
 			},
+			baseMods = {
+				skill("cannotCauseAftershock", true),
+			},
 			constantStats = {
 				{ "base_skill_detonation_time", 4000 },
 				{ "active_skill_base_area_of_effect_radius", 18 },
@@ -4234,6 +4239,7 @@ skills["EarthquakePlayer"] = {
 			},
 			baseMods = {
 				skill("showAverage", true),
+				skill("hitRateLimitedByDetonation", true),
 			},
 			constantStats = {
 				{ "base_skill_detonation_time", 4000 },
@@ -21165,10 +21171,13 @@ skills["WarBannerPlayer"] = {
 			statDescriptionScope = "war_banner",
 			statMap = {
 				["base_skill_buff_attack_damage_+%_final_to_apply"] = {
-					mod("Damage", "MORE", nil,  ModFlag.Attack, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+					mod("Damage", "MORE", nil,  ModFlag.Attack, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 				},
 				["base_skill_buff_banner_accuracy_+%_to_apply"] = {
-					mod("Accuracy", "INC", nil, 0, 0, { type = "Condition", var = "BannerPlanted" }, { type = "GlobalEffect", effectType = "Aura"}),
+					mod("Accuracy", "INC", nil, 0, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
+				},
+				["base_skill_buff_banner_attack_speed_+%_to_apply"] = {
+					mod("Speed", "INC", nil, ModFlag.Attack, 0, { type = "GlobalEffect", effectType = "Aura", effectCond = "BannerPlanted" }),
 				},
 			},
 			baseFlags = {
@@ -21808,11 +21817,11 @@ skills["ArcaneParryExplosionPlayer"] = {
 	}
 }
 local function cycloneSandDiskHitTime(activeSkill, output)
-				local skillData = activeSkill.skillData
-				if skillData.sandDiskSpawnInterval and skillData.sandDiskHitInterval and output.Duration and output.Duration > 0 then
-					skillData.hitTimeOverride = skillData.sandDiskSpawnInterval * skillData.sandDiskHitInterval / output.Duration
-				end
-			end
+	local skillData = activeSkill.skillData
+	if skillData.sandDiskSpawnInterval and skillData.sandDiskHitInterval and output.Duration and output.Duration > 0 then
+		skillData.hitTimeOverride = skillData.sandDiskSpawnInterval * skillData.sandDiskHitInterval / output.Duration
+	end
+end
 skills["ArcticCyclonePlayer"] = {
 	name = "Arctic Cyclone",
 	baseTypeName = "Arctic Cyclone",
@@ -21872,7 +21881,7 @@ skills["ArcticCyclonePlayer"] = {
 		[39] = { attackSpeedMultiplier = 230, baseMultiplier = 1.42, levelRequirement = 90, cost = { ManaPerMinute = 0, }, },
 		[40] = { attackSpeedMultiplier = 230, baseMultiplier = 1.49, levelRequirement = 90, cost = { ManaPerMinute = 0, }, },
 	},
-			preDamageFunc = cycloneSandDiskHitTime,
+	preDamageFunc = cycloneSandDiskHitTime,
 	statSets = {
 		[1] = {
 			label = "Arctic Cyclone",
@@ -23892,7 +23901,7 @@ skills["CyclonePlayer"] = {
 		[39] = { attackSpeedMultiplier = 230, baseMultiplier = 1.42, levelRequirement = 90, cost = { ManaPerMinute = 10833, }, },
 		[40] = { attackSpeedMultiplier = 230, baseMultiplier = 1.49, levelRequirement = 90, cost = { ManaPerMinute = 11528, }, },
 	},
-			preDamageFunc = cycloneSandDiskHitTime,
+	preDamageFunc = cycloneSandDiskHitTime,
 	statSets = {
 		[1] = {
 			label = "Cyclone",
@@ -24727,17 +24736,17 @@ skills["EvisceratePlayer"] = {
 		[39] = { attackSpeedMultiplier = 40, baseMultiplier = 10.92, levelRequirement = 90, cost = { Mana = 312, }, },
 		[40] = { attackSpeedMultiplier = 40, baseMultiplier = 11.76, levelRequirement = 90, cost = { Mana = 332, }, },
 	},
-			preDamageFunc = function(activeSkill, output, breakdown)
-				local strikes = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "EviscerateStrikes")
-				if strikes > 0 then
-					activeSkill.skillData.averageBurstHits = strikes
-					-- The opening animation seems to be a normal speed attack that doesn't hit, followed by the faster Strikes
-					local averageMoreSpeed = strikes / (1 + strikes / (1 + activeSkill.skillData.flickersMoreSpeed / 100))
-					activeSkill.skillModList:NewMod("Speed", "MORE", (averageMoreSpeed - 1) * 100, "Eviscerate Strikes", ModFlag.Attack)
-					-- Each Strike deals more damage per previous Strike, so average it over the whole sequence
-					activeSkill.skillModList:NewMod("Damage", "MORE", (strikes - 1) * activeSkill.skillData.damagePerFlicker / 2, "Eviscerate damage per strike", ModFlag.Attack)
-				end
-			end,
+	preDamageFunc = function(activeSkill, output, breakdown)
+		local strikes = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "EviscerateStrikes")
+		if strikes > 0 then
+			activeSkill.skillData.averageBurstHits = strikes
+			-- The opening animation seems to be a normal speed attack that doesn't hit, followed by the faster Strikes
+			local averageMoreSpeed = strikes / (1 + strikes / (1 + activeSkill.skillData.flickersMoreSpeed / 100))
+			activeSkill.skillModList:NewMod("Speed", "MORE", (averageMoreSpeed - 1) * 100, "Eviscerate Strikes", ModFlag.Attack)
+			-- Each Strike deals more damage per previous Strike, so average it over the whole sequence
+			activeSkill.skillModList:NewMod("Damage", "MORE", (strikes - 1) * activeSkill.skillData.damagePerFlicker / 2, "Eviscerate damage per strike", ModFlag.Attack)
+		end
+	end,
 	statSets = {
 		[1] = {
 			label = "Eviscerate",
@@ -26393,13 +26402,13 @@ skills["PerforatePlayer"] = {
 		[39] = { attackSpeedMultiplier = 30, baseMultiplier = 3.55, levelRequirement = 90, cost = { Mana = 107, }, },
 		[40] = { attackSpeedMultiplier = 30, baseMultiplier = 3.72, levelRequirement = 90, cost = { Mana = 114, }, },
 	},
-			preDamageFunc = function(activeSkill, output, breakdown)
-				local interval = activeSkill.skillData.hitTimeOverride
-				if activeSkill.skillData.perforateDrill and interval and interval > 0 then
-					-- The drill seems to last 0.8 sec
-					activeSkill.skillData.averageBurstHits = math.floor(0.8 / interval) + 1
-				end
-			end,
+	preDamageFunc = function(activeSkill, output, breakdown)
+		local interval = activeSkill.skillData.hitTimeOverride
+		if activeSkill.skillData.perforateDrill and interval and interval > 0 then
+			-- The drill seems to last 0.8 sec
+			activeSkill.skillData.averageBurstHits = math.floor(0.8 / interval) + 1
+		end
+	end,
 	statSets = {
 		[1] = {
 			label = "Strikes",

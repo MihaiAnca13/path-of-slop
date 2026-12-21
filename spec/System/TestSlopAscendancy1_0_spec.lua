@@ -39,7 +39,12 @@ describe("TestSlopAscendancy1_0", function()
 			end
 		end
 		assert.is_not_nil(found, name .. " isn't on the tree")
+		local allocMode = build.spec.allocMode
+		if found.isOnlyWeaponSet then
+			build.spec.allocMode = 1
+		end
 		build.spec:AllocNode(found)
+		build.spec.allocMode = allocMode
 		assert.is_true(found.alloc, name .. " didn't allocate")
 		if optionName then
 			for _, option in ipairs(build.spec.tree.nodes[found.id].options) do

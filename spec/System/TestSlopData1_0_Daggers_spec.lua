@@ -1,7 +1,7 @@
 -- Path of Slop #59: the Shadow's 1.0 dagger skills calculate as the game's 1.0.0 text says (poe2db.tw), with the
 -- stats the 1.0 export left unmapped (Ext/Fixes/Skills1_0/Daggers.lua) and the Configuration options for Ambushing,
--- Darkness, Jagged Edge and Engulfed in Darkness (Ext/Fixes/Daggers1_0.lua). The owner's test build, an Assassin
--- with poison daggers (spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml), keeps its Viper Strike numbers.
+-- Darkness and Engulfed in Darkness (Ext/Fixes/Daggers1_0.lua). The owner's test build, an Assassin with poison
+-- daggers (spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml), keeps its Viper Strike numbers.
 describe("1.0 dagger skills", function()
 	local FIXTURE = "../spec/System/fixtures/Slop1_0/assassin_poison_daggers.xml"
 	-- A Skinning Knife with "Adds 6 to 11 Physical Damage": 14 to 32 Physical Damage on its sheet
@@ -189,17 +189,18 @@ describe("1.0 dagger skills", function()
 		build.skillsTab:PasteSocketGroup("Jagged Edge 20/0  1")
 		build.skillsTab:PasteSocketGroup("Viper Strike 15/0  1")
 		build.mainSocketGroup = 2
-		-- Level 20: "3 to 4 added Physical Damage with Melee Attacks per Shard", "Maximum 21 shards". With no number
-		-- set, the maximum: 63 to 84 added
+		-- Level 20: "3 to 4 added Physical Damage with Melee Attacks per Shard", "Maximum 21 shards".
 		local player = calculate()
 		assert.are.equals("ViperStrikePlayer", player.mainSkill.activeEffect.grantedEffect.id)
+		physical(player, 16, 36, 22.26, 50.88, "no shards")
+		player = setConfig({ jaggedEdgeShards = 21 })
 		physical(player, 86, 129, (14 + 63) * 1.59, (32 + 84) * 1.59, "21 shards")
-		player = setConfig({ multiplierJaggedEdgeShards = 5 })
+		player = setConfig({ jaggedEdgeShards = 5 })
 		physical(player, 32, 58, (14 + 15) * 1.59, (32 + 20) * 1.59, "5 shards")
-		player = setConfig({ multiplierJaggedEdgeShards = 0 })
+		player = setConfig({ jaggedEdgeShards = 0 })
 		physical(player, 16, 36, 22.26, 50.88, "no shards")
 		-- No more than the maximum
-		player = setConfig({ multiplierJaggedEdgeShards = 50 })
+		player = setConfig({ jaggedEdgeShards = 50 })
 		physical(player, 86, 129, (14 + 63) * 1.59, (32 + 84) * 1.59, "50 shards")
 	end)
 
@@ -245,7 +246,7 @@ describe("1.0 dagger skills", function()
 		dualKnives()
 		useSkill("Viper Strike 15/0  1")
 		assert.is_true(shown("multiplierDarknessExpended"))
-		assert.is_false(shown("multiplierJaggedEdgeShards"))
+		assert.is_false(shown("jaggedEdgeShards"))
 		assert.is_false(shown("conditionEnemyEngulfedInDarkness"))
 		-- Nothing of Viper Strike's depends on Ambushing, until the Darkness does
 		assert.is_false(shown("conditionAmbushing"))
@@ -257,7 +258,7 @@ describe("1.0 dagger skills", function()
 		useSkill("Cobra Lash 20/0  1")
 		assert.is_true(shown("conditionAmbushing"))
 		useSkill("Jagged Edge 20/0  1")
-		assert.is_true(shown("multiplierJaggedEdgeShards"))
+		assert.is_true(shown("jaggedEdgeShards"))
 	end)
 
 	-- The owner's test build: GuyThatDies' "[1.0] The ULTIMATE Shadow Leveling Build", the Act 5-6 variant, at character
@@ -268,6 +269,8 @@ describe("1.0 dagger skills", function()
 		local xml = f:read("*a")
 		f:close()
 		loadBuildFromXML(xml, "Assassin poison daggers")
+		build.configTab.input.jaggedEdgeShards = 16
+		build.configTab:BuildModList()
 		local player = calculate()
 		assert.are.equals("Assassin", build.spec.curAscendClassName)
 		assert.are.equals("1_0", build.spec.treeVersion)
