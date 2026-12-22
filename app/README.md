@@ -230,10 +230,62 @@ What it does today:
     assistant's `pull_character` tool reads the same character through the API without changing the open build.
   - **Combat settings** picks one mapping/boss (Pinnacle or Uber) profile and optional Configuration overrides for
     node power, gem rankings and unique comparisons; the Config pane's uptimes are averaged into all three.
-  - **Assistant** shows the local-only HTTP/MCP endpoint (`GET /build`, `POST /experiment`, `POST /mcp`) that lets an
-    assistant inspect the open build's structured data, pull your latest Path of Exile 2 character read-only with the
-    `pull_character` tool (or `experiment` with `character` to experiment on that character in an isolated copy) and
-    run PoB experiments without build codes or XML editing. It never changes the open build.
+  - **Assistant** shows the local-only HTTP/MCP endpoint (`GET /build`, `POST /experiment`, `POST /cancel`, `POST /mcp`)
+    that lets an assistant inspect the open build's structured data; discover tools, metrics and data with
+    `get_capabilities`, `get_build`, `get_checks`, `get_metrics`, `explain_stat` and `search_game_data`; pull your
+    latest Path of Exile 2 character read-only with `pull_character` (or experiment on it in an isolated copy); and
+    explore on isolated scratch engines with immutable snapshots and the persistent workspace (`create_snapshot`,
+    `release_snapshot`, `evaluate_changes`/`experiment`, `evaluate_many`, `compare_snapshots`, `apply_changes`,
+    `list_experiments`, `get_experiment`, `present_comparison`). POST bodies require `Content-Type: application/json`;
+    the pane's curl examples include it. Two write tools (`apply_changes`, `save_setup`) change the open build through
+    ordinary editing commands and undo. `apply_changes` runs under one session lock, checks staleness against the
+    exact baseline identity (separating parts parentage from the evaluated baseline), tracks journal edit
+    sequence/epoch identities across eviction/folding/resets, applies only successfully evaluated operations, reports
+    failed and skipped operations separately, refuses stale baselines unless told to proceed, and with
+    `rollbackOnError` preflights restoration before mutating and restores visible state, active sets, settings, setup
+    metadata and preexisting undo/redo histories from a journal checkpoint across the pool (verification failures are
+    reported in `rollbackErrors`). Experiments can request any metric discovered with `get_metrics`, not only summary
+    fields, read through `metrics.values`; `compare_snapshots` uses the same authoritative values and retains the
+    exact baseline and target XML independently of snapshot lifetime; `present_comparison` handles persisted
+    experiments, `evaluate_many` failed alternatives and `compare_snapshots` base/comparison records as well as
+    snapshots, recalculating missing snapshot/comparison metrics on demand while keeping historical values and
+    versions separate from the executing revision. Rankers and listing simulation check constraints per combat/uptime
+    state, return per-state `stateConstraints` and accept `constraintAggregation` (`all` default, `average` or `any`),
+    keeping weighted objective values separate from constraint satisfaction; listing simulation handles typed prices,
+    currency-aware budgets with observed-rate provenance and unknown affordability. Crafting tools (`inspect_item`,
+    `get_crafting_actions`, `simulate_craft`, `evaluate_crafting_plan`, `get_craft_transitions`,
+    `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits and rune socketing,
+    add-affix outcomes from a spawn-weight model (not verified game currency odds), essence operations as hypothetical
+    experiments, and named currency/special operations as unsupported with their missing evidence. Supplied
+    action-sequence evaluation reports rule status/coverage, cost statistics, truncation scoped to each state/action
+    distribution, spend distributions and separate resale/salvage estimates; item status keeps proven invalidity
+    distinct from uncertainty and checks reachability from a stated starting state, and observation reconciliation from
+    pasted/listing item text keeps observed changes separate from predicted ones. Trade/market tools build/edit
+    queries, search/fetch listings and prices, and simulate listings; pasted/cached data works offline, live requests
+    use HTTPS on official hosts only, and prices include a league-aware poe.ninja adapter (`verifyLeague` defaults to
+    false, legacy currencyoverview feeds are not specially adapted) plus caller-supplied sources. Caller auth
+    headers/tokens or the saved PoE login can authenticate; secrets are redacted from diagnostics and errors, OAuth is
+    not refreshed, rate-limit state/retry/partial pagination are structured and coordinated across requests in-process
+    (state resets on restart), orderbook depth is not included, unknown prices stay unknown and conversions require
+    explicit observed rates. Supplied replacements and coordinated item/tree/gem/config changes are evaluated for
+    legality, lost current stats, requirements and costs, with replayable operation packages (`analysis.replay`) and
+    unknown costs/availability kept explicit; candidate generation, repair choice and acquisition strategy stay with
+    the caller. Combo/rotation evaluation (`simulate_encounter`) uses supported action timing, cooldowns/charges,
+    triggers, resource use and interactions, keeping validated rules/evidence separate from approximate totals and
+    unsupported interactions. Discovery schemas are machine-readable (`commandSchemas` for engine commands, input
+    schemas for MCP tools), and provenance records executing engine/game/data versions, fork version/revision, Lua
+    checkout revision, dirty status/files with dirty content/diff/artifact digests and the host executable
+    manifest/digest (SHA-256; unknown is not clean, baseline identity stays separate). Work control and reuse are
+    cooperative/in-process: cancellation/timeouts poll a per-request cancel file inside long Lua searches via
+    `Work.lua` and are checked between operations/alternatives and between recalc/sample boundaries (not inside a
+    single PoB recalc; some non-owned engine modules only at handler boundaries; an in-flight engine request finishes
+    first); `evaluate_many` accepts optional `workers` (default 1, capped by available scratch engines/cores, started
+    on demand and stopped after idle); complete successful scratch evaluations are reused from a bounded 64-entry
+    in-memory cache keyed by baseline/settings/operations/outputs/provenance (lost on restart, invalidated by key
+    changes; worker speedup is modest under in-process contention). All other tools are read-only or work on isolated
+    scratch engines. The server is local-only, checks Host/Origin/JSON content type, and keeps the open build untouched
+    unless a write tool is called. Tools are independent; no fixed investigation order, exploration quota or
+    recommendation policy is prescribed. The pane also shows workspace counts, the tool list and a capability summary.
 - **Saves the result** as a normal build file that PoB opens. Save (`Ctrl+S`) writes the open build to its
   file; a build without one (new, imported, the sample) asks for a name and a folder, as PoB's Save does.
   "Save as..." writes it anywhere. A `*` after the name means changes not saved yet. Before such a build is
@@ -377,13 +429,22 @@ uses your real one, so it opens your own build and arrangement (`--forget-layout
   is idle.
   The Planner's engine modules are `src/Ext/Engine/Checks.lua` (`planner.checks`), `Combat.lua` (`combat.get`,
   `combat.set`), `Parts.lua` (`parts.export`, `parts.apply`), `Setups.lua` (`setups.*`), `Planner.lua`
-  (`planner.upgrades`, `planner.transition`), `Trade.lua` (`trade.build`, `trade.simulate`), `Craft.lua`
-  (`craft.help`) and `Character.lua` (`character.apply`, `character.info`). Node power, gem rankings and item power
-  run through `Combat.WithStates`, so the same mapping/boss profile and uptimes apply to all three. The Rust side
-  (`tools.rs`, `compare.rs`, `character.rs`, `assistant.rs`) adds the scratch engine used only for comparisons and
-  assistant experiments, the character login (OAuth, saving tokens to PoB's Settings.xml) and download (refreshing
-  and rotating the saved tokens), the comparisons and the local assistant HTTP server. Its regression
-  spec is `spec/System/TestEnginePlanner_spec.lua`.
+  (`planner.upgrades`, `planner.transition`), `Trade.lua` (`trade.build`, `trade.simulate`, `trade.listings`),
+  `Market.lua` (`resources.owned`), `Craft.lua` (`craft.help`), `Crafting.lua` (`item.inspect`, `craft.*`,
+  `item.observe`), `Inspect.lua` (`capabilities`, `build.inspect`, `data.search`, `metrics.list`, `stat.explain`,
+  `checks.inspect`, `rank.candidates`), `Analysis.lua` (`analysis.*`, including `analysis.replay` and
+  `analysis.encounter`), `Knowledge.lua` (`knowledge.*`), `Character.lua` (`character.apply`, `character.info`) and
+  `Work.lua` (cooperative cancellation polling). Node power, gem rankings and item power run through
+  `Combat.WithStates`, so the same mapping/boss profile and uptimes apply to all three. The Rust side (`tools.rs`,
+  `compare.rs`, `character.rs`, `market.rs`, `provenance.rs`, `assistant.rs`, `assistant_state.rs`) adds the scratch
+  engine used only for comparisons and assistant experiments, the character login (OAuth, saving tokens to PoB's
+  Settings.xml) and download (refreshing and rotating the saved tokens), trade/market HTTP access with offline
+  pasted/cached fallbacks, the comparisons, the persistent assistant workspace, executing-artifact provenance
+  (engine/data identity, dirty contents and host executable manifest/digest) and the local assistant HTTP server.
+  Its regression spec is `spec/System/TestEnginePlanner_spec.lua`; the tool modules have their own
+  `TestEngineInspect_spec.lua`, `TestEngineCrafting_spec.lua`, `TestEngineTradeTools_spec.lua`,
+  `TestEngineAnalysis_spec.lua`, `TestEngineKnowledge_spec.lua`, `TestEngineToolDispatch_spec.lua` and
+  `TestEngineWork_spec.lua`, with Rust unit tests for provenance and the assistant/server.
 - Everything shown comes from the engines, which got requests for it. `src/Ext/Engine/Tree.lua`: `tree` (every
   node with position, text and artwork, the connections, what is allocated, how to reach the rest),
   `tree.alloc`, `tree.dealloc`, and `tree.preview` (what allocating or removing one node would change, for the
@@ -507,6 +568,11 @@ app\target\release\pob-engine.exe power <build.xml> --stat CombinedDPS
   Lua heap (see "Memory per engine").
 - `pob-engine ask <build.xml> <request>...` sends JSON requests to one engine and prints the answers, for
   working on the engine: `pob-engine ask build.xml "{\"cmd\":\"tree.state\"}"`.
+- `pob-engine tool [--url URL] [--list] [--json] <name> [<json args>]` calls a Rust-owned assistant tool through
+  the running app's local HTTP/MCP endpoint. Pass `--url` or set `PATH_OF_SLOP_ASSISTANT_URL`; the assistant server
+  must be running. `--list` lists tools (`--json` includes their schemas) and results print as JSON. Only loopback
+  `http://localhost` or `http://127.0.0.1` URLs (path `/` or `/mcp`) are accepted; HTTPS, IPv6 and remote hosts are
+  rejected. `ask` remains a Lua-engine request tool, not a client for these services.
 - `pob-engine --help` lists the rest.
 
 ## Measured
@@ -756,7 +822,8 @@ Rust side (`app/engine/`):
   argument, so a program that uses a pool must call `pob_engine::run_worker_if_requested()` first in `main`.
 - `cores.rs` finds the physical cores and pins threads (Windows only so far). On a Mac it counts the
   performance cores: one engine each (see Limits).
-- `main.rs` is the `pob-engine` command line.
+- `main.rs` is the `pob-engine` command line; `client.rs` is its loopback-only MCP JSON-RPC client for
+  `pob-engine tool` (URL validation, HTTP framing and structured tool errors).
 
 The game's pictures (`app/gameart/`): `install.rs` finds the game, `index.rs` reads its bundle index, `bundle.rs`
 and `oodle.rs` unpack the blocks of the files asked for, `dds.rs` and `picture.rs` turn them into PNG, and
@@ -836,6 +903,69 @@ is kept for a tree that comes without them.
   yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, weapon set passives,
   creating, renaming or deleting tree specs. The build is calculated with them as saved.
+- The crafting model verifies deterministic quality target edits and rune socketing; currency quality increments and
+  consumed-item counts are not modeled. Add-affix outcomes are a synthetic model derived from PoB spawn weights,
+  not verified game currency operations or in-game odds; essence actions are hypothetical experiments, and named
+  currency/special actions (transmute, alter, augment, regal, exalt, chaos, annul, desecrate, fracture, sanctify,
+  corrupt, runeforge, emotion, anoint) are reported unsupported with their missing evidence rather than guessed
+  because their verified eligibility, consumption and roll rules are not in repo data. Supplied action sequences
+  report partial/truncated coverage with omitted probability scoped per state/action distribution, sampling error,
+  spend distributions/budget success using supplied costs and attempts (spend DP truncates at `maxSpendStates`/
+  attempt caps with tail mass reported separately), and resale/salvage estimates separate from material costs.
+  Item status keeps uncertainty separate from proven invalidity, and reachability depends on the stated starting
+  state (an owned corrupted/fractured item is reachable as-is but may be unmodifiable); observation reconciliation
+  uses pasted/listing item text and keeps observed changes separate from predicted ones. Ranking tools and listing
+  simulation evaluate constraints per combat/uptime state with `constraintAggregation` (`all` default, `average` or
+  `any`) and return per-state `stateConstraints`; weighted objective values stay separate from constraint
+  satisfaction. Budgets, prices and costs keep currency and observed-rate provenance: mixed currencies without
+  explicit rates stay unknown/not comparable, and unknown affordability is distinct from proven over-budget.
+- Combo/rotation evaluation (`simulate_encounter`) uses caller-supplied action sequences with PoB skill outputs and
+  caller timings: occupancy, cooldowns, triggers, resources and supported interactions are validated separately with
+  their evidence/missing evidence listed, while totals remain approximations. Enemy AI/movement, stuns/CC, stacking,
+  phases and mitigated incoming hits are not simulated, and unsupported interactions do not silently produce
+  validated results. Supplied replacements and coordinated item/tree/gem/config changes are evaluated for legality,
+  lost current stats, requirements and costs, with replayable operation packages (`analysis.replay`); candidate
+  generation, repair choice and acquisition strategy stay with the caller.
+- Live trade/market requests are limited to HTTPS on official hosts (`pathofexile.com`, `poe.ninja`; loopback only
+  in tests). The poe.ninja price adapter is league-aware for poe1/poe2 exchange overview data, returns provider
+  estimates in the provider's currency and does not verify the active league unless `verifyLeague`/`checkLeague` is
+  requested (default false); legacy currencyoverview feeds are not specially adapted, and generic live price fetches
+  require a caller-supplied URL. Rate-limit state is shared
+  across requests in memory only (lost on restart, not across processes); errors, retry timing and partial pagination
+  are structured for callers to resume, and there is no orderbook depth (provider depth is null/missing unless
+  supplied). Caller auth headers/tokens or the saved PoE login are supported and redacted from diagnostics/errors; the
+  market adapter reads the saved token but does not refresh OAuth (an expired/missing login errors — use Log in or
+  pasted/cached data). Pasted/cached data works offline, unknown prices stay unknown and conversions require explicit
+  observed rates.
+- Assistant provenance identifies what actually ran: executing engine/game/data versions, fork version/revision,
+  Lua checkout revision, dirty status/files with dirty content/diff/artifact digests and the host executable
+  manifest/digest (SHA-256 or a deterministic fallback; missing Git, a packaged build or an unreadable host executable
+  reports unknown, never clean, and baseline identity is kept separate from recalculation). There is no automatic
+  alternate-engine checkout/execution or historical artifact archive.
+- Assistant work control and reuse are cooperative and in-process: cancellation/timeouts poll a per-request cancel
+  file inside long Lua searches via `Work.lua` and are checked between operations/alternatives and between
+  recalc/sample boundaries (not inside a single PoB recalc; some non-owned engine modules cancel only at surrounding
+  handler boundaries; an in-flight engine request finishes first). `evaluate_many` optional workers default to 1 and
+  are capped by available scratch engines/cores (at most 8), with scratch engines started on demand and stopped after
+  idle; the exact-evaluation cache holds at most 64 complete successful results in memory and is lost on restart
+  (invalidated when baseline, settings, operations, outputs or provenance change; worker speedup is modest under
+  in-process contention).
+- The assistant workspace is one JSON file outside PoB XML; there is no dedicated experiment/branch-browser UI in
+  the window. Status labels (pending, failed/partial, historical, recalculated) are derived from stored
+  result/version fields rather than a separate persisted workflow state. Applying a recorded `evaluate_changes`
+  experiment or `evaluate_many` alternative uses only operations that succeeded when it was evaluated and reports
+  skipped ones; with rollback requested a journal checkpoint restores visible state, settings and undo/redo history,
+  and any verification failure is reported in `rollbackErrors`. Snapshot release removes the snapshot record and
+  stored XML, copies the snapshot XML into snapshot-backed baselines/targets that need it, and refuses release when
+  an unreproducible dependency remains. Deleting another record leaves comparison rows that copied their data intact.
+- The local HTTP/MCP server, the assistant and the `pob-engine` CLI (`tool`) share one workspace file and one tool
+  implementation for comparisons and applies (`present_comparison`, `apply_changes`). Discovery schemas are
+  machine-readable: MCP `tools/list` and `get_capabilities` expose tool input schemas, and engine
+  `capabilities`/`commandSchemas` expose structured request schemas, examples and unsupported combinations.
+  `pob-engine tool` reaches Rust-owned assistant tools, workspace records and market adapters through the running
+  app's local HTTP/MCP endpoint (`--url` or `PATH_OF_SLOP_ASSISTANT_URL`); it requires the assistant server, accepts
+  loopback HTTP (`localhost`/`127.0.0.1`) only, rejects HTTPS, IPv6 and remote hosts, and has no direct offline
+  workspace/market path. `pob-engine ask` remains a Lua-engine request tool.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) has places on the paper doll when the build has
   it, drawn with a "III" plaque in the same style as sets I and II. The look is inferred from sets I and II and
   hasn't been checked against the game.

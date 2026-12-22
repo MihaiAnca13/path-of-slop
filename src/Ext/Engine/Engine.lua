@@ -31,6 +31,9 @@
 --                                                              the tree, the skills, the items and the configuration
 --                                                              (Ext/Engine/Journal.lua); tree.undo and tree.redo are
 --                                                              the same
+--   journal.state                           -> { state = { cursor, length, sequence, epoch, entryId, canUndo, canRedo } }
+--   journal.snapshot / journal.restore / journal.discard  transaction checkpoint of the journal, undo/redo stacks,
+--                                                              active sets, settings and setup metadata
 --   gems.catalog                            -> { gems, stats, stat }   every gem PoB knows; see Ext/Engine/Gems.lua
 --   gems.candidates { group, slot, kind?, stat?, level?, measure? }
 --                                           -> { kind, group, slot, current?, stat, measure, base, ids, canSupport }
@@ -123,7 +126,27 @@
 --   trade.build  { slot | item | raw, ... } -> { query, url, filters, ... }   trade search builder; see Ext/Engine/Trade.lua
 --   trade.simulate { slot?, listings, ... } -> { rows, base, ... }   pasted listings calculated in the slot
 --   craft.help   { slot | raw | item, ... } -> { analysis, steps, outcomes, buyInstead }   crafting helper; see Ext/Engine/Craft.lua
+--   item.inspect / craft.actions / craft.simulate / craft.plan / craft.transitions / craft.routes / item.observe
+--                                           structured item inspection, crafting actions, simulation, plans, state graph,
+--                                           routes and observation reconciliation; see Ext/Engine/Crafting.lua
+--   capabilities                            -> { engineVersion, gameVersion, dataRevision, commands, metrics, dataSources, limits }
+--   build.inspect / data.search / metrics.list / metrics.values / stat.explain / checks.inspect / rank.candidates
+--                                           core inspection, discovery, metrics, breakdowns, checks and ranking; see Ext/Engine/Inspect.lua
+--   trade.build / trade.simulate / trade.listings / resources.owned
+--                                           trade query builder, listing simulation/conversion and owned resources; see Trade.lua/Market.lua
+--   analysis.sensitivity / analysis.breakpoints / analysis.search / analysis.replay /
+--   analysis.encounter / analysis.uncertainty
+--                                           sensitivity curves, breakpoints, package search, package replay,
+--                                           encounters and uncertainty; see Ext/Engine/Analysis.lua
+--   analysis.replay { operations | replay?, objectives? | metric? | stat?, budget?, currency?, currencyRates?, constraints? }
+--                                           -> { metrics, cost, costKnown, withinBudget?, constraintReasons, replayable, operations }
+--                                           re-evaluates a returned package/replay operation list on this build
+--   knowledge.mechanic_support / knowledge.patch_impact / knowledge.compare_versions
+--                                           raw mechanic support facts, patch/snapshot comparisons and supplied
+--                                           engine-result comparisons; see Ext/Engine/Knowledge.lua
 --   character.info, character.apply { character, preserve?, meta? }   refresh from a character keeping planned changes; see Ext/Engine/Character.lua
+-- Every request accepts optional host cancellation metadata `_work = { cancelFile? }`; a cancellation or timeout
+-- file stops long loops early and returns partial/cancelled/stopReason/coverage fields with the build restored.
 -- Every answer has ok = true, or ok = false and error = "...".
 -- JSON has no NaN or infinity: such numbers are left out of the answer.
 --
@@ -150,7 +173,13 @@ local Character = LoadModule("Ext/Engine/Character")
 local Checks = LoadModule("Ext/Engine/Checks")
 local Planner = LoadModule("Ext/Engine/Planner")
 local Trade = LoadModule("Ext/Engine/Trade")
+local Market = LoadModule("Ext/Engine/Market")
 local Craft = LoadModule("Ext/Engine/Craft")
+local Crafting = LoadModule("Ext/Engine/Crafting")
+local Inspect = LoadModule("Ext/Engine/Inspect")
+local Analysis = LoadModule("Ext/Engine/Analysis")
+local Knowledge = LoadModule("Ext/Engine/Knowledge")
+local Work = LoadModule("Ext/Engine/Work")
 
 local Engine = { NodePower = NodePower, Tree = Tree }
 
@@ -440,6 +469,31 @@ end
 handlers["undo"] = handlers["tree.undo"]
 handlers["redo"] = handlers["tree.redo"]
 
+-- The undo journal's position, for transactional callers that need to know how many steps an edit added.
+handlers["journal.state"] = function()
+	requireBuild()
+	return { state = Journal.State(build) }
+end
+
+-- Transaction checkpoint/restore for apply_changes rollback across evicted entries, folding and journal resets.
+handlers["journal.snapshot"] = function()
+	requireBuild()
+	Journal.Capture(build)
+	return { captured = true }
+end
+
+handlers["journal.restore"] = function()
+	requireBuild()
+	Journal.Restore(build)
+	countGems()
+	return { restored = true }
+end
+
+handlers["journal.discard"] = function()
+	Journal.Discard()
+	return { discarded = true }
+end
+
 -- Not an edit: the engines all load the XML afterwards
 handlers["build.new"] = function()
 	return { xml = BuildInfo.NewXML() }
@@ -718,7 +772,9 @@ handlers["parts.apply"] = function(request)
 		error("parts.apply needs 'data' or 'parts', a build's parts", 0)
 	end
 	local errors = Parts.Apply(build, data, request.which)
-	return { errors = jsonArray(errors or { }) }
+	local answer = edited()
+	answer.errors = jsonArray(errors or { })
+	return answer
 end
 
 -- Named whole-build setups (Ext/Engine/Setups)
@@ -771,7 +827,9 @@ end
 
 -- Trade search and listing simulation (Ext/Engine/Trade)
 handlers["trade.build"] = function(request)
-	requireBuild()
+	if not build and (request.slot or request.raw or request.text or request.item or request.similar) then
+		requireBuild()
+	end
 	return Trade.Build(build, request)
 end
 
@@ -780,10 +838,140 @@ handlers["trade.simulate"] = function(request)
 	return Trade.Simulate(build, request)
 end
 
+handlers["trade.listings"] = function(request)
+	return Trade.Listings(build, request)
+end
+
+handlers["resources.owned"] = function(request)
+	return Market.Owned(build, request)
+end
+
 -- Crafting helper (Ext/Engine/Craft)
 handlers["craft.help"] = function(request)
 	requireBuild()
 	return Craft.Help(build, request)
+end
+
+-- Item inspection and crafting operations (Ext/Engine/Crafting)
+handlers["item.inspect"] = function(request)
+	requireBuild()
+	return Crafting.Inspect(build, request)
+end
+
+handlers["craft.actions"] = function(request)
+	requireBuild()
+	return Crafting.Actions(build, request)
+end
+
+handlers["craft.simulate"] = function(request)
+	requireBuild()
+	return Crafting.Simulate(build, request)
+end
+
+handlers["craft.plan"] = function(request)
+	requireBuild()
+	return Crafting.Plan(build, request)
+end
+
+handlers["craft.transitions"] = function(request)
+	requireBuild()
+	return Crafting.Transitions(build, request)
+end
+
+handlers["craft.routes"] = function(request)
+	requireBuild()
+	return Crafting.Routes(build, request)
+end
+
+handlers["item.observe"] = function(request)
+	requireBuild()
+	return Crafting.Observe(build, request)
+end
+
+-- Core inspection, discovery, metrics and candidate ranking (Ext/Engine/Inspect)
+handlers["capabilities"] = function()
+	return Inspect.Capabilities(build)
+end
+
+handlers["build.inspect"] = function(request)
+	requireBuild()
+	return Inspect.Build(build, request)
+end
+
+handlers["data.search"] = function(request)
+	return Inspect.SearchData(build, request)
+end
+
+handlers["metrics.list"] = function(request)
+	requireBuild()
+	return Inspect.Metrics(build, request)
+end
+
+handlers["metrics.values"] = function(request)
+	requireBuild()
+	return Inspect.Values(build, request)
+end
+
+handlers["stat.explain"] = function(request)
+	requireBuild()
+	return Inspect.ExplainStat(build, request)
+end
+
+handlers["checks.inspect"] = function()
+	requireBuild()
+	return Inspect.Checks(build)
+end
+
+handlers["rank.candidates"] = function(request)
+	requireBuild()
+	return Inspect.Candidates(build, request)
+end
+
+-- Advanced analysis: sensitivity, search, replay, encounters and uncertainty (Ext/Engine/Analysis)
+handlers["analysis.sensitivity"] = function(request)
+	requireBuild()
+	return Analysis.Sensitivity(build, request)
+end
+
+handlers["analysis.breakpoints"] = function(request)
+	requireBuild()
+	return Analysis.Breakpoints(build, request)
+end
+
+handlers["analysis.search"] = function(request)
+	requireBuild()
+	return Analysis.Search(build, request)
+end
+
+handlers["analysis.replay"] = function(request)
+	requireBuild()
+	return Analysis.Replay(build, request)
+end
+
+handlers["analysis.encounter"] = function(request)
+	requireBuild()
+	return Analysis.Encounter(build, request)
+end
+
+handlers["analysis.uncertainty"] = function(request)
+	requireBuild()
+	return Analysis.Uncertainty(build, request)
+end
+
+-- Knowledge: mechanic support and supplied version/patch comparisons (Ext/Engine/Knowledge)
+handlers["knowledge.mechanic_support"] = function(request)
+	requireBuild()
+	return Knowledge.MechanicSupport(build, request)
+end
+
+handlers["knowledge.patch_impact"] = function(request)
+	requireBuild()
+	return Knowledge.PatchImpact(build, request)
+end
+
+handlers["knowledge.compare_versions"] = function(request)
+	requireBuild()
+	return Knowledge.CompareVersions(build, request)
 end
 
 -- Refreshing from a character (Ext/Engine/Character)
@@ -822,13 +1010,33 @@ handlers["uptime.combine"] = function(request)
 	return Uptime.Combine(build, request.outputs, SUMMARY_STATS)
 end
 
+-- JSON null has to reach resources.owned so an unknown currency count keeps its key; other commands keep treating
+-- null as absent.
+local JSON_NULL = setmetatable({ jsonNull = true }, { __tostring = function() return "null" end })
+local function stripNulls(value)
+	if value == JSON_NULL then
+		return nil
+	end
+	if type(value) == "table" then
+		for key, item in pairs(value) do
+			value[key] = stripNulls(item)
+		end
+	end
+	return value
+end
+
 -- Takes one JSON request, returns one JSON answer (a single line). Never raises.
 function Engine.Handle(requestText)
 	local ok, answer = xpcall(function()
-		local request, _, err = dkjson.decode(requestText)
+		local request, _, err = dkjson.decode(requestText, 1, JSON_NULL)
 		if type(request) ~= "table" then
 			error("the request isn't a JSON object: "..tostring(err), 0)
 		end
+		if request.cmd ~= "resources.owned" then
+			stripNulls(request)
+		end
+		-- Host-side cooperative cancellation metadata is accepted on every request.
+		Work.Configure(request._work)
 		local handler = handlers[request.cmd]
 		if not handler then
 			error("unknown cmd '"..tostring(request.cmd).."'", 0)
@@ -839,6 +1047,7 @@ function Engine.Handle(requestText)
 	end, function(message)
 		return tostring(message)
 	end)
+	Work.Reset()
 	if not ok then
 		answer = { ok = false, error = answer }
 	end

@@ -154,6 +154,14 @@ describe("Engine planner features", function()
 		assert.is_true(row.eligible)
 		assert.is_true(row.withinBudget)
 		assert.is_true(row.ratio > 0)
+		assert.are.equal("all", result.constraintAggregation)
+		assert.are.equal("all", row.constraintAggregation)
+		assert.is_table(result.stateConstraints)
+		assert.are.equal(1, #result.stateConstraints)
+		assert.is_table(row.stateConstraints)
+		assert.are.equal(1, #row.stateConstraints)
+		assert.is_true(row.stateConstraints[1].pass)
+		assert.is_number(row.stateConstraints[1].values.Life)
 	end)
 
 	it("ranks explicit candidates together with automatic ones unless candidatesOnly", function()
@@ -319,6 +327,443 @@ describe("Engine planner features", function()
 		for index = 1, math.min(2, #catalog.items) do names[index] = catalog.items[index].name end
 		local items = ok({ cmd = "items.power", db = "unique", names = names, stat = "CombinedDPS" })
 		assert.are.equal(#names, #items.rows)
+	end)
+
+	it("treats a zero budget as a real budget in Planner.Upgrades", function()
+		local rawFree = "Rarity: RARE\nFree Band\nGold Ring\nImplicits: 0\n+100 to maximum Life"
+		local rawPaid = "Rarity: RARE\nPaid Band\nGold Ring\nImplicits: 0\n+80 to maximum Life"
+		local result = ok({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			budget = 0,
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = {
+				{ kind = "item", item = { raw = rawFree }, slot = "Ring 1", cost = 0 },
+				{ kind = "item", item = { raw = rawPaid }, slot = "Ring 1", cost = 5 },
+			},
+			constraints = { },
+		})
+		assert.are.equal(0, result.budget)
+		local byName = { }
+		for _, row in ipairs(result.rows) do byName[row.name] = row end
+		local free, paid = byName["Free Band, Gold Ring"], byName["Paid Band, Gold Ring"]
+		assert.is_truthy(free)
+		assert.is_true(free.eligible)
+		assert.is_true(free.withinBudget)
+		assert.is_truthy(paid)
+		assert.is_false(paid.eligible)
+		assert.is_false(paid.withinBudget)
+		assert.is_truthy(paid.reasons[1]:find("over the 0 budget", 1, true))
+
+		local Planner = LoadModule("Ext/Engine/Planner")
+		assert.has_error(function()
+			Planner.Upgrades(build, { stat = "Life", budget = -1 })
+		end)
+		assert.has_error(function()
+			Planner.Upgrades(build, { stat = "Life", budget = 0 / 0 })
+		end)
+		local bad = request({ cmd = "planner.upgrades", stat = "Life", budget = -5 })
+		assert.is_false(bad.ok)
+	end)
+
+	it("averages direct Planner node and item candidates over the shared combat profile and uptimes", function()
+		ok({ cmd = "combat.set", profile = { preset = "boss" } })
+		ok({ cmd = "uptime.set", uptimes = { { var = "buffOnslaught", percent = 50 } } })
+		local Combat = LoadModule("Ext/Engine/Combat")
+		local profile = Combat.Get(build)
+		local stat = "CombinedDPS"
+		local function averaged(changes)
+			local output = Combat.AverageOutput(build, profile, function()
+				local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+				assert.is_truthy(calcFunc)
+				if changes == nil then
+					return calcBase or build.calcsTab.mainOutput
+				end
+				return calcFunc(changes)
+			end)
+			return output
+		end
+		local expectedBase = averaged(nil).CombinedDPS
+
+		local raw = "Rarity: RARE\nAveraged Band\nGold Ring\nImplicits: 0\n+100 to maximum Life\n50% increased Fire Damage"
+		local item = new("Item"):Item(raw)
+		assert.is_truthy(item and item.base, "candidate item parses")
+		local itemResult = ok({
+			cmd = "planner.upgrades",
+			stat = stat,
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { },
+		})
+		assert.is_true(itemResult.scenario.active)
+		assert.is_true(itemResult.scenario.states >= 2)
+		assert.is_true(math.abs(itemResult.base - expectedBase) < 1e-4)
+		assert.are.equal(1, #itemResult.rows)
+		local expectedItem = averaged({ repSlotName = "Ring 1", repItem = item }).CombinedDPS
+		assert.is_true(math.abs(itemResult.rows[1].value - expectedItem) < 1e-4)
+		local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+		assert.is_truthy(calcFunc)
+		assert.is_true(math.abs((calcBase or build.calcsTab.mainOutput).CombinedDPS - expectedBase) > 1e-6,
+			"the averaged base differs from the single configured state")
+
+		local nodeResult = ok({
+			cmd = "planner.upgrades",
+			stat = stat,
+			includeNodes = true,
+			includeItems = false,
+			nodeLimit = 5,
+			constraints = { },
+		})
+		assert.is_true(nodeResult.scenario.active)
+		assert.is_true(math.abs(nodeResult.base - expectedBase) < 1e-4)
+		local nodeRow
+		for _, row in ipairs(nodeResult.rows) do
+			if row.kind == "node" then nodeRow = row; break end
+		end
+		assert.is_truthy(nodeRow)
+		local node = build.spec.nodes[nodeRow.id]
+		assert.is_truthy(node and node.path)
+		local addNodes = { }
+		for _, id in ipairs(node.path) do addNodes[id] = true end
+		local expectedNode = averaged({ addNodes = addNodes }).CombinedDPS
+		assert.is_true(math.abs(nodeRow.value - expectedNode) < 1e-4)
+		assert.are.equal(2, #itemResult.rows[1].stateConstraints)
+		assert.are.equal(2, #nodeRow.stateConstraints)
+		assert.are.equal("all", itemResult.constraintAggregation)
+		assert.are.equal("all", nodeRow.constraintAggregation)
+	end)
+
+	it("evaluates constraints per combat state instead of hiding a failed state in the average", function()
+		local conditional = "Rarity: RARE\nState Band\nGold Ring\nImplicits: 0\n+50 to maximum Life\n100% increased maximum Life if you've Killed Recently"
+		ok({ cmd = "items.equip", raw = conditional, slot = "Ring 2" })
+		ok({ cmd = "uptime.set", uptimes = { { var = "conditionKilledRecently", percent = 50 } } })
+		local raw = "Rarity: RARE\nState Upgrade\nGold Ring\nImplicits: 0\n+100 to maximum Life"
+		local baseRequest = {
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { },
+		}
+		local probe = ok(baseRequest)
+		assert.is_true(probe.scenario.active)
+		assert.are.equal(2, probe.scenario.states)
+		assert.are.equal("all", probe.constraintAggregation)
+		assert.are.equal(2, #probe.stateConstraints)
+		local row = probe.rows[1]
+		assert.is_truthy(row)
+		assert.are.equal(2, #row.stateConstraints)
+		local values, total = { }, 0
+		for index, state in ipairs(row.stateConstraints) do
+			assert.are.equal(index, state.index)
+			assert.is_true(state.weight > 0)
+			assert.is_true(state.pass)
+			assert.is_table(state.reasons)
+			assert.is_number(state.values.Life)
+			values[#values + 1] = state.values.Life
+			total = total + state.weight
+		end
+		local low = math.min(values[1], values[2])
+		local high = math.max(values[1], values[2])
+		assert.is_true(high > low + 10, "the uptime states have different Life")
+		local average = 0
+		for _, state in ipairs(row.stateConstraints) do
+			average = average + state.values.Life * (state.weight / total)
+		end
+		local minLife = math.floor((low + average) / 2)
+		assert.is_true(minLife > low)
+		assert.is_true(minLife <= average)
+
+		-- Default aggregation is "all": the low state fails even though the average would pass.
+		local allRequest = {
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { minLife = minLife },
+		}
+		local all = ok(allRequest)
+		assert.are.equal("all", all.constraintAggregation)
+		local allRow = all.rows[1]
+		assert.is_truthy(allRow)
+		assert.is_false(allRow.eligible)
+		assert.is_true(#allRow.reasons > 0)
+		local reasonText = table.concat(allRow.reasons, " | ")
+		assert.is_truthy(reasonText:find("state ", 1, true))
+		assert.is_truthy(reasonText:find("life falls below", 1, true))
+		local failedStates, passedStates = 0, 0
+		for _, state in ipairs(allRow.stateConstraints) do
+			if state.pass then passedStates = passedStates + 1 else failedStates = failedStates + 1 end
+			if not state.pass then
+				assert.is_true(#state.reasons > 0)
+				assert.is_truthy(table.concat(state.reasons, " "):find("life falls below", 1, true))
+			end
+		end
+		assert.is_true(failedStates >= 1)
+		assert.is_true(passedStates >= 1)
+
+		local averageRequest = {
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraintAggregation = "average",
+			constraints = { minLife = minLife },
+		}
+		local avg = ok(averageRequest)
+		assert.are.equal("average", avg.constraintAggregation)
+		assert.are.equal("average", avg.rows[1].constraintAggregation)
+		assert.is_true(avg.rows[1].eligible)
+		assert.are.equal(0, #avg.rows[1].reasons)
+		assert.are.equal(2, #avg.rows[1].stateConstraints)
+
+		local anyPass = ok({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraintAggregation = "any",
+			constraints = { minLife = minLife },
+		})
+		assert.are.equal("any", anyPass.constraintAggregation)
+		assert.is_true(anyPass.rows[1].eligible)
+		assert.are.equal(0, #anyPass.rows[1].reasons)
+
+		local anyFail = ok({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { minLife = math.ceil(high) + 100, aggregation = "any" },
+		})
+		assert.are.equal("any", anyFail.constraintAggregation)
+		assert.is_false(anyFail.rows[1].eligible)
+		assert.is_true(#anyFail.rows[1].reasons >= 2)
+
+		local fromConstraints = ok({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { minLife = minLife, aggregation = "average" },
+		})
+		assert.are.equal("average", fromConstraints.constraintAggregation)
+		assert.is_true(fromConstraints.rows[1].eligible)
+
+		local bad = request({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = raw }, slot = "Ring 1", cost = 10 } },
+			constraints = { },
+			constraintAggregation = "sometimes",
+		})
+		assert.is_false(bad.ok)
+	end)
+
+	it("averages structured outputs by row identity and preserves identifiers and metadata", function()
+		local Combat = LoadModule("Ext/Engine/Combat")
+		local stateA = {
+			Name = "Fireball",
+			Source = "Player",
+			Mode = "mapping",
+			ChaosInoculation = true,
+			Life = 100,
+			NonNumeric = 10,
+			Minion = { Name = "Skeletal Brute", CombinedDPS = 40, Active = true },
+			SkillDPS = {
+				{ name = "Fireball", trigger = "Cast", skillPart = "Projectile", source = "Player", dps = 100, count = 1 },
+				{ name = "Skeletal Brute", trigger = "Minion", skillPart = "Slam", source = "Companion", dps = 40, count = 1 },
+			},
+		}
+		local stateB = {
+			Name = "Ice Nova",
+			Source = "Enemy",
+			Mode = "boss",
+			ChaosInoculation = false,
+			Life = 300,
+			NonNumeric = "changed",
+			Minion = { Name = "Raised Zombie", CombinedDPS = 80, Active = false },
+			SkillDPS = {
+				{ name = "Skeletal Brute", trigger = "Minion", skillPart = "Slam", source = "Companion", dps = 80, count = 1 },
+				{ name = "Fireball", trigger = "Cast", skillPart = "Projectile", source = "Player", dps = 200, count = 1 },
+			},
+		}
+		local averaged = Combat.AverageOutputs({ stateA, stateB }, { 0.25, 0.75 })
+		assert.are.equal(250, averaged.Life)
+		assert.are.equal("Fireball", averaged.Name)
+		assert.are.equal("Player", averaged.Source)
+		assert.are.equal("mapping", averaged.Mode)
+		assert.is_true(averaged.ChaosInoculation)
+		assert.are.equal(10, averaged.NonNumeric)
+		assert.are.equal("Skeletal Brute", averaged.Minion.Name)
+		assert.are.equal(70, averaged.Minion.CombinedDPS)
+		assert.is_true(averaged.Minion.Active)
+		assert.are.equal(2, #averaged.SkillDPS)
+		local byName = { }
+		for _, row in ipairs(averaged.SkillDPS) do byName[row.name] = row end
+		assert.are.equal("Fireball", averaged.SkillDPS[1].name)
+		assert.are.equal(175, byName.Fireball.dps)
+		assert.are.equal("Cast", byName.Fireball.trigger)
+		assert.are.equal("Projectile", byName.Fireball.skillPart)
+		assert.are.equal("Player", byName.Fireball.source)
+		assert.are.equal(70, byName["Skeletal Brute"].dps)
+		assert.are.equal("Companion", byName["Skeletal Brute"].source)
+		assert.are.equal(100, stateA.SkillDPS[1].dps)
+		assert.are.equal(300, stateB.Life)
+
+		-- A row absent from one state is matched by identity, not by its position.
+		local sparseA = {
+			SkillDPS = {
+				{ name = "Fireball", trigger = "Cast", skillPart = "Projectile", source = "Player", dps = 100, count = 1 },
+				{ name = "Skeletal Brute", trigger = "Minion", skillPart = "Slam", source = "Companion", dps = 40, count = 1 },
+			},
+		}
+		local sparseB = {
+			SkillDPS = {
+				{ name = "Skeletal Brute", trigger = "Minion", skillPart = "Slam", source = "Companion", dps = 80, count = 1 },
+			},
+		}
+		local sparse = Combat.AverageOutputs({ sparseA, sparseB }, { 0.5, 0.5 })
+		assert.are.equal(2, #sparse.SkillDPS)
+		local sparseByName = { }
+		for _, row in ipairs(sparse.SkillDPS) do sparseByName[row.name] = row end
+		assert.are.equal(50, sparseByName.Fireball.dps)
+		assert.are.equal(60, sparseByName["Skeletal Brute"].dps)
+		assert.are.equal("Companion", sparseByName["Skeletal Brute"].source)
+
+		-- Mixed numeric/non-numeric state changes keep the first state's value and don't poison measurements.
+		local mixed = Combat.AverageOutputs({
+			{ Value = 10, Shape = { n = 1 }, Other = 100 },
+			{ Value = "ten", Shape = 5, Other = 200 },
+		}, { 0.5, 0.5 })
+		assert.are.equal(10, mixed.Value)
+		assert.are.equal("table", type(mixed.Shape))
+		assert.are.equal(1, mixed.Shape.n)
+		assert.are.equal(150, mixed.Other)
+	end)
+
+	it("carries currencies and observed conversions through upgrade ranking costs", function()
+		local rawDivine = "Rarity: RARE\nDivine Priced\nGold Ring\nImplicits: 0\n+100 to maximum Life"
+		local rawExalted = "Rarity: RARE\nExalted Priced\nGold Ring\nImplicits: 0\n+90 to maximum Life"
+		local rawOver = "Rarity: RARE\nOver Priced\nGold Ring\nImplicits: 0\n+80 to maximum Life"
+		local function rank(extra)
+			local request = {
+				cmd = "planner.upgrades",
+				stat = "Life",
+				includeNodes = false,
+				includeItems = false,
+				candidatesOnly = true,
+				budget = { amount = 10, currency = "divine" },
+				candidates = {
+					{ kind = "item", item = { raw = rawDivine }, slot = "Ring 1", cost = { amount = 5, currency = "divine" } },
+					{ kind = "item", item = { raw = rawExalted }, slot = "Ring 1", cost = { amount = 15, currency = "exalted" } },
+					{ kind = "item", item = { raw = rawOver }, slot = "Ring 1", cost = { amount = 20, currency = "divine" } },
+				},
+				constraints = { },
+			}
+			for key, value in pairs(extra or { }) do request[key] = value end
+			return ok(request)
+		end
+		local function byName(result)
+			local map = { }
+			for _, row in ipairs(result.rows) do map[row.name] = row end
+			return map
+		end
+		local withoutRate = rank()
+		assert.are.equal("divine", withoutRate.budgetCurrency)
+		assert.are.equal(10, withoutRate.budget)
+		local noRate = byName(withoutRate)
+		local divine = noRate["Divine Priced, Gold Ring"]
+		local unknown = noRate["Exalted Priced, Gold Ring"]
+		local over = noRate["Over Priced, Gold Ring"]
+		assert.is_true(divine.withinBudget)
+		assert.are.equal("within", divine.affordability)
+		assert.are.equal("divine", divine.costCurrency)
+		assert.is_nil(unknown.withinBudget)
+		assert.are.equal("unknown", unknown.affordability)
+		assert.is_false(unknown.affordabilityKnown)
+		assert.are.equal("unknown", unknown.budgetComparison.status)
+		assert.is_true(unknown.eligible)
+		assert.is_false(over.withinBudget)
+		assert.are.equal("over", over.affordability)
+		assert.is_false(over.eligible)
+		assert.is_truthy(table.concat(over.reasons, " "):find("over the 10 divine budget", 1, true))
+
+		local withRate = byName(rank({
+			currencyRates = {
+				{ from = "exalted", to = "divine", rate = 0.2, observedAt = 1700000000, source = "fixture-market", depth = 7 },
+			},
+		}))
+		local converted = withRate["Exalted Priced, Gold Ring"]
+		assert.is_true(converted.withinBudget)
+		assert.are.equal("within", converted.affordability)
+		assert.is_true(converted.affordabilityKnown)
+		assert.are.equal(3, converted.convertedCost.amount)
+		assert.are.equal("divine", converted.convertedCost.currency)
+		assert.are.equal(0.2, converted.costConversion.rate)
+		assert.are.equal("exalted", converted.costConversion.from)
+		assert.are.equal("divine", converted.costConversion.to)
+		assert.are.equal("fixture-market", converted.costConversion.observedRate.source)
+		assert.are.equal(1700000000, converted.costConversion.observedRate.observedAt)
+		assert.are.equal(7, converted.costConversion.observedRate.depth)
+		assert.are.equal(3, converted.comparableCost)
+
+		-- Numeric costs remain unspecified and compatible with a numbered budget, but invalid costs are refused.
+		local numeric = ok({
+			cmd = "planner.upgrades",
+			stat = "Life",
+			budget = 10,
+			includeNodes = false,
+			includeItems = false,
+			candidatesOnly = true,
+			candidates = { { kind = "item", item = { raw = rawDivine }, slot = "Ring 1", cost = 5 } },
+			constraints = { },
+		})
+		assert.is_true(numeric.rows[1].withinBudget)
+		assert.are.equal("number", type(numeric.rows[1].cost))
+		local Planner = LoadModule("Ext/Engine/Planner")
+		for _, bad in ipairs({ -1, 0 / 0, math.huge }) do
+			assert.has_error(function()
+				Planner.Upgrades(build, {
+					stat = "Life",
+					includeNodes = false,
+					includeItems = false,
+					candidatesOnly = true,
+					candidates = { { kind = "item", item = { raw = rawDivine }, slot = "Ring 1", cost = bad } },
+					constraints = { },
+				})
+			end)
+		end
+		assert.has_error(function()
+			Planner.Upgrades(build, {
+				stat = "Life",
+				includeNodes = false,
+				includeItems = false,
+				candidatesOnly = true,
+				candidates = { { kind = "item", item = { raw = rawDivine }, slot = "Ring 1" } },
+				prices = { ["Divine Priced, Gold Ring"] = -3 },
+				constraints = { },
+			})
+		end)
 	end)
 
 end)

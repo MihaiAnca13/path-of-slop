@@ -4,9 +4,11 @@
 //!   pob-engine bench <build.xml> [--stat Life] [--engines 1,4,8] [--runs 5]
 //!   pob-engine gems <build.xml> --group N --slot N [--kind support] [--stat CombinedDPS] [--level max] [--measure group] [--top 20] [--json]
 //!   pob-engine ask <build.xml> '<request as JSON>'...
+//!   pob-engine tool [--url URL] [--list] [--json] <name> ['<json args>']
 //!   pob-engine mem <build.xml> [--stat Life] [--engines N]
 //! All take [--engines N] [--no-pin] [--in-process] [--pob <PoB checkout>].
 
+use pob_engine::client::{resolve_url, Client, ClientError};
 use pob_engine::{find_pob_root, default_engine_count, Error, GemOptions, NodePower, Pool, PoolConfig, PowerNode, PowerOptions, Result};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -20,8 +22,17 @@ pob-engine: Path of Building's node power, calculated on every CPU core
   pob-engine bench <build.xml> [options]    time node power with different numbers of engines
   pob-engine gems <build.xml> [options]     rank the gems for one socket of a skill group, as PoB's gem list
   pob-engine mem <build.xml> [options]      print each engine's memory as the system counts it, next to its Lua heap
-  pob-engine ask <build.xml> <json>...      send requests to one engine and print its answers,
+  pob-engine ask <build.xml> <json>...      send Lua engine requests to one engine and print its answers,
                                             for example '{\"cmd\":\"tree.state\"}' (see src/Ext/Engine/Engine.lua)
+  pob-engine tool [options] <name> [<json>] call a Rust-owned assistant tool (market, workspace, comparisons...)
+                                            args are one JSON object, for example:
+                                            tool get_market_prices '{\"pasted\":\"...\",\"rates\":[...]}'
+                                            tool list_experiments '{\"limit\":5}'
+                                            tool present_comparison '{\"experiments\":[\"exp_...\"],\"metrics\":[\"Life\"]}'
+                                            tool apply_changes '{\"experiment\":\"exp_...\"}'
+                                            Needs the Path of Slop app running: pass --url or set
+                                            PATH_OF_SLOP_ASSISTANT_URL (http://127.0.0.1:<port>)
+  pob-engine tool --list [--json]           list assistant tools (with schemas when --json)
 
 Options:
   --stat <name>      a stat of PoB's power report: Life, CombinedDPS, FullDPS, EnergyShield,
@@ -30,7 +41,9 @@ Options:
   --top <n>          power, gems: how many nodes or gems to list (default 20)
   --sort <how>       power: 'point' = best gain per passive point (default), 'power' = best single node
   --max-depth <n>    only nodes at most n points away from your tree
-  --json             power, gems: print everything as JSON instead of a table
+  --json             power, gems, tool: print everything as JSON instead of a table
+  --url <url>        tool: assistant server URL (default: PATH_OF_SLOP_ASSISTANT_URL)
+  --list             tool: list the assistant's tools and exit
   --group <n|new>    gems: the skill group, counted from 1, or 'new' for a new group (default: the main one)
   --slot <n>         gems: the socket in the group, counted from 1; one past its last gem is a new socket
                      (default: that new socket)
@@ -65,6 +78,8 @@ struct Args {
     pin: bool,
     in_process: bool,
     pob: Option<PathBuf>,
+    url: Option<String>,
+    list: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -73,11 +88,11 @@ fn parse_args() -> Result<Args> {
     if command == "--help" || command == "-h" || command == "help" {
         return Err(Error::new(USAGE));
     }
-    if command != "power" && command != "bench" && command != "ask" && command != "gems" && command != "mem" {
+    if !matches!(command.as_str(), "power" | "bench" | "ask" | "gems" | "mem" | "tool") {
         return Err(Error::new(format!("unknown command '{command}'\n\n{USAGE}")));
     }
-    let mut args = Args { command, build: PathBuf::new(), requests: Vec::new(), stat: None, top: 20, sort_by_power: false, max_depth: None, json: false, group: None, slot: None, kind: None, level: None, measure: None, engines: Vec::new(), runs: 5, pin: true, in_process: false, pob: None };
-    let mut build = None;
+    let mut args = Args { command, build: PathBuf::new(), requests: Vec::new(), stat: None, top: 20, sort_by_power: false, max_depth: None, json: false, group: None, slot: None, kind: None, level: None, measure: None, engines: Vec::new(), runs: 5, pin: true, in_process: false, pob: None, url: None, list: false };
+    let mut positionals = Vec::new();
     while let Some(arg) = raw.next() {
         let mut value = |name: &str| raw.next().ok_or_else(|| Error::new(format!("{name} needs a value")));
         match arg.as_str() {
@@ -92,6 +107,8 @@ fn parse_args() -> Result<Args> {
             }
             "--max-depth" => args.max_depth = Some(number(&value("--max-depth")?, "--max-depth")? as u32),
             "--json" => args.json = true,
+            "--url" => args.url = Some(value("--url")?),
+            "--list" => args.list = true,
             "--group" => args.group = Some(word_or_number(value("--group")?)),
             "--slot" => args.slot = Some(number(&value("--slot")?, "--slot")? as u32),
             "--kind" => args.kind = Some(value("--kind")?),
@@ -107,12 +124,31 @@ fn parse_args() -> Result<Args> {
             "--in-process" => args.in_process = true,
             "--pob" => args.pob = Some(PathBuf::from(value("--pob")?)),
             other if other.starts_with("--") => return Err(Error::new(format!("unknown option '{other}'\n\n{USAGE}"))),
-            _ if build.is_none() => build = Some(PathBuf::from(arg)),
-            _ if args.command == "ask" => args.requests.push(arg),
-            _ => return Err(Error::new(format!("unexpected argument '{arg}'"))),
+            _ => positionals.push(arg),
         }
     }
-    let build = build.ok_or_else(|| Error::new("which build? Give the path of a build's XML file"))?;
+    if args.command == "tool" {
+        if args.list {
+            if let Some(extra) = positionals.first() {
+                return Err(Error::new(format!("tool --list takes no tool name, not '{extra}'")));
+            }
+        } else {
+            match positionals.len() {
+                0 => return Err(Error::new("which tool? Give a name, or --list to see the assistant's tools")),
+                1 | 2 => {}
+                _ => return Err(Error::new("tool takes <name> [<json arguments>]; quote the JSON as one argument")),
+            }
+        }
+        args.requests = positionals;
+        return Ok(args);
+    }
+    let mut positionals = positionals.into_iter();
+    let build = PathBuf::from(positionals.next().ok_or_else(|| Error::new("which build? Give the path of a build's XML file"))?);
+    if args.command == "ask" {
+        args.requests = positionals.collect();
+    } else if let Some(extra) = positionals.next() {
+        return Err(Error::new(format!("unexpected argument '{extra}'")));
+    }
     // The pool changes the working directory, so pin the path down first
     args.build = std::path::absolute(&build).map_err(|e| Error::new(format!("can't resolve {}: {e}", build.display())))?;
     if !args.build.is_file() {
@@ -332,6 +368,60 @@ fn run_ask(args: &Args) -> Result<()> {
     Ok(())
 }
 
+fn client_error(error: ClientError) -> Error {
+    Error::new(error.to_string())
+}
+
+/// Call a Rust-owned assistant/MCP tool over its local HTTP JSON-RPC endpoint.
+fn run_tool(args: &Args) -> Result<()> {
+    let call = if args.list {
+        None
+    } else {
+        let name = args.requests.first().ok_or_else(|| Error::new("which tool? Give a name, or --list to see the assistant's tools"))?.clone();
+        let arguments = match args.requests.get(1) {
+            Some(text) => serde_json::from_str::<Value>(text).map_err(|e| Error::new(format!("tool arguments aren't JSON: {e}")))?,
+            None => json!({}),
+        };
+        if !arguments.is_object() {
+            return Err(Error::new("tool arguments must be a JSON object, for example '{\"limit\":5}'"));
+        }
+        Some((name, arguments))
+    };
+
+    let url = resolve_url(args.url.as_deref()).map_err(client_error)?;
+    let client = Client::new(&url).map_err(client_error)?;
+    client.initialize().map_err(client_error)?;
+
+    if args.list {
+        let tools = client.list_tools().map_err(client_error)?;
+        if args.json {
+            let value = Value::Array(tools);
+            println!("{}", serde_json::to_string_pretty(&value).map_err(|e| Error::new(e.to_string()))?);
+        } else {
+            for tool in &tools {
+                let name = tool["name"].as_str().unwrap_or("?");
+                let description = tool["description"].as_str().unwrap_or("");
+                println!("{name}\t{description}");
+            }
+        }
+        return Ok(());
+    }
+
+    let (name, arguments) = call.ok_or_else(|| Error::new("which tool? Give a name, or --list to see the assistant's tools"))?;
+    let result = client.call_tool(&name, &arguments).map_err(client_error)?;
+    if result.is_error {
+        let message = if result.text.is_empty() { format!("assistant tool '{name}' failed") } else { format!("assistant tool '{name}' failed: {}", result.text) };
+        return Err(Error::new(message));
+    }
+    if args.json || result.value.is_some() {
+        let value = result.value.clone().unwrap_or_else(|| Value::String(result.text.clone()));
+        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| Error::new(e.to_string()))?);
+    } else {
+        println!("{}", result.text);
+    }
+    Ok(())
+}
+
 /// One engine's memory at five moments: with PoB booted, with the build loaded, after a node power run, after
 /// the collection the window asks for once a run is over, and after a second run and collection. The private
 /// memory is what is left on the PC when the process ends (see memory.rs for what that is on each system).
@@ -445,6 +535,7 @@ fn main() -> ExitCode {
     let outcome = parse_args().and_then(|args| match args.command.as_str() {
         "bench" => run_bench(&args),
         "ask" => run_ask(&args),
+        "tool" => run_tool(&args),
         "mem" => run_mem(&args),
         "gems" => run_gems(&args),
         _ => run_power(&args),

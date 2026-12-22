@@ -10,6 +10,7 @@
 //! first thing in `main`.
 
 mod cores;
+pub mod client;
 mod lua;
 mod memory;
 mod pool;

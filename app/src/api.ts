@@ -1145,6 +1145,19 @@ export interface CompareResult {
   note: string;
 }
 
+export interface WorkspaceCounts {
+  path: string;
+  exists: boolean;
+  version?: number;
+  snapshots: number;
+  experiments: number;
+  prices: number;
+  craftOutcomes: number;
+  notes: number;
+  comparisons: number;
+  error?: string;
+}
+
 export interface AssistantInfo {
   running: boolean;
   port: number | null;
@@ -1152,7 +1165,10 @@ export interface AssistantInfo {
   mcp: string | null;
   build?: string;
   experiment?: string;
+  cancel?: string;
   tools: string[];
+  writeTools?: string[];
+  workspace?: WorkspaceCounts;
 }
 
 /** The saved Path of Exile login: whether tokens are present, and the account name from the last login. */

@@ -8,6 +8,7 @@
 
 mod art;
 mod assistant;
+mod assistant_state;
 mod build_files;
 mod builds;
 mod character;
@@ -16,7 +17,9 @@ mod gameart;
 mod idle;
 mod items;
 mod links;
+mod market;
 mod popout;
+mod provenance;
 mod session;
 mod tools;
 mod updater;

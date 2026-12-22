@@ -3,7 +3,7 @@
 use crate::builds;
 use crate::idle::{IdleTimer, Signal};
 use base64::Engine as _;
-use pob_engine::{find_pob_root, Error, GemOptions, GemRow, Pool, PoolConfig, PowerMax, PowerNode, PowerOptions, PowerProgress, Result};
+use pob_engine::{find_pob_root, physical_core_count, Error, GemOptions, GemRow, Pool, PoolConfig, PowerMax, PowerNode, PowerOptions, PowerProgress, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,19 @@ use std::time::{Duration, Instant};
 
 /// The engines after engine 0 stop after this long without node power, gem power or uptimes.
 pub const IDLE_STOP: Duration = Duration::from_secs(5 * 60);
+
+/// Scratch workers requested by `evaluate_many` are clamped to at most this many engines (and to the
+/// available physical cores). One worker is the default; extra workers start only when asked for.
+pub const HARD_MAX_SCRATCH_WORKERS: usize = 8;
+
+pub(crate) fn max_scratch_workers() -> usize {
+    physical_core_count().min(HARD_MAX_SCRATCH_WORKERS).max(1)
+}
+
+struct ScratchPool {
+    pool: Pool,
+    workers: usize,
+}
 
 /// What the window shows while the engines start, and after.
 #[derive(Debug, Clone, Serialize)]
@@ -39,12 +52,24 @@ struct Loaded {
     xml: String,
 }
 
-struct Session {
+pub(crate) struct Session {
     pool: Pool,
     build: Option<Loaded>,
     /// The build was edited in PoB's own window ("PoB UI"). The other engines can't repeat such an edit, so until the next build
     /// is loaded they stay off and engine 0 does node power, gem power and uptimes alone.
     pob_edited: bool,
+}
+
+impl Session {
+    /// The engine pool of the open session, for callers that hold the session lock themselves.
+    pub(crate) fn pool(&mut self) -> &mut Pool {
+        &mut self.pool
+    }
+
+    /// Whether a build is open in this session.
+    pub(crate) fn has_build(&self) -> bool {
+        self.build.is_some()
+    }
 }
 
 /// A build that was just loaded into every engine.
@@ -180,8 +205,9 @@ pub struct Shared {
     gem_requests: AtomicU64,
     /// And for the numbers averaged over the states of uptimes.
     uptime_requests: AtomicU64,
-    /// A second pool of one engine for experiments and comparisons: builds loaded there never touch the open build.
-    scratch: Mutex<Option<Pool>>,
+    /// A second pool for experiments and comparisons: builds loaded there never touch the open build.
+    /// It starts with one engine and grows on demand when a caller asks for workers.
+    scratch: Mutex<Option<ScratchPool>>,
     /// The user's documents folder, for PoB's installed Settings.xml.
     documents: Mutex<Option<PathBuf>>,
     /// When the engines after engine 0 stop, while they run.
@@ -190,6 +216,9 @@ pub struct Shared {
     engine_ready: Arc<Signal>,
     /// Tells the window the status changed.
     notify: Mutex<Option<Box<dyn Fn(Status) + Send + Sync>>>,
+    /// Tests start both the session and scratch pools as threads of this process, so they need no worker binary.
+    #[cfg(test)]
+    test_in_process: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -219,6 +248,8 @@ impl Shared {
             idle: IdleTimer::default(),
             engine_ready: Arc::default(),
             notify: Mutex::new(None),
+            #[cfg(test)]
+            test_in_process: false,
         }
     }
 
@@ -325,6 +356,18 @@ impl Shared {
     /// The PoB checkout the engines run, once they have started.
     pub fn pob_root(&self) -> Option<PathBuf> {
         lock(&self.status).pob_root.as_ref().map(PathBuf::from)
+    }
+
+    /// Tests run engine pools as threads of the test process; isolated revision execution must use the same mode.
+    #[cfg(test)]
+    pub(crate) fn scratch_runs_in_process(&self) -> bool {
+        self.test_in_process
+    }
+
+    /// Locks the open session for a whole transaction: the caller can check the baseline, edit the build,
+    /// track the undo journal and roll back without another session command interleaving.
+    pub(crate) fn lock_session(&self) -> MutexGuard<'_, Option<Session>> {
+        lock(&self.session)
     }
 
     /// The user's documents folder, where PoB's installed Settings.xml lives.
@@ -609,17 +652,34 @@ impl Shared {
     /// Runs `work` with a pool of one engine kept apart from the open build. It is started on first use and stops
     /// when the ordinary extra engines stop after idling.
     pub fn with_scratch<T>(&self, work: impl FnOnce(&mut Pool) -> Result<T>) -> Result<T> {
+        self.with_scratch_workers(1, work)
+    }
+
+    /// Runs `work` with a scratch pool holding at least `workers` engines (clamped to
+    /// [`max_scratch_workers`]). Engines are started only when a caller asks for more than are running, and
+    /// the whole scratch pool still stops after idling. Callers keep their own ordering and isolation.
+    pub(crate) fn with_scratch_workers<T>(&self, workers: usize, work: impl FnOnce(&mut Pool) -> Result<T>) -> Result<T> {
         let root = self.pob_root().ok_or_else(not_ready)?;
+        let desired = workers.clamp(1, max_scratch_workers());
         let mut guard = lock(&self.scratch);
-        if guard.is_none() {
+        let needs_start = guard.as_ref().map_or(true, |scratch| scratch.workers < desired);
+        if needs_start {
+            // Dropping the old pool stops its engines before the new pool starts, so scratch memory stays bounded.
+            *guard = None;
             let mut config = PoolConfig::new(root);
-            config.engines = 1;
+            config.engines = desired;
             config.lazy = false;
             config.idle_gc = true;
             config.on_engine_ready = None;
-            *guard = Some(Pool::start(config)?);
+            #[cfg(test)]
+            if self.test_in_process {
+                config.in_process = true;
+                config.pin = false;
+            }
+            *guard = Some(ScratchPool { pool: Pool::start(config)?, workers: desired });
         }
-        let result = work(guard.as_mut().expect("the scratch pool was just started"));
+        let scratch = guard.as_mut().expect("the scratch pool was just started");
+        let result = work(&mut scratch.pool);
         self.idle.restart(IDLE_STOP);
         result
     }
@@ -754,6 +814,42 @@ impl Shared {
     /// Takes a gem out of its skill group; the gems after it move up.
     pub fn remove_gem(&self, group: u32, slot: u32) -> Result<Edited> {
         self.edit_sheet(&json!({ "cmd": "skills.removeGem", "group": group, "slot": slot }))
+    }
+
+    /// Starts engine 0 in-process for tests, so they need no worker binary. Tests must serialize use of this
+    /// (in-process engines enter the PoB `src/` folder and share the room's Lua state only per thread).
+    #[cfg(test)]
+    pub fn start_in_process_for_tests() -> Result<Shared> {
+        let root = find_pob_root(None)?;
+        let mut config = PoolConfig::new(&root);
+        config.engines = 1;
+        config.lazy = false;
+        config.in_process = true;
+        config.pin = false;
+        config.idle_gc = false;
+        config.on_engine_ready = None;
+        let pool = Pool::start(config)?;
+        let version = pool.request(0, &json!({ "cmd": "ping" }))?["version"].as_str().map(str::to_string);
+        let status = Status {
+            state: "ready",
+            engines: pool.len(),
+            capacity: pool.capacity(),
+            growing: false,
+            pinned: pool.pinned(),
+            boot_ms: pool.boot_time().as_millis() as u64,
+            error: None,
+            pob_root: Some(root.to_string_lossy().into_owned()),
+            pob_version: version,
+        };
+        let shared = Shared::new();
+        *lock(&shared.session) = Some(Session { pool, build: None, pob_edited: false });
+        *lock(&shared.status) = status;
+        #[cfg(test)]
+        {
+            let mut shared = shared;
+            shared.test_in_process = true;
+            Ok(shared)
+        }
     }
 
     /// Stops every engine (the update replaces the program file they run from). Waits for a request in progress.

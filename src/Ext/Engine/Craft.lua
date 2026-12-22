@@ -10,6 +10,8 @@ local t_insert = table.insert
 local t_sort = table.sort
 
 local Sheet = LoadModule("Ext/Engine/Sheet")
+local Crafting = LoadModule("Ext/Engine/Crafting")
+local Combat = LoadModule("Ext/Engine/Combat")
 
 local Craft = { }
 
@@ -37,6 +39,10 @@ local function itemFromRequest(build, request)
 	if type(request.raw) == "string" then
 		local ok, item = pcall(function() return new("Item"):Item(request.raw) end)
 		if not ok or not item or not item.base then return nil, "PoB can't read this item" end
+		return item
+	elseif request.id ~= nil then
+		local item = build.itemsTab.items[tonumber(request.id)]
+		if not item then return nil, "the build has no item " .. tostring(request.id) end
 		return item
 	elseif request.item then
 		local ref = request.item
@@ -156,63 +162,154 @@ function Craft.Help(build, request)
 	if not slot then
 		error("there is no item slot for this item to compare in", 0)
 	end
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
-	if not calcFunc then
+	local probeCalcFunc = build.calcsTab:GetMiscCalculator()
+	if type(probeCalcFunc) ~= "function" then
 		error("PoB has no calculation of the build yet", 0)
 	end
-	local baseOutput = calcBase or build.calcsTab.mainOutput
-	local slotItem = build.itemsTab.items[slot.selItemId]
-	local currentOutput = baseOutput
-	if slotItem and slotItem ~= item then
-		local ok, output = pcall(calcFunc, { repSlotName = slot.slotName, repItem = item })
-		if ok and output then currentOutput = output end
-	else
-		local ok, output = pcall(calcFunc, { repSlotName = slot.slotName, repItem = item })
-		if ok and output then currentOutput = output end
+	local scenario = Combat.Scenario(build)
+	local function averageBaseOutput()
+		local got = false
+		local ok, output = pcall(Combat.AverageOutput, build, nil, function()
+			local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+			if type(calcFunc) ~= "function" then return nil end
+			if type(calcBase) == "table" then
+				got = true
+				return calcBase
+			end
+			if type(build.calcsTab.mainOutput) == "table" then
+				got = true
+				return build.calcsTab.mainOutput
+			end
+			return nil
+		end)
+		if ok and got and type(output) == "table" then return output end
+		return nil
 	end
+	local function averageRequestOutput(replacement)
+		local got = false
+		local ok, output = pcall(Combat.AverageOutput, build, nil, function()
+			local calcFunc = build.calcsTab:GetMiscCalculator()
+			if type(calcFunc) ~= "function" then return nil end
+			local calcOk, result = pcall(calcFunc, replacement)
+			if calcOk and type(result) == "table" then
+				got = true
+				return result
+			end
+			return nil
+		end)
+		if ok and got and type(output) == "table" then return output end
+		return nil
+	end
+	local baseOutput = averageBaseOutput() or build.calcsTab.mainOutput
+	local currentOutput = averageRequestOutput({ repSlotName = slot.slotName, repItem = item }) or baseOutput
 	local currentValue = statValue(currentOutput, stat)
 
+	local inspected = Crafting.InspectItem(item)
+	local inspectedItem = inspected.item
 	local fields = Sheet.ItemFields(item)
 	local unread = unreadLines(item)
 	local prefixes, suffixes = { }, { }
-	local limit = item.affixLimit and tonumber(item.affixLimit) or 0
-	if item.crafted then
-		for _, entry in ipairs(item.prefixes or { }) do
-			if entry.modId and entry.modId ~= "None" then t_insert(prefixes, entry.modId) end
-		end
-		for _, entry in ipairs(item.suffixes or { }) do
-			if entry.modId and entry.modId ~= "None" then t_insert(suffixes, entry.modId) end
-		end
-	else
-		for _, line in ipairs(item.explicitModLines or { }) do
-			if not line.extra then t_insert(prefixes, line.line) end
+	local occupiedUnknown = 0
+	for _, affix in ipairs(inspectedItem.affixes) do
+		if affix.side == "Prefix" then
+			t_insert(prefixes, affix.modId or (affix.lines and affix.lines[1]) or "ambiguous")
+		elseif affix.side == "Suffix" then
+			t_insert(suffixes, affix.modId or (affix.lines and affix.lines[1]) or "ambiguous")
+		else
+			occupiedUnknown = occupiedUnknown + 1
 		end
 	end
-	if limit == 0 and item.rarity == "RARE" then
-		limit = item.type == "Jewel" and 4 or 6
-	elseif limit == 0 and item.rarity == "MAGIC" then
-		limit = 2
-	end
+	local prefixLimit = inspectedItem.capacity.prefixes or 0
+	local suffixLimit = inspectedItem.capacity.suffixes or 0
+	local limit = prefixLimit + suffixLimit
 	local active = #prefixes + #suffixes
-	local open = 0
-	if not item.corrupted and not item.mirrored and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" and limit > 0 then
-		open = math.max(0, limit - active)
+	local modifiable = not item.corrupted and not item.mirrored and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC"
+	local capacityUncertain = inspectedItem.capacityUncertain and true or false
+	local ambiguousOccupancy = inspectedItem.ambiguousOccupancy and true or false
+	local maxPrefixOccupied = #prefixes
+	local maxSuffixOccupied = #suffixes
+	if ambiguousOccupancy and inspectedItem.occupancyPossibilities then
+		maxPrefixOccupied = math.max(maxPrefixOccupied, inspectedItem.occupancyPossibilities.prefixes.max or maxPrefixOccupied)
+		maxSuffixOccupied = math.max(maxSuffixOccupied, inspectedItem.occupancyPossibilities.suffixes.max or maxSuffixOccupied)
 	end
-	local openPrefixes, openSuffixes
-	if item.crafted then
-		local prefixLimit = item.prefixes.limit or (limit / 2)
-		local suffixLimit = item.suffixes.limit or (limit / 2)
-		openPrefixes = math.max(0, prefixLimit - #prefixes)
-		openSuffixes = math.max(0, suffixLimit - #suffixes)
-	else
-		-- A pasted game item does not say which open mods are prefixes or suffixes
-		openPrefixes = math.min(math.floor(limit / 2), open)
-		openSuffixes = math.min(math.floor(limit / 2), open)
+	local unknownOccupied = math.max(occupiedUnknown, inspectedItem.occupied.unknown or 0)
+	local openPrefixes, openSuffixes, open = 0, 0, 0
+	if modifiable and not capacityUncertain then
+		openPrefixes = math.max(0, prefixLimit - maxPrefixOccupied - unknownOccupied)
+		openSuffixes = math.max(0, suffixLimit - maxSuffixOccupied - unknownOccupied)
+		open = openPrefixes + openSuffixes
 	end
 
 	local steps = { }
 	if #unread > 0 then
 		t_insert(steps, { step = "Fix the unread lines", detail = "PoB counts these lines for nothing: " .. table.concat(unread, "; "), kind = "warning" })
+	end
+	if #inspectedItem.ambiguousMatches > 0 then
+		local summaries = { }
+		for _, match in ipairs(inspectedItem.ambiguousMatches) do
+			t_insert(summaries, table.concat(match.lines or { }, "; "))
+		end
+		t_insert(steps, {
+			step = "Resolve ambiguous affixes",
+			detail = ("%d affix group(s) matched multiple modifiers; exact identity is uncertain: %s"):format(#inspectedItem.ambiguousMatches, table.concat(summaries, " | ")),
+			kind = "warning",
+		})
+	end
+	if #inspectedItem.unmatchedLines > 0 then
+		t_insert(steps, {
+			step = "Unmatched modifier lines",
+			detail = "These explicit lines were not matched to an affix: " .. table.concat(inspectedItem.unmatchedLines, "; "),
+			kind = "warning",
+		})
+	end
+	if inspected.status.provenInvalid and #inspectedItem.unreadLines == 0 and #inspectedItem.unmatchedLines == 0 and #inspectedItem.ambiguousMatches == 0 then
+		t_insert(steps, {
+			step = "Item state has structural issues",
+			detail = table.concat(inspected.status.reasons.structurallyValid, "; "),
+			kind = "warning",
+		})
+	end
+	if inspected.status.uncertain and #inspectedItem.ambiguousMatches == 0 and #inspectedItem.unreadLines == 0 and #inspectedItem.unmatchedLines == 0 then
+		t_insert(steps, {
+			step = "Item state is uncertain",
+			detail = table.concat(inspected.status.reasons.uncertain, "; "),
+			kind = "warning",
+		})
+	end
+	if inspected.status.reachable == false and not item.corrupted and not item.mirrored then
+		t_insert(steps, {
+			step = "Not reachable from a fresh base through supported crafting operations",
+			detail = table.concat(inspected.status.reasons.reachable, "; "),
+			kind = "warning",
+		})
+	end
+	if inspected.status.modifiable == false then
+		t_insert(steps, {
+			step = "Item cannot be modified further",
+			detail = table.concat(inspected.status.reasons.modifiable, "; "),
+			kind = "warning",
+		})
+	end
+	if capacityUncertain then
+		t_insert(steps, {
+			step = "Affix capacity is uncertain",
+			detail = "Custom modifier lines are not verified game affixes; open affix slots are not claimed.",
+			kind = "warning",
+		})
+	end
+	if ambiguousOccupancy then
+		t_insert(steps, {
+			step = "Affix occupancy is uncertain",
+			detail = "Multiple affix covers fit these modifier lines; open slots use the largest possible occupancy on each side.",
+			kind = "warning",
+		})
+	end
+	if unknownOccupied > 0 then
+		t_insert(steps, {
+			step = "Affix side is ambiguous",
+			detail = "One or more affixes have an unknown side; open slots are reduced conservatively on both sides.",
+			kind = "warning",
+		})
 	end
 	if item.corrupted then
 		t_insert(steps, { step = "Corrupted: no further crafting", detail = "Only a new item or a corrupted replacement can improve it.", kind = "warning" })
@@ -243,7 +340,7 @@ function Craft.Help(build, request)
 		if open > 0 then
 			t_insert(steps, {
 				step = ("Use the open affix slot%s"):format(open == 1 and "" or "s"),
-				detail = ("This %s has room for %d more mod%s (%d prefix, %d suffix); the possible outcomes are ranked below."):format(
+				detail = ("This %s has room for %d more mod%s (%d prefix, %d suffix); the hypothetical outcomes below are PoB calculations, not verified crafting operations."):format(
 					item.rarity == "MAGIC" and "magic item" or "rare item", open, open == 1 and "" or "s", openPrefixes, openSuffixes),
 				kind = "affix",
 			})
@@ -270,15 +367,15 @@ function Craft.Help(build, request)
 		local rune = item.runes[index]
 		if not rune or rune == "None" then t_insert(emptyRunes, index) end
 	end
-	if #emptyRunes > 0 and not item.corrupted then
+	if #emptyRunes > 0 and not item.corrupted and not item.mirrored then
 		local valid = build.itemsTab:GetValidRunesForItem(item)
 		for _, rune in ipairs(valid) do
 			if rune.name ~= "None" then
 				for _, socketIndex in ipairs(emptyRunes) do
 					local copy = applyRune(item, socketIndex, rune.name)
 					if copy then
-						local ok, output = pcall(calcFunc, { repSlotName = slot.slotName, repItem = copy })
-						if ok and output then
+						local output = averageRequestOutput({ repSlotName = slot.slotName, repItem = copy })
+						if output then
 							local value = statValue(output, stat)
 							t_insert(runeOutcomes, {
 								socket = socketIndex,
@@ -307,53 +404,81 @@ function Craft.Help(build, request)
 	-- Affix outcomes
 	local affixOutcomes = { }
 	if open > 0 and not item.corrupted and not item.mirrored and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" and item.affixes then
-		local itemLevel = tonumber(item.itemLevel) or (item.base and item.base.req and item.base.req.level) or 100
-		local candidates = { }
-		for modId, mod in pairs(item.affixes) do
-			local kind = mod.type
-			if kind == "Prefix" or kind == "Suffix" then
-				local canOpen = kind == "Prefix" and openPrefixes > 0 or kind == "Suffix" and openSuffixes > 0
-				local level = tonumber(mod.level) or 1
-				if canOpen and level * 0.8 <= itemLevel and item:GetModSpawnWeight(mod) > 0 then
-					t_insert(candidates, { id = modId, mod = mod, side = kind, level = level })
+		local itemLevel = tonumber(inspectedItem.itemLevel)
+		if itemLevel then
+			local existingGroups = { }
+			local function addGroupList(list)
+				for _, entry in ipairs(list or { }) do
+					if entry.group then existingGroups[entry.group] = true end
 				end
 			end
-		end
-		t_sort(candidates, function(a, b)
-			if a.level ~= b.level then return a.level > b.level end
-			return tostring(a.id) < tostring(b.id)
-		end)
-		-- Test a spread of the highest tiers that can spawn; every one is a real PoB calculation
-		local maxTest = math.min(#candidates, tonumber(request.maxCandidates) or 36)
-		for index = 1, maxTest do
-			local entry = candidates[index]
-			local copy = applyAffix(item, entry.id, entry.mod, entry.side)
-			if copy then
-				local ok, output = pcall(calcFunc, { repSlotName = slot.slotName, repItem = copy })
-				if ok and output then
-					local value = statValue(output, stat)
-					local lines = lineOfMod(entry.mod, 0.5)
-					t_insert(affixOutcomes, {
-						modId = entry.id,
-						affix = entry.mod.affix,
-						side = entry.side,
-						level = entry.level,
-						lines = jsonArray(lines),
-						value = value,
-						gain = value - currentValue,
-					})
+			for _, affix in ipairs(inspectedItem.affixes) do
+				if affix.group then existingGroups[affix.group] = true end
+				addGroupList(affix.matches)
+			end
+			for _, ambiguous in ipairs(inspectedItem.ambiguousMatches or { }) do
+				addGroupList(ambiguous.candidates)
+				for _, hypothesis in ipairs(ambiguous.hypotheses or { }) do
+					for _, affix in ipairs(hypothesis.affixes or { }) do
+						if affix.group then existingGroups[affix.group] = true end
+						addGroupList(affix.candidates)
+					end
 				end
 			end
+			local candidates = { }
+			for modId, mod in pairs(item.affixes) do
+				local kind = mod.type
+				if kind == "Prefix" or kind == "Suffix" then
+					local canOpen = kind == "Prefix" and openPrefixes > 0 or kind == "Suffix" and openSuffixes > 0
+					local level = tonumber(mod.level) or 1
+					if canOpen and not existingGroups[mod.group] and level <= itemLevel and item:GetModSpawnWeight(mod) > 0 then
+						t_insert(candidates, { id = modId, mod = mod, side = kind, level = level })
+					end
+				end
+			end
+			t_sort(candidates, function(a, b)
+				if a.level ~= b.level then return a.level > b.level end
+				return tostring(a.id) < tostring(b.id)
+			end)
+			-- Test a spread of the highest tiers that can spawn; every one is a real PoB calculation
+			local maxTest = math.min(#candidates, tonumber(request.maxCandidates) or 36)
+			for index = 1, maxTest do
+				local entry = candidates[index]
+				local copy = applyAffix(item, entry.id, entry.mod, entry.side)
+				if copy then
+					local output = averageRequestOutput({ repSlotName = slot.slotName, repItem = copy })
+					if output then
+						local value = statValue(output, stat)
+						local lines = lineOfMod(entry.mod, 0.5)
+						t_insert(affixOutcomes, {
+							modId = entry.id,
+							affix = entry.mod.affix,
+							side = entry.side,
+							level = entry.level,
+							lines = jsonArray(lines),
+							value = value,
+							gain = value - currentValue,
+							hypothetical = true,
+						})
+					end
+				end
+			end
+			t_sort(affixOutcomes, function(a, b)
+				if a.gain ~= b.gain then return a.gain > b.gain end
+				if a.level ~= b.level then return a.level > b.level end
+				return tostring(a.modId) < tostring(b.modId)
+			end)
+			local kept = { }
+			local maxRows = tonumber(request.maxOutcomes) or 8
+			for index = 1, math.min(#affixOutcomes, maxRows) do kept[index] = affixOutcomes[index] end
+			affixOutcomes = kept
+		else
+			t_insert(steps, {
+				step = "Affix eligibility is unknown",
+				detail = "Item level is missing, so spawn-level eligibility cannot be checked.",
+				kind = "warning",
+			})
 		end
-		t_sort(affixOutcomes, function(a, b)
-			if a.gain ~= b.gain then return a.gain > b.gain end
-			if a.level ~= b.level then return a.level > b.level end
-			return tostring(a.modId) < tostring(b.modId)
-		end)
-		local kept = { }
-		local maxRows = tonumber(request.maxOutcomes) or 8
-		for index = 1, math.min(#affixOutcomes, maxRows) do kept[index] = affixOutcomes[index] end
-		affixOutcomes = kept
 	end
 
 	-- Buying may make more sense than crafting
@@ -400,6 +525,10 @@ function Craft.Help(build, request)
 		slot = slot.slotName,
 		stat = stat,
 		item = fields,
+		scenario = scenario,
+		status = inspected.status,
+		warnings = inspected.warnings,
+		inspection = inspected.item,
 		value = currentValue,
 		analysis = {
 			rarity = item.rarity,
@@ -409,6 +538,7 @@ function Craft.Help(build, request)
 			quality = item.quality,
 			corrupted = item.corrupted and true or false,
 			crafted = item.crafted and true or false,
+			flags = inspectedItem.flags,
 			prefixes = #prefixes,
 			suffixes = #suffixes,
 			affixLimit = limit,
@@ -418,6 +548,17 @@ function Craft.Help(build, request)
 			emptyRunes = jsonArray(emptyRunes),
 			runeSockets = item.itemSocketCount or 0,
 			unread = jsonArray(unread),
+			ambiguousMatches = inspectedItem.ambiguousMatches,
+			unmatchedLines = inspectedItem.unmatchedLines,
+			occupiedUnknown = unknownOccupied,
+			ambiguousOccupancy = ambiguousOccupancy,
+			capacityUncertain = capacityUncertain,
+			occupancyPossibilities = inspectedItem.occupancyPossibilities,
+			provenInvalid = inspected.status.provenInvalid,
+			uncertain = inspected.status.uncertain,
+			modifiable = inspected.status.modifiable,
+			reachable = inspected.status.reachable,
+			reachability = inspected.status.reachability,
 		},
 		steps = jsonArray(steps),
 		outcomes = {

@@ -41,15 +41,12 @@ function BuildInfo.NewXML()
 	return xml
 end
 
--- The level history of each loaded build. PoB keeps one `build` object and gives it new tabs for every build it
--- loads, so a history is kept per configuration tab: a new build has a new one.
-local histories = setmetatable({ }, { __mode = "k" })
-
 -- The undo stack of the character level and its Auto/Manual mode: what buildMode:Save writes as `level` and
--- `characterLevelAutoMode`.
+-- `characterLevelAutoMode`. Kept on the configuration tab so every module instance (LoadModule does not cache)
+-- shares the same history.
 function BuildInfo.LevelHistory(build)
 	local tab = build.configTab
-	local history = histories[tab]
+	local history = tab.slopLevelHistory
 	if not history then
 		history = new("UndoHandler")
 		history:UndoHandler()
@@ -60,7 +57,7 @@ function BuildInfo.LevelHistory(build)
 			BuildInfo.ApplyLevel(build, state.level, state.auto)
 		end
 		history:ResetUndo()
-		histories[tab] = history
+		tab.slopLevelHistory = history
 	end
 	return history
 end

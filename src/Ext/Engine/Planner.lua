@@ -11,6 +11,8 @@ local t_sort = table.sort
 
 local Parts = LoadModule("Ext/Engine/Parts")
 local Setups = LoadModule("Ext/Engine/Setups")
+local Combat = LoadModule("Ext/Engine/Combat")
+local Work = LoadModule("Ext/Engine/Work")
 
 local Planner = { }
 
@@ -133,6 +135,417 @@ end
 
 Planner.ConstraintCheck = constraintCheck
 
+local STATE_VALUE_NAMES = {
+	"Life", "TotalEHP", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist",
+	"BlockChance", "SpellBlockChance", "Str", "Dex", "Int",
+}
+
+local function finiteNumber(value)
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function stateValues(output, extraNames)
+	local values = { }
+	if type(output) ~= "table" then
+		return values
+	end
+	local names = STATE_VALUE_NAMES
+	if type(extraNames) == "table" and #extraNames > 0 then
+		names = { }
+		for _, name in ipairs(STATE_VALUE_NAMES) do
+			names[#names + 1] = name
+		end
+		for _, name in ipairs(extraNames) do
+			if type(name) == "string" then names[#names + 1] = name end
+		end
+	end
+	for _, name in ipairs(names) do
+		local value = tonumber(output[name])
+		if finiteNumber(value) then
+			values[name] = value
+		end
+	end
+	return values
+end
+
+local function stateConstraintRows(baseOutputs, outputs, weights, constraints, text, extraNames)
+	local rows = { }
+	for index, output in ipairs(outputs or { }) do
+		local base = baseOutputs and baseOutputs[index] or output
+		local reasons = constraintCheck(base, output, constraints, text)
+		rows[index] = {
+			index = index,
+			weight = weights and weights[index] or 1,
+			pass = #reasons == 0,
+			reasons = jsonArray(reasons),
+			values = stateValues(output, extraNames),
+		}
+	end
+	return jsonArray(rows)
+end
+
+local function aggregateConstraintReasons(stateRows, aggregation, averageReasons)
+	if aggregation == "average" then
+		return averageReasons or { }
+	end
+	local passCount = 0
+	for _, state in ipairs(stateRows) do
+		if state.pass then
+			passCount = passCount + 1
+		end
+	end
+	if aggregation == "any" and passCount > 0 then
+		return { }
+	end
+	if aggregation == "all" and passCount == #stateRows then
+		return { }
+	end
+	local reasons = { }
+	local multi = #stateRows > 1
+	for _, state in ipairs(stateRows) do
+		if not state.pass then
+			for _, reason in ipairs(state.reasons) do
+				t_insert(reasons, multi and ("state %d: %s"):format(state.index, reason) or reason)
+			end
+		end
+	end
+	return reasons
+end
+
+local function constraintAggregationOf(request)
+	local value = request.constraintAggregation
+	if value == nil and type(request.constraints) == "table" then
+		value = request.constraints.aggregation
+	end
+	if value == nil then
+		return "all"
+	end
+	if value ~= "all" and value ~= "average" and value ~= "any" then
+		error("constraintAggregation is 'all', 'average' or 'any', not '" .. tostring(value) .. "'", 0)
+	end
+	return value
+end
+
+Planner.StateConstraintRows = stateConstraintRows
+Planner.AggregateConstraintReasons = aggregateConstraintReasons
+Planner.ConstraintAggregation = constraintAggregationOf
+Planner.StateValues = stateValues
+
+-- --- prices, budgets and observed currency conversions -----------------------------------------------
+-- Costs and prices may be numbers (an unspecified currency, kept compatible with a numbered budget as before)
+-- or { amount, currency } objects. An observed rate is { from, to, rate, observedAt?, source?, depth? }; a rate is
+-- only ever used for conversion when both units are explicit and differ, and the provenance travels with the result.
+
+local function trimCurrency(value)
+	if type(value) ~= "string" then return nil end
+	local text = value:gsub("^%s+", ""):gsub("%s+$", "")
+	if text == "" then return nil end
+	return text
+end
+
+local function sameCurrency(a, b)
+	if a == nil or b == nil then return false end
+	return tostring(a):lower() == tostring(b):lower()
+end
+
+local function parseObservedTime(value)
+	if type(value) == "number" then
+		if finiteNumber(value) then return value, nil end
+		return nil, tostring(value)
+	elseif type(value) == "string" then
+		local number = tonumber(value)
+		if finiteNumber(number) then return number, nil end
+		return nil, value
+	end
+	return nil, nil
+end
+
+local function addObservedRate(out, from, to, rateRaw, entry, defaults)
+	from, to = trimCurrency(from), trimCurrency(to)
+	if not from or not to or sameCurrency(from, to) then return end
+	local rate = tonumber(rateRaw)
+	if not finiteNumber(rate) or rate <= 0 then
+		error(("currency rate from %s to %s must be a finite positive number, not '%s'"):format(from, to, tostring(rateRaw)), 0)
+	end
+	local timeValue = type(entry) == "table" and (entry.observedAt or entry.timestamp or entry.updatedAt or entry.updated_at or entry.time) or nil
+	if timeValue == nil then timeValue = defaults.observedAt end
+	local observedAt, observedAtText = parseObservedTime(timeValue)
+	if observedAtText == nil then
+		if type(entry) == "table" and entry.observedAtText ~= nil then
+			observedAtText = tostring(entry.observedAtText)
+		elseif observedAt == nil then
+			observedAtText = defaults.observedAtText
+		end
+	end
+	local source = type(entry) == "table" and entry.source or nil
+	source = source or defaults.source
+	local depth = type(entry) == "table" and tonumber(entry.depth) or nil
+	depth = depth or defaults.depth
+	t_insert(out, {
+		from = from,
+		to = to,
+		rate = rate,
+		observedAt = observedAt,
+		observedAtText = observedAtText,
+		source = source and tostring(source) or nil,
+		depth = depth,
+	})
+end
+
+local function parseRateSource(source, defaults, out)
+	if type(source) ~= "table" then return end
+	local inner = source.rates or source.conversions or source.currencyRates
+	if inner ~= nil and type(inner) == "table" then
+		local defaultsChild = {
+			base = trimCurrency(source.base or source.baseCurrency) or defaults.base,
+			source = source.source or defaults.source,
+			observedAt = source.observedAt or source.timestamp or source.updatedAt or defaults.observedAt,
+			depth = tonumber(source.depth) or defaults.depth,
+		}
+		parseRateSource(inner, defaultsChild, out)
+		return
+	end
+	if #source > 0 then
+		for _, entry in ipairs(source) do
+			if type(entry) == "table" then
+				local from = trimCurrency(entry.from or entry.fromCurrency)
+				local to = trimCurrency(entry.to or entry.toCurrency)
+				if type(entry.pair) == "string" then
+					local a, b = entry.pair:match("^%s*([^:/]+)%s*[:/]%s*([^:/]+)%s*$")
+					from = from or trimCurrency(a)
+					to = to or trimCurrency(b)
+				end
+				local rateRaw = entry.rate
+				if rateRaw == nil then rateRaw = entry.value end
+				if rateRaw == nil then rateRaw = entry.amount end
+				if from and to and rateRaw ~= nil then
+					addObservedRate(out, from, to, rateRaw, entry, defaults)
+				elseif rateRaw ~= nil then
+					error("currency rate needs explicit from and to currencies", 0)
+				end
+			end
+		end
+		return
+	end
+	if source.from ~= nil and source.to ~= nil and (source.rate ~= nil or source.value ~= nil) then
+		addObservedRate(out, source.from, source.to, source.rate ~= nil and source.rate or source.value, source, defaults)
+		return
+	end
+	local keys = { }
+	for key in pairs(source) do
+		if type(key) == "string" then t_insert(keys, key) end
+	end
+	t_sort(keys)
+	for _, key in ipairs(keys) do
+		if key ~= "source" and key ~= "timestamp" and key ~= "observedAt" and key ~= "updatedAt"
+			and key ~= "base" and key ~= "baseCurrency" and key ~= "league" and key ~= "depth" and key ~= "currency" then
+			local entry = source[key]
+			local from, to = key:match("^([^:]+):(.+)$")
+			local rateRaw, entryTable
+			if from and to then
+				if type(entry) == "table" then
+					entryTable = entry
+					rateRaw = entry.rate
+					if rateRaw == nil then rateRaw = entry.value end
+				else
+					rateRaw = entry
+				end
+			else
+				from = key
+				if type(entry) == "table" then
+					entryTable = entry
+					to = trimCurrency(entry.to or entry.currency or entry.toCurrency) or defaults.base
+					rateRaw = entry.rate
+					if rateRaw == nil then rateRaw = entry.value end
+					if rateRaw == nil then rateRaw = entry.amount end
+				else
+					to = defaults.base
+					rateRaw = entry
+				end
+			end
+			if from and to and rateRaw ~= nil then
+				addObservedRate(out, from, to, rateRaw, entryTable, defaults)
+			end
+		end
+	end
+end
+
+local function normalizeRates(request, defaultTargetCurrency)
+	local rates = { }
+	local source = request or { }
+	local defaults = {
+		base = trimCurrency(source.baseCurrency or source.base) or trimCurrency(defaultTargetCurrency),
+		source = source.priceSource or source.marketSource or source.source or "pasted",
+		observedAt = source.observedAt or source.timestamp or source.updatedAt,
+		observedAtText = nil,
+		depth = tonumber(source.depth),
+	}
+	if defaults.observedAt ~= nil then
+		defaults.observedAt, defaults.observedAtText = parseObservedTime(defaults.observedAt)
+	end
+	for _, field in ipairs({ "currencyRates", "rates", "conversions", "observedRates" }) do
+		if source[field] ~= nil then
+			parseRateSource(source[field], defaults, rates)
+		end
+	end
+	local unique = { }
+	for _, rate in ipairs(rates) do
+		local duplicate = false
+		for _, seen in ipairs(unique) do
+			if sameCurrency(seen.from, rate.from) and sameCurrency(seen.to, rate.to)
+				and seen.rate == rate.rate and seen.observedAt == rate.observedAt
+				and seen.source == rate.source and seen.depth == rate.depth then
+				duplicate = true
+				break
+			end
+		end
+		if not duplicate then t_insert(unique, rate) end
+	end
+	return unique
+end
+
+local function findObservedRate(rates, from, to)
+	if not from or not to or sameCurrency(from, to) then return nil end
+	local best, inverted
+	for _, rate in ipairs(rates or { }) do
+		local isInverted
+		if sameCurrency(rate.from, from) and sameCurrency(rate.to, to) then
+			isInverted = false
+		elseif sameCurrency(rate.from, to) and sameCurrency(rate.to, from) then
+			isInverted = true
+		end
+		if isInverted ~= nil then
+			if best == nil or (rate.observedAt or 0) > (best.observedAt or 0) then
+				best = rate
+				inverted = isInverted
+			end
+		end
+	end
+	return best, inverted
+end
+
+local function convertAmount(amount, fromCurrency, toCurrency, rates)
+	if not finiteNumber(amount) then
+		error("amount to convert must be a finite number", 0)
+	end
+	local from = trimCurrency(fromCurrency)
+	local to = trimCurrency(toCurrency)
+	if not from or not to or sameCurrency(from, to) then
+		return amount, nil, nil
+	end
+	local rate, inverted = findObservedRate(rates, from, to)
+	if not rate then
+		return nil, nil, ("no observed conversion rate from %s to %s"):format(from, to)
+	end
+	local effectiveRate = inverted and (1 / rate.rate) or rate.rate
+	local converted = amount * effectiveRate
+	if not finiteNumber(converted) then
+		return nil, nil, ("currency conversion from %s to %s isn't finite"):format(from, to)
+	end
+	local conversion = {
+		from = from,
+		to = to,
+		amount = converted,
+		rate = effectiveRate,
+		inverted = inverted and true or false,
+		observedRate = {
+			from = rate.from,
+			to = rate.to,
+			rate = rate.rate,
+			observedAt = rate.observedAt,
+			observedAtText = rate.observedAtText,
+			source = rate.source,
+			depth = rate.depth,
+		},
+	}
+	return converted, conversion, nil
+end
+
+local function normalizeAmount(value, defaultCurrency, label)
+	label = label or "amount"
+	local fallback = trimCurrency(defaultCurrency)
+	if value == nil then
+		return { amount = nil, currency = fallback, known = false }
+	end
+	if type(value) == "table" then
+		local currency = trimCurrency(value.currency or value.currencyName or value.option) or fallback
+		if value.known == false then
+			return { amount = nil, currency = currency, known = false }
+		end
+		local raw = value.amount
+		if raw == nil then raw = value.value end
+		if raw == nil then
+			return { amount = nil, currency = currency, known = false }
+		end
+		local amount = tonumber(raw)
+		if not finiteNumber(amount) or amount < 0 then
+			error(("%s must be a finite non-negative number, not '%s'"):format(label, tostring(raw)), 0)
+		end
+		return { amount = amount, currency = currency, known = true }
+	end
+	local amount = tonumber(value)
+	if not finiteNumber(amount) or amount < 0 then
+		error(("%s must be a finite non-negative number, not '%s'"):format(label, tostring(value)), 0)
+	end
+	return { amount = amount, currency = fallback, known = true }
+end
+
+local function parseBudget(request)
+	local source = type(request) == "table" and request or { }
+	local fallbackCurrency = trimCurrency(source.budgetCurrency) or trimCurrency(source.currency)
+	local budgetInfo
+	if source.budget ~= nil then
+		local info = normalizeAmount(source.budget, fallbackCurrency, "budget")
+		if not info.known or info.amount == nil then
+			error("budget must be a non-negative number, not '" .. tostring(source.budget) .. "'", 0)
+		end
+		budgetInfo = { amount = info.amount, currency = info.currency }
+	end
+	local targetCurrency = budgetInfo and budgetInfo.currency
+		or trimCurrency(source.pricingCurrency or source.costCurrency or source.currency or source.baseCurrency)
+	local rates = normalizeRates(source, targetCurrency)
+	return budgetInfo, rates
+end
+
+local function compareAmount(costInfo, budgetInfo, rates)
+	local comparison = {
+		status = "unknown",
+		known = false,
+		budget = { amount = budgetInfo.amount, currency = budgetInfo.currency },
+	}
+	if costInfo == nil or costInfo.known ~= true or costInfo.amount == nil then
+		comparison.reason = "cost is unknown"
+		return comparison
+	end
+	comparison.cost = { amount = costInfo.amount, currency = costInfo.currency }
+	local converted, conversion, reason = convertAmount(costInfo.amount, costInfo.currency, budgetInfo.currency, rates)
+	if converted == nil then
+		comparison.reason = reason or "cost can't be converted to the budget currency"
+		comparison.conversionUnavailable = true
+		return comparison
+	end
+	comparison.known = true
+	if conversion then
+		comparison.conversion = conversion
+		comparison.convertedCost = { amount = converted, currency = budgetInfo.currency }
+		comparison.comparableAmount = converted
+		comparison.comparableCurrency = budgetInfo.currency
+	else
+		comparison.comparableAmount = costInfo.amount
+		comparison.comparableCurrency = costInfo.currency or budgetInfo.currency
+	end
+	comparison.status = comparison.comparableAmount <= budgetInfo.amount and "within" or "over"
+	return comparison
+end
+
+Planner.NormalizeAmount = normalizeAmount
+Planner.NormalizeRates = normalizeRates
+Planner.ParseBudget = parseBudget
+Planner.ConvertAmount = convertAmount
+Planner.CompareAmount = compareAmount
+Planner.SameCurrency = sameCurrency
+
 local function refKey(ref)
 	if type(ref) ~= "table" then return nil end
 	if ref.id ~= nil then return "id:" .. tostring(ref.id) end
@@ -167,8 +580,17 @@ end
 
 local function priceFor(request, item, key)
 	local prices = request.prices
-	if type(prices) ~= "table" then return nil end
-	return tonumber(prices[key] or prices[item.name] or prices[item.title or ""] or prices[tostring(item.id or "")])
+	if type(prices) ~= "table" then
+		return normalizeAmount(nil, request.currency, "price")
+	end
+	local keys = { key, item.name, item.title }
+	if item.id ~= nil then t_insert(keys, tostring(item.id)) end
+	for _, name in ipairs(keys) do
+		if name ~= nil and name ~= "" and prices[name] ~= nil then
+			return normalizeAmount(prices[name], request.currency, "price for " .. tostring(item.name or name))
+		end
+	end
+	return normalizeAmount(nil, request.currency, "price")
 end
 
 local function slotsFor(build, item, requested)
@@ -198,34 +620,94 @@ local function slotsFor(build, item, requested)
 	return slots
 end
 
-local function makeRow(kind, name, benefit, cost, costKnown, extra)
-	local known = costKnown and cost ~= nil
+local function makeRow(kind, name, benefit, costInfo, extra)
+	local known = costInfo ~= nil and costInfo.known == true and costInfo.amount ~= nil
+	local cost = known and costInfo.amount or 0
 	local row = {
 		kind = kind,
 		name = name,
 		benefit = benefit,
-		cost = known and cost or 0,
+		cost = cost,
 		costKnown = known,
 	}
-	if known and cost > 0 then
-		row.ratio = benefit / cost
-	elseif known then
-		row.ratio = benefit
+	if known then
+		row.costCurrency = costInfo.currency
+		if cost > 0 then
+			row.ratio = benefit / cost
+		else
+			row.ratio = benefit
+		end
 	end
 	for key, value in pairs(extra or { }) do row[key] = value end
 	return row
 end
 
-local function finishRows(rows, request)
-	local budget = tonumber(request.budget)
+local function finishRows(rows, request, budgetInfo, rates, valueAggregation)
 	for _, row in ipairs(rows) do
+		if valueAggregation then row.valueAggregation = valueAggregation end
 		row.eligible = #(row.reasons or { }) == 0
-		if budget and budget > 0 and row.costKnown then
-			row.withinBudget = row.cost <= budget
-			if not row.withinBudget then
-				row.eligible = false
-				row.reasons = row.reasons or { }
-				t_insert(row.reasons, ("costs %s, over the %s budget"):format(tostring(row.cost), tostring(budget)))
+		if budgetInfo ~= nil then
+			local costInfo = {
+				amount = row.costKnown and row.cost or nil,
+				currency = row.costCurrency,
+				known = row.costKnown,
+			}
+			local comparison = compareAmount(costInfo, budgetInfo, rates)
+			row.budgetComparison = comparison
+			row.affordability = comparison.status
+			row.affordabilityKnown = comparison.known
+			row.withinBudget = nil
+			if comparison.known then
+				row.withinBudget = comparison.status == "within"
+				row.comparableCost = comparison.comparableAmount
+				if comparison.comparableCurrency then row.comparableCurrency = comparison.comparableCurrency end
+				if comparison.convertedCost then
+					row.convertedCost = comparison.convertedCost
+					row.costConversion = comparison.conversion
+				end
+				if row.costKnown and comparison.comparableAmount then
+					if comparison.comparableAmount > 0 then
+						row.ratio = row.benefit / comparison.comparableAmount
+					else
+						row.ratio = row.benefit
+					end
+				end
+				if not row.withinBudget then
+					row.eligible = false
+					row.reasons = row.reasons or { }
+					local costText = tostring(row.cost)
+					if row.costCurrency then costText = costText .. " " .. row.costCurrency end
+					local budgetText = tostring(budgetInfo.amount)
+					if budgetInfo.currency then budgetText = budgetText .. " " .. budgetInfo.currency end
+					t_insert(row.reasons, ("costs %s, over the %s budget"):format(costText, budgetText))
+				end
+			else
+				-- Unknown affordability stays unknown: not a proven over-budget failure.
+				if row.costKnown and row.costCurrency and budgetInfo.currency
+					and not sameCurrency(row.costCurrency, budgetInfo.currency) and row.costCurrency ~= "" then
+					row.costComparable = false
+					row.ratio = nil
+				end
+			end
+		end
+	end
+	-- Without a currency to convert to, rankings must not compare benefit-per-cost ratios across different units.
+	local budgetCurrency = budgetInfo and budgetInfo.currency or nil
+	if budgetCurrency == nil then
+		local currencies = { }
+		for _, row in ipairs(rows) do
+			if row.costKnown and row.costCurrency and row.costCurrency ~= "" then
+				currencies[tostring(row.costCurrency):lower()] = true
+			end
+		end
+		local distinct = 0
+		for _ in pairs(currencies) do distinct = distinct + 1 end
+		if distinct > 1 then
+			for _, row in ipairs(rows) do
+				if row.costKnown and row.costCurrency and row.costCurrency ~= "" then
+					row.costComparable = false
+					row.ratio = nil
+				end
 			end
 		end
 	end
@@ -250,7 +732,8 @@ local function finishRows(rows, request)
 end
 
 -- Rank changes by benefit and cost while respecting the given limits. `request`:
---   stat (default CombinedDPS), budget?, constraints?, prices?, maxPoints?, limit?
+--   stat (default CombinedDPS), budget? (number or { amount, currency }), constraints?, prices? (map of number or
+--   { amount, currency }), maxPoints?, limit?, currencyRates? / rates? / conversions? (observed conversion rates)
 --   includeNodes (default true), includeItems (default true), includeGems (default false)
 --   items? = { itemRef... }, slot? for those items
 --   candidates? = { { kind = "node", id, cost? } | { kind = "item", item = ref, slot?, cost? } | ... }
@@ -259,16 +742,49 @@ function Planner.Upgrades(build, request)
 	request = type(request) == "table" and request or { }
 	local stat = request.stat or "CombinedDPS"
 	local constraints = request.constraints or { }
-	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
-	if not calcFunc then
-		error("PoB has no calculation of the build yet", 0)
+	local aggregation = constraintAggregationOf(request)
+	local budgetInfo, rates = parseBudget(request)
+	local budget = budgetInfo and budgetInfo.amount or nil
+	local profile = Combat.Get(build)
+	local scenario
+	local function calcStates(changes)
+		local outputs, weights, usedScenario = Combat.OutputStates(build, profile, function()
+			local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+			if not calcFunc then
+				error("PoB has no calculation of the build yet", 0)
+			end
+			if changes == nil then
+				return calcBase or build.calcsTab.mainOutput
+			end
+			return calcFunc(changes)
+		end)
+		scenario = scenario or usedScenario
+		return {
+			outputs = outputs,
+			weights = weights,
+			average = Combat.AverageOutputs(outputs, weights),
+		}
 	end
-	local baseOutput = calcBase or build.calcsTab.mainOutput
+	local baseStates = calcStates(nil)
+	local baseOutput = baseStates.average
 	local baseValue = statValue(baseOutput, stat)
+	local valueAggregation = #baseStates.outputs > 1 and "weighted_average" or "configured"
+	local baseStateConstraints = stateConstraintRows(baseStates.outputs, baseStates.outputs, baseStates.weights, constraints, nil, { stat })
 	local rows = { }
+	local stopReason = nil
+	local evaluatedCandidates = 0
 	local NodePower = LoadModule("Ext/Engine/NodePower")
 
-	local function nodeCandidate(id, cost, explicit)
+	local function nodeCandidate(id, costRaw, explicit)
+		if stopReason then return end
+		stopReason = Work.Poll()
+		if stopReason then return end
+		local costInfo
+		if costRaw ~= nil then
+			costInfo = normalizeAmount(costRaw, request.currency, "node cost")
+		else
+			costInfo = { amount = 0, currency = trimCurrency(request.currency), known = true }
+		end
 		local node = build.spec.nodes[tonumber(id)]
 		if not node or node.alloc then return end
 		local path = node.path
@@ -277,47 +793,75 @@ function Planner.Upgrades(build, request)
 		for _, pathNode in ipairs(path) do pathNodes[pathNode] = true end
 		local points = #path
 		if request.maxPoints and points > request.maxPoints then return end
-		local output = calcFunc({ addNodes = pathNodes })
+		stopReason = Work.Poll()
+		if stopReason then return end
+		evaluatedCandidates = evaluatedCandidates + 1
+		local states = calcStates({ addNodes = pathNodes })
+		local output = states.average
 		local value = statValue(output, stat)
 		local benefit = value - baseValue
 		if benefit <= 0 then return end
-		local reasons = constraintCheck(baseOutput, output, constraints, table.concat(node.sd or { }, "\n"))
-		local row = makeRow("node", node.dn or ("Node " .. id), benefit, cost or 0, true, {
+		local text = table.concat(node.sd or { }, "\n")
+		local stateRows = stateConstraintRows(baseStates.outputs, states.outputs, states.weights, constraints, text, { stat })
+		local averageReasons = constraintCheck(baseOutput, output, constraints, text)
+		local reasons = aggregateConstraintReasons(stateRows, aggregation, averageReasons)
+		local row = makeRow("node", node.dn or ("Node " .. id), benefit, costInfo, {
 			id = node.id,
 			points = points,
 			value = value,
 			baseValue = baseValue,
+			constraintAggregation = aggregation,
 			reasons = jsonArray(reasons),
+			stateConstraints = stateRows,
 			detail = table.concat(node.sd or { }, "; "),
 		})
 		t_insert(rows, row)
 	end
 
-	local function itemCandidate(ref, slotName, cost, explicit)
+	local function itemCandidate(ref, slotName, costRaw, explicit)
+		if stopReason then return end
+		stopReason = Work.Poll()
+		if stopReason then return end
+		local fallbackCurrency = (type(ref) == "table" and (ref.currency or ref.currencyName)) or request.currency
+		local costInfo
+		if costRaw ~= nil then
+			costInfo = normalizeAmount(costRaw, fallbackCurrency, "item cost")
+		elseif type(ref) == "table" and ref.cost ~= nil then
+			costInfo = normalizeAmount(ref.cost, fallbackCurrency, "item cost")
+		end
 		local item = cleanItem(build, ref)
 		if not item then return end
 		local text = itemText(item)
 		local slots = explicit and slotName and { build.itemsTab.slots[slotName] } or slotsFor(build, item, slotName)
 		local key = refKey(ref) or item.name or ""
-		local baseCost = cost or (ref and tonumber(ref.cost)) or priceFor(request, item, key)
+		if costInfo == nil then costInfo = priceFor(request, item, key) end
 		local best
 		for _, slot in ipairs(slots) do
+			if stopReason then break end
 			if slot then
-				local ok, output = pcall(calcFunc, { repSlotName = slot.slotName, repItem = item })
-				if ok and output then
+				stopReason = Work.Poll()
+				if stopReason then break end
+				evaluatedCandidates = evaluatedCandidates + 1
+				local ok, states = pcall(calcStates, { repSlotName = slot.slotName, repItem = item })
+				if ok and states then
+					local output = states.average
 					local value = statValue(output, stat)
 					local benefit = value - baseValue
 					if benefit > 0 then
-						local reasons = constraintCheck(baseOutput, output, constraints, text)
+						local stateRows = stateConstraintRows(baseStates.outputs, states.outputs, states.weights, constraints, text, { stat })
+						local averageReasons = constraintCheck(baseOutput, output, constraints, text)
+						local reasons = aggregateConstraintReasons(stateRows, aggregation, averageReasons)
 						local eligible = #reasons == 0
-						local row = makeRow("item", item.name or item.title or "item", benefit, baseCost or 0, baseCost ~= nil, {
+						local row = makeRow("item", item.name or item.title or "item", benefit, costInfo, {
 							slot = slot.slotName,
 							ref = ref,
 							itemId = ref and ref.id,
 							value = value,
 							baseValue = baseValue,
 							eligible = eligible,
+							constraintAggregation = aggregation,
 							reasons = jsonArray(reasons),
+							stateConstraints = stateRows,
 							detail = item.type or item.baseName or "",
 						})
 						if not best
@@ -335,9 +879,12 @@ function Planner.Upgrades(build, request)
 	-- Explicit candidates are always ranked, together with the automatic ones unless candidatesOnly
 	if type(request.candidates) == "table" then
 		for _, candidate in ipairs(request.candidates) do
+			if stopReason then break end
+			stopReason = Work.Poll()
+			if stopReason then break end
 			if type(candidate) == "table" then
 				local kind = candidate.kind
-				local cost = tonumber(candidate.cost)
+				local cost = candidate.cost
 				if kind == "node" or candidate.id and not kind then
 					nodeCandidate(candidate.id, cost, true)
 				elseif kind == "item" or candidate.item then
@@ -365,7 +912,8 @@ function Planner.Upgrades(build, request)
 			end)
 			local limit = math.min(#candidates, tonumber(request.nodeLimit) or 25)
 			for index = 1, limit do
-				nodeCandidate(candidates[index].id, 0, false)
+				if stopReason then break end
+				nodeCandidate(candidates[index].id, nil, false)
 			end
 		end
 		if request.includeItems ~= false then
@@ -377,24 +925,32 @@ function Planner.Upgrades(build, request)
 			end
 			local seen = { }
 			for _, id in ipairs(build.itemsTab.itemOrderList) do
+				if stopReason then break end
+				stopReason = Work.Poll()
+				if stopReason then break end
 				local item = build.itemsTab.items[id]
 				if item and not equipped[id] then
 					local key = item:BuildRaw()
 					if not seen[key] then
 						seen[key] = true
-						itemCandidate({ id = id }, nil, priceFor(request, item, "id:" .. tostring(id)), true)
+						itemCandidate({ id = id }, nil, nil, true)
 					end
 				end
 			end
 			for _, ref in ipairs(request.items or { }) do
+				if stopReason then break end
 				itemCandidate(ref, request.slot, nil, true)
 			end
 		end
 		if request.includeGems then
 			local Gems = LoadModule("Ext/Engine/Gems")
 			for groupIndex, group in ipairs(build.skillsTab.socketGroupList) do
+				if stopReason then break end
 				if groupIndex == build.mainSocketGroup then
 					for slot = 1, #group.gemList + 1 do
+						if stopReason then break end
+						stopReason = Work.Poll()
+						if stopReason then break end
 						local ok, candidates = pcall(Gems.Candidates, build, { group = groupIndex, slot = slot })
 						if ok and candidates then
 							local ok2, result = pcall(Gems.Run, build, { group = groupIndex, slot = slot, kind = candidates.kind, ids = candidates.ids, stat = stat })
@@ -404,19 +960,34 @@ function Planner.Upgrades(build, request)
 									if gemRow.usable and gemRow.value and gemRow.value > (result.base or 0) then
 										local gemData = build.data.gems[gemRow.id]
 										local benefit = gemRow.value - (result.base or 0)
-										local price = type(request.prices) == "table" and tonumber(request.prices[gemRow.id] or request.prices[gemData.name]) or nil
-										local reasons = constraintCheck(baseOutput, baseOutput, constraints, gemData.name)
+										local rawPrice
+										if type(request.prices) == "table" then
+											rawPrice = request.prices[gemRow.id]
+											if rawPrice == nil and gemData then rawPrice = request.prices[gemData.name] end
+										end
+										local priceInfo
+										if rawPrice ~= nil then
+											priceInfo = normalizeAmount(rawPrice, request.currency, "price for " .. tostring(gemData and gemData.name or gemRow.id))
+										else
+											priceInfo = { amount = nil, currency = trimCurrency(request.currency), known = false }
+										end
+										local stateRows = stateConstraintRows(baseStates.outputs, baseStates.outputs, baseStates.weights, constraints, gemData.name, { stat })
+										local averageReasons = constraintCheck(baseOutput, baseOutput, constraints, gemData.name)
+										local reasons = aggregateConstraintReasons(stateRows, aggregation, averageReasons)
 										local warnings = { }
-										if constraints.keepResistances or constraints.keepBlock or constraints.keepLife or constraints.keepEHP or constraints.cappedResistances then
+										if constraints.keepResistances or constraints.keepBlock or constraints.keepLife or constraints.keepEHP
+											or constraints.cappedResistances or constraints.minLife or constraints.minBlock or constraints.keepAttributes then
 											t_insert(warnings, "resistance/defence constraints are only checked for nodes and items")
 										end
-										t_insert(rows, makeRow("gem", gemData.name, benefit, price or 0, price ~= nil, {
+										t_insert(rows, makeRow("gem", gemData.name, benefit, priceInfo, {
 											group = groupIndex,
 											slot = slot,
 											gemId = gemRow.id,
 											value = gemRow.value,
 											baseValue = result.base,
+											constraintAggregation = aggregation,
 											reasons = jsonArray(reasons),
+											stateConstraints = stateRows,
 											warnings = jsonArray(warnings),
 											detail = "replaces the gem in group " .. groupIndex .. ", slot " .. slot,
 										}))
@@ -433,12 +1004,28 @@ function Planner.Upgrades(build, request)
 		end
 	end
 
-	return {
+	local result = {
 		stat = stat,
 		base = baseValue,
-		budget = tonumber(request.budget),
-		rows = finishRows(rows, request),
+		baseAggregation = valueAggregation,
+		valueAggregation = valueAggregation,
+		budget = budget,
+		budgetCurrency = budgetInfo and budgetInfo.currency or nil,
+		budgetInfo = budgetInfo,
+		constraintAggregation = aggregation,
+		stateConstraints = baseStateConstraints,
+		rows = finishRows(rows, request, budgetInfo, rates, valueAggregation),
+		scenario = scenario or Combat.Scenario(build, profile),
+		coverage = {
+			candidatesEvaluated = evaluatedCandidates,
+			rows = #rows,
+			complete = stopReason == nil,
+		},
 	}
+	if stopReason then
+		Work.Mark(result, stopReason, { candidatesEvaluated = evaluatedCandidates, rows = #rows, complete = false })
+	end
+	return result
 end
 
 -- The minimum character level at which the target passive points fit, using PoB's own act table.
