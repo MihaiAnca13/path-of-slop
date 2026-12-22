@@ -98,6 +98,23 @@ describe("Engine crafting model", function()
 		return item, chosen[1].id, modA.group, chosen[2].id, modB.group
 	end
 
+	local function assertNoProbabilityFields(value, path)
+		path = path or "quote"
+		if type(value) ~= "table" then return end
+		for key, entry in pairs(value) do
+			if type(key) == "string" then
+				local lower = key:lower()
+				assert.is_nil(lower:find("probab", 1, true), path .. "." .. key .. " must not expose probabilities")
+				assert.is_nil(lower:find("expected", 1, true), path .. "." .. key .. " must not expose expected estimates")
+				assert.is_nil(lower:find("percentile", 1, true), path .. "." .. key .. " must not expose percentiles")
+				assert.is_nil(lower:find("spend", 1, true), path .. "." .. key .. " must not expose spend distributions")
+				assert.is_nil(lower:find("eventual", 1, true), path .. "." .. key .. " must not expose eventual-success estimates")
+				assert.is_true(lower ~= "success", path .. "." .. key .. " must not expose success fields")
+			end
+			assertNoProbabilityFields(entry, path .. "." .. tostring(key))
+		end
+	end
+
 	before_each(function()
 		Engine = LoadModule("Ext/Engine/Engine")
 		Crafting = LoadModule("Ext/Engine/Crafting")
@@ -2255,5 +2272,326 @@ describe("Engine crafting model", function()
 		assert.is_true(#runeforge.outcomes == 1)
 		assert.are.equal("Runeforged Pointed Maul", runeforge.outcomes[1].properties.base)
 		assert.are.equal("partially_verified", runeforge.ruleStatus)
+	end)
+
+	it("quotes caller-supplied legal and illegal crafting routes without probabilities", function()
+		local discovered = Crafting.Actions(build, { raw = HYBRID_RAW })
+		local runeAction = findAction(discovered.actions, "rune")
+		assert.is_truthy(runeAction)
+		local runeName = runeAction.choices.runes[1].name
+
+		local quote = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = runeName, socket = 1 } },
+			prices = {
+				["Fur Plate"] = { amount = 2, currency = "exalted" },
+				[runeName] = { amount = 3, currency = "exalted" },
+			},
+			currency = "exalted",
+			attempts = 3,
+			buyPrice = { amount = 20, currency = "exalted" },
+			slot = "Body Armour",
+			stat = "Armour",
+		})
+		assert.is_true(quote.route.valid)
+		assert.are.equal(1, quote.route.stepCount)
+		assert.are.equal(1, #quote.steps)
+		assert.is_true(quote.steps[1].legal)
+		assert.is_true(quote.steps[1].supported)
+		assert.are.equal("verified", quote.steps[1].ruleStatus)
+		assert.is_true(#quote.steps[1].evidence > 0)
+		assert.are.equal(0, #quote.steps[1].reasons)
+		assert.is_true(quote.costKnown)
+		assert.is_true(quote.costPerAttempt.known)
+		assert.are.equal(5, quote.costPerAttempt.amount)
+		assert.are.equal("exalted", quote.costPerAttempt.currency)
+		assert.is_true(quote.totalCost.known)
+		assert.are.equal(15, quote.totalCost.amount)
+		assert.are.equal(3, quote.totalCost.attempts)
+		assert.are.equal(3, quote.attempts)
+		assert.are.equal(0, #quote.costUnknownReasons)
+		assert.is_false(quote.outcomeGuaranteed)
+		assert.is_string(quote.guaranteeNote)
+		assert.matches("no outcome is guaranteed", quote.guaranteeNote)
+		assert.matches("does not guarantee", quote.totalCost.note)
+		assert.is_true(quote.buyComparison.supplied)
+		assert.is_true(quote.buyComparison.comparable)
+		assert.are.equal("craft", quote.buyComparison.cheaper)
+		assert.is_true(quote.buyComparison.craftingCheaper)
+		assert.is_false(quote.buyComparison.buyCheaper)
+		assert.are.equal(-5, quote.buyComparison.difference)
+		assert.are.equal("exalted", quote.buyComparison.currency)
+		assertNoProbabilityFields(quote)
+
+		local engineQuote = ok({ cmd = "craft.quote", raw = HYBRID_RAW, route = { { id = "rune", rune = runeName, socket = 1 } }, prices = { ["Fur Plate"] = 2, [runeName] = 3 }, attempts = 2 })
+		assert.is_true(engineQuote.costKnown)
+		assert.are.equal(10, engineQuote.totalCost.amount)
+
+		local corruptRaw = HYBRID_RAW .. "\nCorrupted"
+		local bad = Crafting.Quote(build, {
+			raw = corruptRaw,
+			route = { { id = "corrupt" }, { id = "quality", targetQuality = 20 } },
+			prices = { ["Fur Plate"] = 1, ["Vaal Orb"] = 1, ["Armourer's Scrap"] = 1 },
+		})
+		assert.is_false(bad.route.valid)
+		assert.is_false(bad.steps[1].legal)
+		assert.is_false(bad.steps[1].supported)
+		assert.are.equal("unsupported", bad.steps[1].ruleStatus)
+		assert.is_true(#bad.steps[1].reasons > 0)
+		assert.is_true(#bad.steps[1].missingEvidence > 0)
+		assert.is_false(bad.steps[2].legal)
+		assert.matches("corrupted", table.concat(bad.steps[2].reasons, "; "))
+		assert.is_false(bad.costKnown)
+		assert.is_false(bad.totalCost.known)
+		assert.is_nil(bad.totalCost.amount)
+		assert.matches("not legal or supported", table.concat(bad.costUnknownReasons, "; "))
+		assertNoProbabilityFields(bad)
+
+		local invalidRune = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = "Not A Real Rune", socket = 1 } },
+			prices = { ["Fur Plate"] = 1, ["Not A Real Rune"] = 1 },
+		})
+		assert.is_false(invalidRune.steps[1].legal)
+		assert.is_true(invalidRune.steps[1].supported)
+		assert.matches("not valid", table.concat(invalidRune.steps[1].reasons, "; "))
+		assert.is_false(invalidRune.costKnown)
+		assertNoProbabilityFields(invalidRune)
+	end)
+
+	it("keeps unknown prices and unknown material quantities unknown in quotes", function()
+		local discovered = Crafting.Actions(build, { raw = HYBRID_RAW })
+		local runeName = findAction(discovered.actions, "rune").choices.runes[1].name
+
+		local missingBase = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = runeName, socket = 1 } },
+			prices = { [runeName] = { amount = 3, currency = "exalted" } },
+			currency = "exalted",
+		})
+		assert.is_false(missingBase.costKnown)
+		assert.is_false(missingBase.costPerAttempt.known)
+		assert.is_nil(missingBase.costPerAttempt.amount)
+		assert.is_false(missingBase.totalCost.known)
+		assert.is_nil(missingBase.totalCost.amount)
+		assert.matches("no price for base", table.concat(missingBase.costUnknownReasons, "; "))
+
+		local unknownMaterialPrice = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = runeName, socket = 1 } },
+			prices = {
+				["Fur Plate"] = { amount = 2, currency = "exalted" },
+				[runeName] = { known = false, currency = "exalted", reason = "no listing" },
+			},
+			currency = "exalted",
+		})
+		assert.is_false(unknownMaterialPrice.costKnown)
+		assert.is_nil(unknownMaterialPrice.totalCost.amount)
+		assert.matches("no listing", table.concat(unknownMaterialPrice.costUnknownReasons, "; "))
+
+		local unknownQuantity = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "quality", targetQuality = 20 } },
+			prices = {
+				["Fur Plate"] = { amount = 2, currency = "exalted" },
+				["Armourer's Scrap"] = { amount = 1, currency = "exalted" },
+			},
+			currency = "exalted",
+		})
+		assert.is_true(unknownQuantity.steps[1].legal)
+		assert.is_false(unknownQuantity.steps[1].materials[1].quantityKnown)
+		assert.is_nil(unknownQuantity.steps[1].materials[1].quantity)
+		assert.is_false(unknownQuantity.steps[1].costKnown)
+		assert.is_false(unknownQuantity.costKnown)
+		assert.is_nil(unknownQuantity.totalCost.amount)
+		assert.matches("quantity is unknown", table.concat(unknownQuantity.costUnknownReasons, "; "))
+		assertNoProbabilityFields(unknownQuantity)
+
+		local explicitZero = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = runeName, socket = 1 } },
+			prices = { ["Fur Plate"] = 0, [runeName] = 0 },
+		})
+		assert.is_true(explicitZero.costKnown)
+		assert.are.equal(0, explicitZero.totalCost.amount)
+	end)
+
+	it("compares buy prices only in the same currency or through observed conversion rates", function()
+		local discovered = Crafting.Actions(build, { raw = HYBRID_RAW })
+		local runeName = findAction(discovered.actions, "rune").choices.runes[1].name
+		local baseRequest = {
+			raw = HYBRID_RAW,
+			route = { { id = "rune", rune = runeName, socket = 1 } },
+			prices = {
+				["Fur Plate"] = { amount = 2, currency = "exalted" },
+				[runeName] = { amount = 3, currency = "exalted" },
+			},
+			currency = "exalted",
+		}
+		local function quote(extra)
+			local request = { }
+			for key, value in pairs(baseRequest) do request[key] = value end
+			for key, value in pairs(extra or { }) do request[key] = value end
+			return Crafting.Quote(build, request)
+		end
+		local one = quote()
+		assert.are.equal(1, one.attempts)
+		assert.are.equal(5, one.totalCost.amount)
+		assert.is_false(one.buyComparison.comparable)
+		assert.is_nil(one.buyComparison.cheaper)
+		assert.matches("no buy price supplied", table.concat(one.buyComparison.reasons, "; "))
+
+		local retried = quote({ retries = 4 })
+		assert.are.equal(4, retried.attempts)
+		assert.are.equal(5, retried.costPerAttempt.amount)
+		assert.are.equal(20, retried.totalCost.amount)
+
+		local buyCheaper = quote({ attempts = 1, buyPrice = { amount = 4, currency = "exalted" } })
+		assert.is_true(buyCheaper.buyComparison.comparable)
+		assert.are.equal("buy", buyCheaper.buyComparison.cheaper)
+		assert.is_true(buyCheaper.buyComparison.buy)
+		assert.is_false(buyCheaper.buyComparison.craft)
+		assert.is_true(buyCheaper.buyComparison.buyCheaper)
+		assert.is_false(buyCheaper.buyComparison.craftingCheaper)
+		assert.are.equal(1, buyCheaper.buyComparison.difference)
+
+		local mixed = quote({ buyPrice = { amount = 12, currency = "chaos" } })
+		assert.is_true(mixed.costKnown)
+		assert.is_false(mixed.buyComparison.comparable)
+		assert.is_nil(mixed.buyComparison.cheaper)
+		assert.is_nil(mixed.buyComparison.buyCheaper)
+		assert.matches("no observed conversion rate", table.concat(mixed.buyComparison.reasons, "; "))
+
+		local converted = quote({
+			buyPrice = { amount = 12, currency = "chaos" },
+			currencyRates = { { from = "exalted", to = "chaos", rate = 2, source = "fixture", observedAt = 1700000000 } },
+		})
+		assert.is_true(converted.buyComparison.comparable)
+		assert.are.equal("craft", converted.buyComparison.cheaper)
+		assert.are.equal("chaos", converted.buyComparison.currency)
+		assert.are.equal(10, converted.buyComparison.costAmount)
+		assert.are.equal(-2, converted.buyComparison.difference)
+		assert.are.equal(1, #converted.buyComparison.conversions)
+		assert.are.equal("fixture", converted.buyComparison.conversions[1].source)
+		assert.are.equal(1, #converted.conversionProvenance)
+		assert.are.equal("fixture", converted.conversionProvenance[1].source)
+
+		local unknownBuy = quote({ buyPrice = { known = false, reason = "no market price" } })
+		assert.is_false(unknownBuy.buyComparison.comparable)
+		assert.is_nil(unknownBuy.buyComparison.cheaper)
+		assert.matches("no market price", table.concat(unknownBuy.buyComparison.reasons, "; "))
+		assertNoProbabilityFields(converted)
+	end)
+
+	it("evaluates caller-supplied outcome items through PoB and reports invalid outcomes per row", function()
+		local RING_A = "Rarity: RARE\nDispatch Ring A\nGold Ring\nImplicits: 0\n+80 to maximum Life"
+		local RING_B = "Rarity: RARE\nDispatch Ring B\nGold Ring\nImplicits: 0\n+150 to maximum Life\n+30% to Fire Resistance"
+		local baseRing = "Rarity: RARE\nQuote Ring\nGold Ring\nItem Level: 80\n--------\n+50 to maximum Life"
+		local quote = Crafting.Quote(build, {
+			raw = baseRing,
+			slot = "Ring 1",
+			route = { { id = "quality", targetQuality = 20 } },
+			prices = { ["Gold Ring"] = 1, ["Armourer's Scrap"] = 1 },
+			outcomes = { RING_A, { raw = RING_B }, "this is not an item" },
+			stat = "Life",
+		})
+		assert.are.equal(3, #quote.outcomes)
+		local first, second, third = quote.outcomes[1], quote.outcomes[2], quote.outcomes[3]
+		assert.is_true(first.valid)
+		assert.is_true(first.evaluated)
+		assert.are.equal("Ring 1", first.slot)
+		assert.are.equal("Life", first.stat)
+		assert.is_number(first.value)
+		assert.is_number(first.delta)
+		assert.is_true(math.abs(first.delta - (first.value - quote.outcomeEvaluation.base)) < 1e-6)
+		assert.are.equal(first.value, first.metrics.Life)
+		assert.are.equal(first.delta, first.deltas.Life)
+		assert.is_table(first.status)
+		assert.is_table(first.item)
+		assert.is_true(second.valid)
+		assert.is_true(second.evaluated)
+		assert.is_true(second.value > first.value)
+		assert.is_true(second.delta > first.delta)
+		assert.is_false(third.valid)
+		assert.is_false(third.evaluated)
+		assert.is_string(third.error)
+		assert.is_true(#third.error > 0)
+		assert.are.equal("invalid", third.status.validity)
+		assert.are.equal(2, quote.outcomeEvaluation.evaluated)
+		assert.are.equal(1, quote.outcomeEvaluation.invalid)
+		assert.are.equal(3, quote.outcomeEvaluation.total)
+		assert.is_true(quote.outcomeEvaluation.hypothetical)
+		assert.is_table(quote.outcomeEvaluation.scenario)
+		assertNoProbabilityFields(quote)
+	end)
+
+	it("accepts a fresh base selector and prices currencies for the supplied route", function()
+		local quote = Crafting.Quote(build, {
+			base = "Gold Ring",
+			itemLevel = 80,
+			route = { { id = "transmute" } },
+			prices = {
+				["Gold Ring"] = { amount = 1.5, currency = "exalted" },
+				["Orb of Transmutation"] = { amount = 0.5, currency = "exalted" },
+			},
+			currency = "exalted",
+			attempts = 2,
+			buyPrice = { amount = 3, currency = "exalted" },
+		})
+		assert.are.equal("Gold Ring", quote.item.base)
+		assert.are.equal("NORMAL", quote.item.rarity)
+		assert.are.equal(80, quote.item.itemLevel)
+		assert.is_true(quote.steps[1].legal)
+		assert.is_true(quote.steps[1].supported)
+		assert.are.equal("Orb of Transmutation", quote.steps[1].materials[1].name)
+		assert.is_true(quote.steps[1].materials[1].quantityKnown)
+		assert.is_true(quote.costKnown)
+		assert.are.equal(2, quote.costPerAttempt.amount)
+		assert.are.equal(4, quote.totalCost.amount)
+		assert.is_true(quote.buyComparison.comparable)
+		assert.are.equal("buy", quote.buyComparison.cheaper)
+		assert.is_true(quote.buyComparison.buyCheaper)
+		assertNoProbabilityFields(quote)
+
+		local sequential = Crafting.Quote(build, {
+			base = "Gold Ring",
+			itemLevel = 80,
+			route = { { id = "transmute" }, { id = "regal" } },
+			prices = {
+				["Gold Ring"] = 1,
+				["Orb of Transmutation"] = 1,
+				["Regal Orb"] = 1,
+			},
+			currency = "exalted",
+		})
+		assert.is_true(sequential.steps[1].legal)
+		assert.is_true(sequential.steps[2].legal)
+		assert.is_true(sequential.costKnown)
+		assert.are.equal(3, sequential.costPerAttempt.amount)
+		assertNoProbabilityFields(sequential)
+	end)
+
+	it("prices omen and currency materials in lightweight quotes", function()
+		local quote = Crafting.Quote(build, {
+			raw = HYBRID_RAW,
+			route = { { id = "sanctify", multipliers = { 0.8 } } },
+			prices = {
+				["Fur Plate"] = { amount = 1, currency = "exalted" },
+				["Omen of Sanctification"] = { amount = 2, currency = "exalted" },
+				["Divine Orb"] = { amount = 5, currency = "exalted" },
+			},
+			currency = "exalted",
+			attempts = 2,
+		})
+		assert.is_true(quote.route.valid)
+		assert.is_true(quote.steps[1].legal)
+		local names = { }
+		for _, material in ipairs(quote.steps[1].materials) do names[material.name] = true end
+		assert.is_true(names["Omen of Sanctification"])
+		assert.is_true(names["Divine Orb"])
+		assert.is_true(quote.costKnown)
+		assert.are.equal(8, quote.costPerAttempt.amount)
+		assert.are.equal(16, quote.totalCost.amount)
+		assertNoProbabilityFields(quote)
 	end)
 end)

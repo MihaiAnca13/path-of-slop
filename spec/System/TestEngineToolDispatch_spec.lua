@@ -50,6 +50,7 @@ describe("Engine assistant tool dispatch", function()
 			{ cmd = "craft.actions", raw = PLATE },
 			{ cmd = "craft.simulate", raw = PLATE, action = "quality" },
 			{ cmd = "craft.plan", raw = PLATE, plan = { { action = "quality" } }, target = { quality = 20 }, prices = { ["Armourer's Scrap"] = 0.5 } },
+			{ cmd = "craft.quote", raw = PLATE, route = { { action = "quality", targetQuality = 20 } }, prices = { ["Fur Plate"] = 1, ["Armourer's Scrap"] = 0.5 }, attempts = 2 },
 			{ cmd = "craft.transitions", raw = PLATE, maxStates = 4, maxDepth = 1 },
 			{ cmd = "craft.routes", raw = PLATE, target = { quality = 20 }, maxSteps = 1, prices = { ["Armourer's Scrap"] = 1 } },
 			{ cmd = "item.observe", previous = PLATE, raw = PLATE:gsub("Quality: 0", "Quality: 20") },

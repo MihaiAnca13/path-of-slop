@@ -126,9 +126,9 @@
 --   trade.build  { slot | item | raw, ... } -> { query, url, filters, ... }   trade search builder; see Ext/Engine/Trade.lua
 --   trade.simulate { slot?, listings, ... } -> { rows, base, ... }   pasted listings calculated in the slot
 --   craft.help   { slot | raw | item, ... } -> { analysis, steps, outcomes, buyInstead }   crafting helper; see Ext/Engine/Craft.lua
---   item.inspect / craft.actions / craft.simulate / craft.plan / craft.transitions / craft.routes / item.observe
---                                           structured item inspection, crafting actions, simulation, plans, state graph,
---                                           routes and observation reconciliation; see Ext/Engine/Crafting.lua
+--   item.inspect / craft.actions / craft.simulate / craft.plan / craft.quote / craft.transitions / craft.routes / item.observe
+--                                           structured item inspection, crafting actions, simulation, plans, lightweight route quotes,
+--                                           state graph, routes and observation reconciliation; see Ext/Engine/Crafting.lua
 --   capabilities                            -> { engineVersion, gameVersion, dataRevision, commands, metrics, dataSources, limits }
 --   build.inspect / data.search / metrics.list / metrics.values / stat.explain / checks.inspect / rank.candidates
 --                                           core inspection, discovery, metrics, breakdowns, checks and ranking; see Ext/Engine/Inspect.lua
@@ -871,6 +871,11 @@ end
 handlers["craft.plan"] = function(request)
 	requireBuild()
 	return Crafting.Plan(build, request)
+end
+
+handlers["craft.quote"] = function(request)
+	requireBuild()
+	return Crafting.Quote(build, request)
 end
 
 handlers["craft.transitions"] = function(request)

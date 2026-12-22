@@ -926,6 +926,24 @@ describe("Engine inspect", function()
 		hasUnsupported("craft.simulate", "transmute")
 		hasUnsupported("craft.simulate", "essence")
 
+		local craftQuote = schemas["craft.quote"]
+		assert.is_table(craftQuote)
+		local quoteProps = craftQuote.schema.properties
+		for _, key in ipairs({ "base", "route", "steps", "prices", "basePrice", "attempts", "retries", "buy", "buyPrice", "outcomes", "stat", "currencyRates", "observedRates" }) do
+			assert.is_table(quoteProps[key], "craft.quote request missing " .. key)
+		end
+		assert.is_table(craftQuote.response.properties.costPerAttempt)
+		assert.is_table(craftQuote.response.properties.totalCost)
+		assert.is_table(craftQuote.response.properties.buyComparison)
+		assert.is_table(craftQuote.response.properties.outcomes)
+		assert.is_table(craftQuote.response.properties.guaranteeNote)
+		assert.is_nil(craftQuote.response.properties.successProbability)
+		assert.is_nil(craftQuote.response.properties.expectedCost)
+		assert.is_nil(craftQuote.response.properties.percentiles)
+		hasUnsupported("craft.quote", "probabilities")
+		hasUnsupported("craft.quote", "unknown price")
+		hasUnsupported("craft.quote", "guarantee")
+
 		local tradeSim = properties("trade.simulate")
 		assert.is_table(tradeSim.listings.anyOf)
 		assert.is_table(tradeSim.constraints.properties.minLife)

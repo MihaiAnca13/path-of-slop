@@ -253,7 +253,7 @@ What it does today:
     state, return per-state `stateConstraints` and accept `constraintAggregation` (`all` default, `average` or `any`),
     keeping weighted objective values separate from constraint satisfaction; listing simulation handles typed prices,
     currency-aware budgets with observed-rate provenance and unknown affordability. Crafting tools (`inspect_item`,
-    `get_crafting_actions`, `simulate_craft`, `evaluate_crafting_plan`, `get_craft_transitions`,
+    `get_crafting_actions`, `simulate_craft`, `evaluate_crafting_plan`, `quote_crafting_route`, `get_craft_transitions`,
     `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits, rune socketing,
     Anoint recipes, catalyst/socket property edits and unique runeforging base transforms are verified from repo data;
     basic currency orbs (transmute, alter, augment, regal, exalt, chaos, annul), fracture, sanctify, desecration,
@@ -263,7 +263,14 @@ What it does today:
     status/coverage, cost statistics, truncation scoped to each state/action distribution, spend distributions and
     separate resale/salvage estimates; item status keeps proven invalidity distinct from uncertainty and checks
     reachability from a stated starting state, and observation reconciliation from pasted/listing item text keeps
-    observed changes separate from predicted ones. Trade/market tools build/edit queries, search/fetch listings and
+    observed changes separate from predicted ones. Lightweight caller-driven quotes (`quote_crafting_route` /
+    `craft.quote`) validate a caller-supplied route's steps, price bases/currencies/omens/materials, report one-attempt
+    and specified-attempt total costs, compare total cost with a supplied buy price only when currencies are comparable
+    (otherwise `comparable=false`, `cheaper=null` with reasons), and evaluate supplied outcome items through PoB with
+    values/deltas/status. They report no success probabilities, expected cost per success, percentiles, spend
+    distributions or expected-success estimates; unknown prices and unknown material quantities stay unknown
+    (`costKnown=false`/`unknownReasons`), specified attempts only cost those attempts and guarantee no outcome, and no
+    route search, policy or workflow is prescribed. Trade/market tools build/edit queries, search/fetch listings and
     prices, and simulate listings; pasted/cached data works offline, live requests use HTTPS on official hosts only,
     and prices include a league-aware poe.ninja exchange adapter (`verifyLeague` defaults to true), legacy
     currencyoverview/itemoverview feed adaptation and caller-supplied sources. Caller auth headers/tokens or the saved
@@ -924,6 +931,11 @@ is kept for a tree that comes without them.
   report partial/truncated coverage with omitted probability scoped per state/action distribution, sampling error,
   spend distributions/budget success using supplied costs and attempts (spend DP truncates at `maxSpendStates`/
   attempt caps with tail mass reported separately), and resale/salvage estimates separate from material costs.
+  Lightweight caller-driven quotes (`craft.quote` / `quote_crafting_route`) validate supplied steps, price bases and
+  materials with typed prices/observed rates, report one-attempt and N-attempt costs, compare total cost with a
+  supplied buy price only when currencies are comparable, and evaluate supplied outcome items through PoB; they
+  report no probabilities/expected-success estimates/percentiles/spend distributions, keep unknown prices and
+  unknown material quantities unknown, and state that N attempts cost N attempts without guaranteeing any outcome.
   Item status keeps uncertainty separate from proven invalidity, and reachability depends on the stated starting
   state (an owned corrupted/fractured item is reachable as-is but may be unmodifiable); observation reconciliation
   uses pasted/listing item text and keeps observed changes separate from predicted ones. Ranking tools, listing

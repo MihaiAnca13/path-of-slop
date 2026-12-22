@@ -450,6 +450,37 @@ fn tool_definitions() -> Vec<Value> {
             "maxDurationMs": { "type": "number" }, "timeoutMs": { "type": "number" },
             "snapshot": snap()
         })), currency_props()), &["plan"]),
+        tool("quote_crafting_route", "Lightweight caller-driven crafting quote for a caller-supplied route/steps: validates each step's legality/support with reasons/evidence, prices bases/currencies/omens/materials with typed prices and observed conversion rates, reports one-attempt cost and the total cost of the caller-specified attempts (attempts/retries, default 1), compares total attempt cost against a caller-supplied buy/buyPrice only when currencies are comparable (otherwise comparable=false and cheaper=null with reasons), and evaluates caller-supplied outcome items through PoB in the target slot with values/deltas/status. No success probabilities, expected cost per success, percentiles, spend distributions or expected-success estimates are reported; unknown prices or unknown material quantities stay unknown (costKnown=false with unknownReasons); N attempts only cost N attempts and guarantee no outcome; no automatic route search, policy search or prescribed workflow.", merge_props(merge_props(item_selector_props(false), json!({
+            "text": { "type": "string", "description": "Alias of raw item text" },
+            "item": { "anyOf": [{ "type": "string" }, { "type": "object" }] },
+            "base": { "anyOf": [{ "type": "string" }, { "type": "object" }], "description": "Fresh base selector: base name or { name|base|baseName, rarity?, itemLevel?, quality? }" },
+            "baseName": { "type": "string" }, "baseType": { "type": "string" },
+            "rarity": { "type": "string", "enum": ["NORMAL", "MAGIC", "RARE"] },
+            "itemLevel": { "type": "number" }, "baseQuality": { "type": "number" },
+            "startingState": { "type": "string", "enum": ["fresh", "fresh_base", "owned", "current", "item", "as_is"] },
+            "initialState": { "description": "Starting state name, raw item text or observed item reference", "anyOf": [{ "type": "string" }, { "type": "object" }] },
+            "from": { "type": "string" },
+            "observed": { "description": "Observed/confirmed item state or raw text", "anyOf": [{ "type": "string" }, { "type": "object" }] },
+            "route": { "type": ["array", "object"], "description": "Caller-supplied route: array of action steps, a single action, or { steps, basePrice?, prices?, attempts?, options? }" },
+            "steps": { "type": "array", "items": { "type": "object" }, "description": "Alias of route steps" },
+            "prices": prices_prop(), "basePrice": {}, "baseCost": {}, "baseItemCost": {},
+            "attempts": { "type": "number", "minimum": 1, "description": "Number of attempts priced (default 1); alias retries" },
+            "retries": { "type": "number", "minimum": 1, "description": "Alias of attempts: total attempts priced" },
+            "buy": {}, "buyPrice": {}, "buyCost": {},
+            "outcomes": { "type": "array", "description": "Caller-supplied possible outcome items (raw text or item references) evaluated through PoB in the target slot" },
+            "stat": { "type": "string", "description": "Calculated stat for outcome evaluation, default CombinedDPS" },
+            "metric": { "type": "string", "description": "Alias of stat" }
+        })), merge_props(json!({
+            "options": { "type": "object" }, "side": { "type": "string", "enum": ["Prefix", "Suffix"] },
+            "rune": { "type": "string" }, "runeName": { "type": "string" }, "socket": { "type": "number" },
+            "quality": { "type": "number" }, "targetQuality": { "type": "number" },
+            "essence": { "type": "string" }, "essenceName": { "type": "string" },
+            "node": { "type": "string" }, "nodeId": { "type": "string" }, "notable": { "type": "string" },
+            "notableId": { "type": "string" }, "notableName": { "type": "string" },
+            "allocates": { "type": "string" }, "enchantSlot": { "type": "number" }, "anointSlot": { "type": "number" },
+            "rolls": {}, "samples": { "type": "number" }, "seed": { "type": "number" }, "maxOutcomes": { "type": "number" },
+            "material": {}, "snapshot": snap()
+        }), currency_props())), &[]),
         tool("build_trade_query", "Turn explicit criteria, a similar item or build-derived stat weights into inspectable, editable Path of Exile 2 trade filters and URL. Supports criteria (league/status/name/type/category/rarity/ilvl/defences/stats/price), similar modes (all/any/weighted), statWeights, filterEdits and query ids. Does not perform live searches.", json!({
             "slot": { "type": "string" }, "raw": { "type": "string" }, "text": { "type": "string" }, "item": { "anyOf": [{ "type": "string" }, { "type": "object" }] },
             "league": { "type": "string" }, "maxPrice": { "type": "number" }, "currency": { "type": "string" },
@@ -970,7 +1001,7 @@ const EXPERIMENT_COMMANDS: &[&str] = &[
     "combat.get", "combat.set", "uptime.set", "uptime.plan", "uptime.run", "uptime.combine",
     "character.info", "character.apply", "links.match", "gc", "mem",
     "capabilities", "build.inspect", "data.search", "metrics.list", "metrics.values", "stat.explain", "checks.inspect", "rank.candidates",
-    "item.inspect", "craft.actions", "craft.simulate", "craft.plan", "craft.transitions", "craft.routes", "item.observe",
+    "item.inspect", "craft.actions", "craft.simulate", "craft.plan", "craft.quote", "craft.transitions", "craft.routes", "item.observe",
     "trade.listings", "resources.owned",
     "analysis.sensitivity", "analysis.breakpoints", "analysis.search", "analysis.replay",
     "analysis.encounter", "analysis.uncertainty",
@@ -5838,6 +5869,7 @@ fn call_tool(shared: &Shared, name: &str, args: &Value) -> Result<Value, String>
             record_craft_outcome_best_effort("evaluate_crafting_plan", args, &value);
             value
         }),
+        "quote_crafting_route" => engine_call(shared, args, "craft.quote"),
         "build_trade_query" | "build_trade_search" => engine_call(shared, args, "trade.build"),
         "search_trade" => crate::market::search_trade(shared, args),
         "fetch_listings" => crate::market::fetch_listings(shared, args),
@@ -6177,7 +6209,7 @@ mod tests {
             "get_open_build", "get_capabilities", "get_build", "pull_character", "get_checks", "search_game_data",
             "get_metrics", "explain_stat", "get_combat_settings", "experiment", "create_snapshot", "evaluate_changes",
             "evaluate_many", "compare_snapshots", "rank_candidates", "list_setups", "save_setup", "apply_changes",
-            "inspect_item", "get_crafting_actions", "simulate_craft", "evaluate_crafting_plan", "build_trade_query",
+            "inspect_item", "get_crafting_actions", "simulate_craft", "evaluate_crafting_plan", "quote_crafting_route", "build_trade_query",
             "search_trade", "fetch_listings", "simulate_listings", "get_market_prices", "get_owned_resources",
             "measure_sensitivity", "find_breakpoints", "search_changes",
             "get_craft_transitions", "search_crafting_routes", "observe_item_change", "simulate_encounter",
@@ -6303,6 +6335,14 @@ mod tests {
         let plan = schema_of("evaluate_crafting_plan");
         for key in ["node", "notable", "enchantSlot"] {
             assert!(plan["properties"].get(key).is_some(), "evaluate_crafting_plan missing {key}");
+        }
+        let quote = schema_of("quote_crafting_route");
+        for key in ["base", "route", "steps", "prices", "basePrice", "attempts", "retries", "buy", "buyPrice", "outcomes", "stat", "currencyRates", "rates"] {
+            assert!(quote["properties"].get(key).is_some(), "quote_crafting_route missing {key}");
+        }
+        let quote_description = description("quote_crafting_route");
+        for phrase in ["No success probabilities", "guarantee no outcome", "comparable=false", "cheaper=null", "unknown"] {
+            assert!(quote_description.contains(phrase), "quote_crafting_route description missing {phrase}");
         }
         for tool_name in ["measure_sensitivity", "find_breakpoints"] {
             for key in ["maxDurationMs", "timeoutMs", "settings", "values"] {

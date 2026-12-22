@@ -34,7 +34,13 @@ the handoff instructions.
   spawn-weight or uniform model odds (explicitly not verified in-game odds); hypothetical essence experiment;
   corruption remains unsupported with its missing evidence; legal transitions, supplied action-sequence
   evaluation, outcome enumeration/sampling, reset/base costs, spend distributions, truncation bounds and
-  currency/observed-rate provenance; item uncertainty separate from proven illegality and starting-state
+  currency/observed-rate provenance; lightweight caller-driven route quotes (`craft.quote` /
+  `quote_crafting_route`) validate supplied steps, price bases/currencies/omens/materials, report one-attempt and
+  specified-attempt total costs, compare total cost with a supplied buy price only when comparable (otherwise
+  `comparable=false`, `cheaper=null` with reasons), and evaluate supplied outcome items through PoB with
+  values/deltas/status; they report no success probabilities, expected cost per success, percentiles, spend
+  distributions or expected-success estimates, keep unknown prices/quantities unknown, and state that N attempts
+  cost N attempts and guarantee no outcome; item uncertainty separate from proven illegality and starting-state
   reachability; text item observation reconciliation separate from predicted changes.
 - **Supplied packages:** caller-supplied raw/owned/listing/crafting-outcome items and coordinated
   item/tree/gem/config changes evaluated together with legality/requirements (base/slot, item level, affix
@@ -64,10 +70,10 @@ the handoff instructions.
 
 ## Checks
 
-- Rust: `cargo test -p path-of-slop -- --test-threads=1` — **143 passed, 1 ignored**; `cargo test -p pob-engine` — passed.
+- Rust: `cargo test -p path-of-slop -- --test-threads=1` — **105 passed, 1 ignored**; `cargo test -p pob-engine -p pob-tools -- --test-threads=1` — **59 passed**; `cargo check --workspace --all-targets` — passed.
 - Frontend: `npm run build` and `npm test` — **60 passed**.
-- Lua in Docker (one container at a time): Analysis/Crafting/Inspect plus Craft/Work, Planner/ToolDispatch/
-  TradeTools/Knowledge/Uptime — final results recorded after the latest fixes below.
+- Lua in Docker (one container at a time): Analysis/Crafting/Inspect/Craft/Work/Planner/ToolDispatch/TradeTools/
+  Knowledge/Uptime — **156 passed, 0 failures** (plus focused lightweight-quote omen-pricing test).
 
 ## Remaining concrete blockers and limits
 
@@ -87,7 +93,9 @@ rather than guessed.
     exact limits beyond repo socket-limit data remain partially modeled.
   - Essence remains a hypothetical experiment; add-affix probabilities remain a spawn-weight model; currency
     quality increments/quantity rules remain unmodeled. Spend DP truncates at `maxSpendStates`/attempt caps and
-    reports tail mass separately.
+    reports tail mass separately. Lightweight quotes (`craft.quote`) intentionally omit success probabilities,
+    expected cost per success, percentiles, spend distributions and expected-success estimates; unknown prices
+    and unknown material quantities stay unknown, and N priced attempts guarantee no outcome.
 - **Market:** Saved-login OAuth refresh/rotation is best-effort (a missing refresh token or unwritable
   Settings.xml returns authentication errors and keeps diagnostics redacted). Rate-limit state persists to a
   shared file across restarts, but live in-flight coordination remains process-local. Provider feeds without an

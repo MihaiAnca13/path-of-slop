@@ -7293,6 +7293,739 @@ function Crafting.Routes(build, request)
 	return routesResult
 end
 
+-- Lightweight caller-driven route quote -----------------------------------------------------------------------
+
+local function canonicalCraftActionId(id)
+	if id == "set_quality" or id == "quality_currency" then
+		return "quality"
+	elseif id == "socket_rune" then
+		return "rune"
+	elseif id == "apply_essence" then
+		return "essence"
+	elseif id == "add_random_affix" then
+		return "add_affix"
+	end
+	return id
+end
+
+local function quoteItemFromRequest(build, request)
+	local item, why = itemFromRequest(build, request)
+	if item then
+		return item
+	end
+	local selector = request.base or request.baseName or request.baseType
+	if selector == nil then
+		return nil, why
+	end
+	local baseName, rarity, itemLevel, quality
+	if type(selector) == "table" then
+		baseName = selector.name or selector.base or selector.baseName or selector.type or selector.baseType
+		rarity = selector.rarity or request.rarity
+		itemLevel = selector.itemLevel or request.itemLevel
+		quality = selector.quality or request.baseQuality
+	elseif type(selector) == "string" then
+		baseName = selector
+		rarity = request.rarity
+		itemLevel = request.itemLevel
+		quality = request.baseQuality
+	else
+		return nil, "fresh base selector must be a base name or an object with name/base/baseName"
+	end
+	if type(baseName) ~= "string" or baseName == "" then
+		return nil, "fresh base selector needs a base name"
+	end
+	rarity = tostring(rarity or "NORMAL"):upper()
+	if rarity ~= "NORMAL" and rarity ~= "MAGIC" and rarity ~= "RARE" then
+		return nil, "fresh base rarity must be NORMAL, MAGIC or RARE"
+	end
+	local lines = { "Rarity: " .. rarity, baseName }
+	if rarity ~= "NORMAL" then
+		t_insert(lines, baseName)
+	end
+	if itemLevel ~= nil then
+		t_insert(lines, "Item Level: " .. tostring(itemLevel))
+	end
+	if quality ~= nil then
+		t_insert(lines, "Quality: " .. tostring(quality))
+	end
+	t_insert(lines, "--------")
+	local parsed, parseWhy = parseItem(table.concat(lines, "\n"))
+	if not parsed then
+		return nil, parseWhy or ("PoB can't read fresh base '" .. baseName .. "'")
+	end
+	return parsed
+end
+
+local function quoteBasePrice(item, request, routeMeta, ctx)
+	local explicit = request.basePrice or request.baseCost or request.baseItemCost
+		or (routeMeta and (routeMeta.basePrice or routeMeta.baseCost or routeMeta.baseItemCost))
+	if explicit ~= nil then
+		local price = parsePriceValue(explicit, ctx.defaultCurrency, "base price")
+		price.sourceKey = "basePrice"
+		return price, item.baseName or item.name or "base"
+	end
+	local prices = ctx.prices
+	if type(prices) == "table" then
+		local keys = { }
+		local function add(key)
+			if type(key) == "string" and key ~= "" then
+				t_insert(keys, key)
+			end
+		end
+		add(item.name)
+		add(item.title)
+		add(item.baseName)
+		if type(request.base) == "string" then
+			add(request.base)
+		elseif type(request.base) == "table" then
+			add(request.base.name or request.base.base or request.base.baseName or request.base.type or request.base.baseType)
+		end
+		add(request.baseName)
+		add(request.baseType)
+		add("base")
+		add("baseItem")
+		local seen = { }
+		for _, key in ipairs(keys) do
+			if not seen[key] and prices[key] ~= nil then
+				seen[key] = true
+				local price = parsePriceValue(prices[key], ctx.defaultCurrency, "price for '" .. tostring(key) .. "'")
+				price.sourceKey = tostring(key)
+				return price, item.baseName or key
+			end
+		end
+	end
+	return {
+		known = false,
+		currency = ctx.defaultCurrency,
+		reason = ("no price for base %s"):format(tostring(item.baseName or item.name or "base")),
+	}, item.baseName or item.name or "base"
+end
+
+local function publicPrice(price)
+	if not price then
+		return nil
+	end
+	return {
+		known = price.known ~= false,
+		amount = price.known ~= false and price.amount or nil,
+		currency = price.currency,
+		sourceKey = price.sourceKey,
+		reason = price.reason,
+	}
+end
+
+local function quoteStepCost(build, item, spec, options, ctx)
+	local materials = materialsForAction(build, item, spec, options)
+	local cost = newCostRecord()
+	local pricedMaterials = { }
+	if spec.cost ~= nil then
+		local price = priceFor(ctx.prices, spec, nil, ctx)
+		cost = mergeCostRecords(cost, costFromPrice(price))
+		for _, entry in ipairs(materials) do
+			local priced = copyTableShallow(entry)
+			priced.price = nil
+			t_insert(pricedMaterials, priced)
+		end
+		return cost, materials, pricedMaterials, publicPrice(price)
+	end
+	local seenReasons = { }
+	local allowSpecFallback = not (spec.id == "anoint" or #materials > 1)
+	for _, entry in ipairs(materials) do
+		local priced = copyTableShallow(entry)
+		local quantity = entry.quantity
+		local quantityKnown = entry.quantityKnown ~= false and type(quantity) == "number" and quantity > 0
+		if not quantityKnown then
+			cost.known = false
+			local reason = entry.reason or ("material '%s' quantity is unknown; cost cannot be determined"):format(tostring(entry.name or "material"))
+			addUniqueEntry(cost.unknownReasons, seenReasons, reason, tostring(reason))
+			priced.price = {
+				known = false,
+				currency = ctx.defaultCurrency,
+				reason = reason,
+			}
+		else
+			local price = priceFor(ctx.prices, spec, entry.name, ctx, allowSpecFallback)
+			local priceCost = costFromPrice(price)
+			if price.known ~= false and quantity ~= 1 then
+				local scaled = newCostRecord()
+				addCostAmount(scaled, price.amount * quantity, price.currency)
+				priceCost = scaled
+			end
+			cost = mergeCostRecords(cost, priceCost)
+			priced.price = publicPrice(price)
+			if priced.price and priced.price.amount ~= nil and quantity ~= 1 then
+				priced.lineAmount = price.amount * quantity
+				priced.lineCurrency = price.currency
+			end
+		end
+		t_insert(pricedMaterials, priced)
+	end
+	return cost, materials, pricedMaterials, nil
+end
+
+local function quoteValidateStep(build, item, spec, options)
+	local canonical = canonicalCraftActionId(spec.id)
+	local inspected = inspectItem(item)
+	local actions = discoverActions(build, item, inspected, false)
+	local action
+	for _, entry in ipairs(actions) do
+		if entry.id == canonical or entry.id == spec.id then
+			action = entry
+			break
+		end
+	end
+	local reasons = { }
+	local function addReason(reason)
+		if type(reason) == "string" and reason ~= "" then
+			t_insert(reasons, reason)
+		end
+	end
+	local missingEvidence = jsonArray({ })
+	if action and action.missingEvidence ~= nil then
+		if type(action.missingEvidence) == "table" then
+			missingEvidence = action.missingEvidence
+		else
+			missingEvidence = jsonArray({ tostring(action.missingEvidence) })
+		end
+	end
+	local public = {
+		id = spec.id,
+		canonicalId = canonical,
+		name = action and action.name or nil,
+		kind = action and action.kind or nil,
+		legal = false,
+		supported = false,
+		ruleStatus = action and action.ruleStatus or "unsupported",
+		evidence = action and action.evidence or jsonArray({ }),
+		missingEvidence = missingEvidence,
+		reasons = jsonArray(reasons),
+		materials = jsonArray({ }),
+		deterministic = false,
+		stateAdvanced = false,
+	}
+	local simulation = nil
+	local nextItem = nil
+	if not action then
+		addReason(("unknown or unsupported crafting action '%s'"):format(tostring(spec.id or "?")))
+		public.supported = false
+		public.ruleStatus = "unsupported"
+	else
+		public.supported = action.supported ~= false and action.ruleStatus ~= "unsupported"
+		if not public.supported then
+			public.ruleStatus = action.ruleStatus or "unsupported"
+			if action.reasons and #action.reasons > 0 then
+				for _, reason in ipairs(action.reasons) do addReason(reason) end
+			else
+				addReason(("action '%s' is unsupported"):format(tostring(action.id)))
+			end
+			for _, reason in ipairs(missingEvidence) do
+				if type(reason) == "string" then addReason(reason) end
+			end
+		elseif action.eligible == false then
+			for _, reason in ipairs(action.reasons or { }) do addReason(reason) end
+			if #reasons == 0 then
+				addReason(("action '%s' is not eligible on this item"):format(tostring(action.id)))
+			end
+		else
+			simulation = simulateItem(build, item, spec, options, 1)
+			if simulation.method == "unsupported" then
+				local simReasons = simulation.unsupported or { }
+				if #simReasons > 0 then
+					for _, reason in ipairs(simReasons) do addReason(reason) end
+				else
+					addReason(("action '%s' is not supported on this item"):format(tostring(action.id)))
+				end
+			else
+				public.legal = true
+				public.supported = true
+				public.ruleStatus = action.ruleStatus or public.ruleStatus
+				public.ruleVerified = action.ruleVerified
+				public.hypothetical = action.hypothetical
+				public.deterministic = simulation.deterministic and true or false
+				if simulation.outcomes and #simulation.outcomes >= 1 and simulation.outcomes[1]._item then
+					nextItem = simulation.outcomes[1]._item
+					public.stateAdvanced = true
+					public.stateBasis = public.deterministic and "deterministic_result" or "first_simulated_outcome"
+				end
+			end
+		end
+	end
+	public.reasons = jsonArray(reasons)
+	return public, nextItem, simulation
+end
+
+local function quoteParseOutcome(build, outcome)
+	if type(outcome) == "string" then
+		return parseItem(outcome)
+	end
+	if type(outcome) ~= "table" then
+		return nil, "outcome must be item text or an item reference"
+	end
+	if type(outcome.BuildRaw) == "function" and outcome.base then
+		return outcome
+	end
+	if outcome.raw ~= nil or outcome.text ~= nil or outcome.item ~= nil or outcome.id ~= nil or outcome.slot ~= nil then
+		return itemFromRequest(build, outcome)
+	end
+	return nil, "outcome needs raw/text item text or an item reference"
+end
+
+local function scaleQuoteMaterials(list, attempts)
+	local out = { }
+	for _, entry in ipairs(list or { }) do
+		local copy = copyTableShallow(entry)
+		if copy.quantityKnown == false or type(copy.quantity) ~= "number" then
+			copy.quantityKnown = false
+			copy.quantity = nil
+		else
+			copy.quantity = copy.quantity * attempts
+		end
+		if copy.price then
+			copy.price = copyTableShallow(copy.price)
+		end
+		t_insert(out, copy)
+	end
+	return jsonArray(out)
+end
+
+local function quoteCostObject(resolved, attemptsCount, materials, note)
+	return {
+		known = resolved.known and true or false,
+		amount = resolved.known and resolved.amount or nil,
+		currency = resolved.currency,
+		byCurrency = copyTableShallow(resolved.byCurrency or { }),
+		unknownReasons = jsonArray(resolved.unknownReasons or { }),
+		conversions = jsonArray(resolved.conversions or { }),
+		attempts = attemptsCount,
+		materials = materials or jsonArray({ }),
+		note = note,
+	}
+end
+
+function Crafting.Quote(build, request)
+	request = type(request) == "table" and request or { }
+	local item, why = quoteItemFromRequest(build, request)
+	if not item then
+		error(why or "no item or fresh base to quote", 0)
+	end
+	local routeSource = request.route
+	if routeSource == nil then routeSource = request.steps end
+	if routeSource == nil then routeSource = request.plan end
+	local routeMeta = nil
+	local rawSteps = nil
+	if type(routeSource) == "string" then
+		rawSteps = { routeSource }
+	elseif type(routeSource) == "table" then
+		if type(routeSource.steps) == "table" then
+			routeMeta = routeSource
+			rawSteps = routeSource.steps
+		elseif routeSource[1] ~= nil then
+			rawSteps = routeSource
+		elseif routeSource.action ~= nil or routeSource.id ~= nil then
+			routeMeta = routeSource
+			rawSteps = { routeSource }
+		else
+			rawSteps = { }
+		end
+	end
+	if not rawSteps or #rawSteps == 0 then
+		error("quote needs at least one route step (route/steps)", 0)
+	end
+	local specs = { }
+	for index, step in ipairs(rawSteps) do
+		if type(step) ~= "table" and type(step) ~= "string" then
+			error(("route step %d must be an action id or object"):format(index), 0)
+		end
+		t_insert(specs, actionSpec(step))
+	end
+	local attemptsRaw = request.attempts
+	if attemptsRaw == nil then attemptsRaw = request.retries end
+	if attemptsRaw == nil and routeMeta then
+		attemptsRaw = routeMeta.attempts or routeMeta.retries
+	end
+	if attemptsRaw == nil then attemptsRaw = 1 end
+	local attempts = tonumber(attemptsRaw)
+	if not isFiniteNumber(attempts) or attempts < 1 or attempts ~= m_floor(attempts) then
+		error("attempts/retries must be a positive integer", 0)
+	end
+	attempts = m_floor(attempts)
+	local ctx = costContext(request, routeMeta)
+	local options = copyTableShallow(type(request.options) == "table" and request.options or { })
+	if routeMeta and type(routeMeta.options) == "table" then
+		for key, value in pairs(routeMeta.options) do
+			if options[key] == nil then options[key] = value end
+		end
+	end
+	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "essence", "essenceName", "node", "nodeId", "notable", "notableId", "notableName", "allocates", "enchantSlot", "anointSlot", "modCount", "emotion", "emotionName", "catalyst", "catalystType", "maxQuality", "baseTypeId", "variantId", "variant", "variantName", "baseName", "material" }) do
+		if request[key] ~= nil and options[key] == nil then
+			options[key] = request[key]
+		end
+	end
+	local basePrice, baseName = quoteBasePrice(item, request, routeMeta, ctx)
+	local attemptCostRecord = costFromPrice(basePrice)
+	local baseMaterial = {
+		name = baseName,
+		quantity = 1,
+		quantityKnown = true,
+		role = "base",
+		price = publicPrice(basePrice),
+	}
+	local attemptMaterials = { baseMaterial }
+	local steps = { }
+	local currentItem = item
+	local routeValid = true
+	local warnings = { }
+	local multiOutcomeStep = nil
+	local seenRouteReasons = { }
+	for index, spec in ipairs(specs) do
+		if Work.Poll() then break end
+		local stepOptions = copyTableShallow(options)
+		if type(spec.options) == "table" then
+			for key, value in pairs(spec.options) do
+				if stepOptions[key] == nil then stepOptions[key] = value end
+			end
+		end
+		local step, nextItem = quoteValidateStep(build, currentItem, spec, stepOptions)
+		step.index = index
+		local stepCostRecord, _, pricedMaterials, actionCost = quoteStepCost(build, currentItem, spec, stepOptions, ctx)
+		step.materials = jsonArray(pricedMaterials)
+		if actionCost ~= nil then
+			step.actionCost = actionCost
+		end
+		if not step.legal then
+			routeValid = false
+			stepCostRecord.known = false
+			local reason = ("step %d (%s) is not legal or supported"):format(index, tostring(spec.id or "?"))
+			addUniqueEntry(stepCostRecord.unknownReasons, seenRouteReasons, reason, tostring(reason))
+		end
+		local stepResolved = resolveCostWithFallback(stepCostRecord, ctx.targetCurrency, ctx.rates)
+		step.costKnown = stepResolved.known and true or false
+		step.cost = stepResolved.known and stepResolved.amount or nil
+		step.currency = stepResolved.currency
+		step.costByCurrency = copyTableShallow(stepResolved.byCurrency or { })
+		step.costUnknownReasons = jsonArray(stepCostRecord.unknownReasons or { })
+		step.conversions = jsonArray(stepResolved.conversions or { })
+		if not step.legal and nextItem == nil then
+			step.stateAdvanced = false
+		end
+		if step.legal and not step.deterministic and index < #specs then
+			multiOutcomeStep = multiOutcomeStep or index
+		end
+		for _, entry in ipairs(pricedMaterials) do
+			local copy = copyTableShallow(entry)
+			copy.step = index
+			if copy.price then copy.price = copyTableShallow(copy.price) end
+			t_insert(attemptMaterials, copy)
+		end
+		attemptCostRecord = mergeCostRecords(attemptCostRecord, stepCostRecord)
+		if nextItem then
+			currentItem = nextItem
+		end
+		t_insert(steps, step)
+	end
+	if not routeValid then
+		t_insert(warnings, "the route contains illegal or unsupported steps; total cost is unknown")
+	end
+	if multiOutcomeStep then
+		t_insert(warnings, ("step %d has multiple possible outcomes; later steps were validated against a representative simulated outcome"):format(multiOutcomeStep))
+	end
+	if type(ctx.prices) ~= "table" then
+		t_insert(warnings, "no prices supplied; base and material costs are unknown")
+	end
+	local targetCurrency = ctx.targetCurrency
+	local resolvedAttempt = resolveCostWithFallback(attemptCostRecord, targetCurrency, ctx.rates)
+	local totalCostRecord = newCostRecord()
+	totalCostRecord.known = attemptCostRecord.known
+	for currency, amount in pairs(attemptCostRecord.byCurrency or { }) do
+		totalCostRecord.byCurrency[currency] = amount * attempts
+	end
+	local seenUnknown = { }
+	for _, reason in ipairs(attemptCostRecord.unknownReasons or { }) do
+		addUniqueEntry(totalCostRecord.unknownReasons, seenUnknown, reason, tostring(reason))
+	end
+	for _, conversion in ipairs(attemptCostRecord.conversions or { }) do
+		t_insert(totalCostRecord.conversions, copyTableShallow(conversion))
+	end
+	local resolvedTotal = resolveCostWithFallback(totalCostRecord, targetCurrency, ctx.rates)
+	local attemptNote = "Cost of one attempt: one base plus the supplied route's step materials. Unknown prices or quantities stay unknown."
+	local totalNote = ("Cost of %d attempt%s: %d repetition%s of the supplied route (base plus step materials each attempt). Paying for %d attempt%s does not guarantee any outcome."):format(
+		attempts, attempts == 1 and "" or "s", attempts, attempts == 1 and "" or "s", attempts, attempts == 1 and "" or "s")
+	local costPerAttempt = quoteCostObject(resolvedAttempt, 1, jsonArray(attemptMaterials), attemptNote)
+	local totalCost = quoteCostObject(resolvedTotal, attempts, scaleQuoteMaterials(attemptMaterials, attempts), totalNote)
+	local guaranteeNote = ("%d attempt%s only cost%s %d attempt%s; no outcome is guaranteed."):format(
+		attempts, attempts == 1 and "" or "s", attempts == 1 and "s" or "", attempts, attempts == 1 and "" or "s")
+
+	local buyRaw = request.buy
+	if buyRaw == nil then buyRaw = request.buyPrice end
+	if buyRaw == nil then buyRaw = request.buyCost end
+	if buyRaw == nil and routeMeta then
+		buyRaw = routeMeta.buy or routeMeta.buyPrice or routeMeta.buyCost
+	end
+	local buyComparison = {
+		supplied = buyRaw ~= nil,
+		costBasis = "total_attempt_cost",
+		attempts = attempts,
+		comparable = false,
+		cheaper = nil,
+		buy = nil,
+		craft = nil,
+		buyCheaper = nil,
+		craftingCheaper = nil,
+		equal = nil,
+		reasons = jsonArray({ }),
+		note = "Compares the total cost of the specified attempts with the supplied buy price; it does not estimate success or guarantee an outcome.",
+	}
+	local buyReasons = { }
+	if buyRaw == nil then
+		t_insert(buyReasons, "no buy price supplied")
+	else
+		local buyPrice = parsePriceValue(buyRaw, ctx.defaultCurrency, "buy price")
+		if buyPrice.known == false then
+			buyComparison.buyPrice = {
+				known = false,
+				currency = buyPrice.currency,
+				amount = nil,
+				reason = buyPrice.reason,
+			}
+			t_insert(buyReasons, buyPrice.reason or "buy price is unknown")
+		else
+			buyComparison.buyPrice = {
+				known = true,
+				amount = buyPrice.amount,
+				currency = buyPrice.currency,
+				typed = buyPrice.typed,
+			}
+			if not resolvedTotal.known then
+				t_insert(buyReasons, (resolvedTotal.unknownReasons or { })[1] or "crafting cost is unknown")
+			else
+				local costAmount, comparable, reason, conversions, comparisonCurrency
+				if buyPrice.currency == nil then
+					if resolvedTotal.currency ~= nil then
+						comparable = false
+						reason = ("cost currency '%s' cannot be compared with an unspecified buy price currency"):format(tostring(resolvedTotal.currency))
+					else
+						comparable = true
+						costAmount = resolvedTotal.amount
+					end
+				elseif resolvedTotal.currency ~= nil and tostring(buyPrice.currency):lower() == tostring(resolvedTotal.currency):lower() then
+					comparable = true
+					costAmount = resolvedTotal.amount
+					comparisonCurrency = resolvedTotal.currency
+				else
+					local converted = resolveCostRecord(totalCostRecord, buyPrice.currency, ctx.rates)
+					if converted.known then
+						comparable = true
+						costAmount = converted.amount
+						comparisonCurrency = converted.currency
+						conversions = converted.conversions
+					else
+						comparable = false
+						reason = (converted.unknownReasons or { })[1] or "currency conversion is unknown"
+						conversions = converted.conversions
+					end
+				end
+				if comparable then
+					buyComparison.comparable = true
+					buyComparison.currency = comparisonCurrency
+					buyComparison.costAmount = costAmount
+					buyComparison.buyAmount = buyPrice.amount
+					buyComparison.difference = costAmount - buyPrice.amount
+					buyComparison.conversions = jsonArray(conversions or { })
+					if costAmount < buyPrice.amount then
+						buyComparison.cheaper = "craft"
+						buyComparison.craft = true
+						buyComparison.buy = false
+						buyComparison.craftingCheaper = true
+						buyComparison.buyCheaper = false
+						buyComparison.equal = false
+					elseif buyPrice.amount < costAmount then
+						buyComparison.cheaper = "buy"
+						buyComparison.buy = true
+						buyComparison.craft = false
+						buyComparison.buyCheaper = true
+						buyComparison.craftingCheaper = false
+						buyComparison.equal = false
+					else
+						buyComparison.cheaper = "equal"
+						buyComparison.buy = false
+						buyComparison.craft = false
+						buyComparison.craftingCheaper = false
+						buyComparison.buyCheaper = false
+						buyComparison.equal = true
+					end
+				else
+					buyComparison.comparable = false
+					buyComparison.cheaper = nil
+					buyComparison.buy = nil
+					buyComparison.craft = nil
+					buyComparison.buyCheaper = nil
+					buyComparison.craftingCheaper = nil
+					buyComparison.equal = nil
+					if conversions then buyComparison.conversions = jsonArray(conversions) end
+					if reason then t_insert(buyReasons, reason) end
+				end
+			end
+		end
+	end
+	buyComparison.reasons = jsonArray(buyReasons)
+
+	local stat = request.stat or request.metric or "CombinedDPS"
+	local slotName = request.slot
+	if not slotName and build.itemsTab and build.itemsTab.GetComparisonSlotNameForItem then
+		local okSlot, resolvedSlot = pcall(function()
+			return build.itemsTab:GetComparisonSlotNameForItem(item)
+		end)
+		if okSlot then slotName = resolvedSlot end
+	end
+	local baseOutput = averagedOutput(build, nil) or (build.calcsTab and build.calcsTab.mainOutput)
+	local baseValue = statValue(baseOutput, stat)
+	local outcomeRows = { }
+	local outcomeItems = type(request.outcomes) == "table" and request.outcomes or { }
+	for index, outcome in ipairs(outcomeItems) do
+		if Work.Poll() then break end
+		local row = {
+			index = index,
+			valid = false,
+			evaluated = false,
+		}
+		if type(outcome) == "string" then
+			row.raw = outcome
+		elseif type(outcome) == "table" and type(outcome.raw) == "string" then
+			row.raw = outcome.raw
+		end
+		local itemObj, outcomeWhy = quoteParseOutcome(build, outcome)
+		if not itemObj then
+			row.error = outcomeWhy or "PoB can't read this item"
+			row.reason = row.error
+			row.status = {
+				pobCalculable = false,
+				structurallyValid = false,
+				structurallyVerified = false,
+				provenInvalid = true,
+				uncertain = false,
+				validity = "invalid",
+				modifiable = false,
+				reachable = false,
+				reachableKnown = false,
+				reasons = {
+					pobCalculable = jsonArray({ row.error }),
+					structurallyValid = jsonArray({ }),
+					uncertain = jsonArray({ }),
+					reachable = jsonArray({ }),
+					modifiable = jsonArray({ }),
+				},
+			}
+		else
+			row.valid = true
+			local inspected = inspectItem(itemObj)
+			row.status = inspected.status
+			row.item = inspected.item
+			row.warnings = inspected.warnings
+			if not inspected.status.pobCalculable then
+				row.error = "PoB can't read this item's base"
+				row.reason = row.error
+			elseif not slotName then
+				row.error = "there is no item slot to compare this outcome in"
+				row.reason = row.error
+			else
+				local output = averagedOutput(build, { repSlotName = slotName, repItem = itemObj })
+				if output then
+					local value = statValue(output, stat)
+					local delta = value - baseValue
+					row.evaluated = true
+					row.slot = slotName
+					row.stat = stat
+					row.value = value
+					row.delta = delta
+					row.metrics = { [stat] = value }
+					row.deltas = { [stat] = delta }
+				else
+					row.error = ("PoB returned no calculation for this item in slot '%s'"):format(tostring(slotName))
+					row.reason = row.error
+				end
+			end
+		end
+		t_insert(outcomeRows, row)
+	end
+	local evaluatedOutcomes = 0
+	local invalidOutcomes = 0
+	for _, row in ipairs(outcomeRows) do
+		if row.evaluated then evaluatedOutcomes = evaluatedOutcomes + 1 end
+		if not row.valid then invalidOutcomes = invalidOutcomes + 1 end
+	end
+	if invalidOutcomes > 0 then
+		t_insert(warnings, ("%d supplied outcome item%s could not be read; see the per-outcome errors"):format(invalidOutcomes, invalidOutcomes == 1 and "" or "s"))
+	end
+	local scenario = Combat.Scenario(build)
+	local conversionProvenance = { }
+	local seenProvenance = { }
+	local function recordQuoteConversions(list)
+		for _, entry in ipairs(list or { }) do
+			addUniqueEntry(conversionProvenance, seenProvenance, copyTableShallow(entry),
+				table.concat({ tostring(entry.from), tostring(entry.to), tostring(entry.rate), tostring(entry.source), tostring(entry.observedAt), tostring(entry.depth) }, "|"))
+		end
+	end
+	recordQuoteConversions(resolvedTotal.conversions)
+	recordQuoteConversions(buyComparison.conversions)
+	local initialInspected = inspectItem(item)
+	local result = {
+		method = "caller_supplied_route_quote",
+		item = initialInspected.item,
+		status = initialInspected.status,
+		route = {
+			valid = routeValid and true or false,
+			stepCount = #steps,
+			steps = jsonArray(steps),
+			note = "Steps are caller-supplied; no automatic route search, policy search or prescribed workflow is performed.",
+		},
+		steps = jsonArray(steps),
+		attempts = attempts,
+		costPerAttempt = costPerAttempt,
+		totalCost = totalCost,
+		costKnown = resolvedTotal.known and true or false,
+		costCurrency = resolvedTotal.currency,
+		costByCurrency = copyTableShallow(resolvedTotal.byCurrency or { }),
+		costUnknownReasons = jsonArray(resolvedTotal.unknownReasons or { }),
+		unknownReasons = jsonArray(resolvedTotal.unknownReasons or { }),
+		conversions = jsonArray(resolvedTotal.conversions or { }),
+		conversionProvenance = jsonArray(conversionProvenance),
+		outcomeGuaranteed = false,
+		guaranteeNote = guaranteeNote,
+		buyComparison = buyComparison,
+		outcomes = jsonArray(outcomeRows),
+		outcomeEvaluation = {
+			slot = slotName,
+			stat = stat,
+			base = baseValue,
+			evaluated = evaluatedOutcomes,
+			invalid = invalidOutcomes,
+			total = #outcomeRows,
+			method = "pob_calculator",
+			hypothetical = true,
+			scenario = scenario,
+			note = "Caller-supplied outcome items are calculated in the target slot without changing the build; invalid outcome text is reported per outcome.",
+		},
+		scenario = scenario,
+		warnings = jsonArray(warnings),
+		limits = jsonArray({
+			"Lightweight caller-supplied quote only: no success probabilities, expected cost per success, percentiles, spend distributions or expected-success estimates are reported.",
+			"Unknown prices and unknown material quantities remain unknown (costKnown=false with unknownReasons), never zero.",
+			"Specified attempts are priced as repetitions of the route and do not guarantee any outcome.",
+			"No automatic route search, policy search or workflow is prescribed.",
+		}),
+	}
+	local stopReason = Work.Reason()
+	if stopReason then
+		result.partial = true
+		Work.Mark(result, stopReason, {
+			steps = #steps,
+			outcomes = #outcomeRows,
+			complete = false,
+		})
+	end
+	return result
+end
+
 -- Observe fresh item text or listing against a previous item ---------------------------------------------------
 
 local function copyDeep(value)
