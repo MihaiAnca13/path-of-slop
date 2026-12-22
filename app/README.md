@@ -249,31 +249,38 @@ What it does today:
     exact baseline and target XML independently of snapshot lifetime; `present_comparison` handles persisted
     experiments, `evaluate_many` failed alternatives and `compare_snapshots` base/comparison records as well as
     snapshots, recalculating missing snapshot/comparison metrics on demand while keeping historical values and
-    versions separate from the executing revision. Rankers and listing simulation check constraints per combat/uptime
+    versions separate from the executing revision. Rankers, listing simulation and analysis search/replay check constraints per combat/uptime
     state, return per-state `stateConstraints` and accept `constraintAggregation` (`all` default, `average` or `any`),
     keeping weighted objective values separate from constraint satisfaction; listing simulation handles typed prices,
     currency-aware budgets with observed-rate provenance and unknown affordability. Crafting tools (`inspect_item`,
     `get_crafting_actions`, `simulate_craft`, `evaluate_crafting_plan`, `get_craft_transitions`,
-    `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits, rune socketing and
-    Anoint recipes, add-affix outcomes from a spawn-weight model (not verified game currency odds), essence operations
-    as hypothetical experiments, and named currency/special operations as unsupported with their missing evidence. Supplied
-    action-sequence evaluation reports rule status/coverage, cost statistics, truncation scoped to each state/action
-    distribution, spend distributions and separate resale/salvage estimates; item status keeps proven invalidity
-    distinct from uncertainty and checks reachability from a stated starting state, and observation reconciliation from
-    pasted/listing item text keeps observed changes separate from predicted ones. Trade/market tools build/edit
-    queries, search/fetch listings and prices, and simulate listings; pasted/cached data works offline, live requests
-    use HTTPS on official hosts only, and prices include a league-aware poe.ninja adapter (`verifyLeague` defaults to
-    false, legacy currencyoverview feeds are not specially adapted) plus caller-supplied sources. Caller auth
-    headers/tokens or the saved PoE login can authenticate; secrets are redacted from diagnostics and errors, OAuth is
-    not refreshed, rate-limit state/retry/partial pagination are structured and coordinated across requests in-process
-    (state resets on restart), orderbook depth is not included, unknown prices stay unknown and conversions require
-    explicit observed rates. Supplied replacements and coordinated item/tree/gem/config changes are evaluated for
-    legality, lost current stats, requirements and costs, with replayable operation packages (`analysis.replay`) and
-    unknown costs/availability kept explicit; candidate generation, repair choice and acquisition strategy stay with
-    the caller. Combo/rotation evaluation (`simulate_encounter`) uses supported action timing, cooldowns/charges,
-    triggers, resource use and interactions, keeping validated rules/evidence separate from approximate totals and
-    unsupported interactions. Discovery schemas are machine-readable (`commandSchemas` for engine commands, input
-    schemas for MCP tools), and provenance records executing engine/game/data versions, fork version/revision, Lua
+    `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits, rune socketing,
+    Anoint recipes, catalyst/socket property edits and unique runeforging base transforms are verified from repo data;
+    basic currency orbs (transmute, alter, augment, regal, exalt, chaos, annul), fracture, sanctify, desecration,
+    distilled-emotion jewel enchanting and add-affix outcomes use cited game item text/repo data with spawn-weight or
+    uniform model odds (not verified in-game odds); essence operations remain hypothetical experiments; corruption
+    stays unsupported with its missing outcome evidence. Supplied action-sequence evaluation reports rule
+    status/coverage, cost statistics, truncation scoped to each state/action distribution, spend distributions and
+    separate resale/salvage estimates; item status keeps proven invalidity distinct from uncertainty and checks
+    reachability from a stated starting state, and observation reconciliation from pasted/listing item text keeps
+    observed changes separate from predicted ones. Trade/market tools build/edit queries, search/fetch listings and
+    prices, and simulate listings; pasted/cached data works offline, live requests use HTTPS on official hosts only,
+    and prices include a league-aware poe.ninja exchange adapter (`verifyLeague` defaults to true), legacy
+    currencyoverview/itemoverview feed adaptation and caller-supplied sources. Caller auth headers/tokens or the saved
+    PoE login can authenticate; secrets are redacted from diagnostics and errors, saved OAuth tokens refresh/rotate
+    back to Settings.xml when possible, rate-limit state/retry/partial pagination are structured and coordinated
+    across requests in-process and persisted across restarts, fetched trade listings report observed orderbook depth
+    (provider feeds without depth leave it null), unknown prices stay unknown and conversions require explicit observed
+    rates. Supplied replacements and coordinated item/tree/gem/config changes are evaluated for legality, lost current
+    stats, requirements and costs, with replayable operation packages (`analysis.replay`) and unknown
+    costs/availability kept explicit; candidate generation, repair choice and acquisition strategy stay with the
+    caller. Combo/rotation evaluation (`simulate_encounter`) uses supported action timing, cooldowns/charges, triggers,
+    resource use, per-target heavy-stun buildup/decay, Glory constants/events, Chariot travel/banner events, optional
+    Squire schedule expansion and PoB-mitigated typed incoming hits, keeping validated rules/evidence separate from
+    approximate totals and unsupported interactions. Discovery is compact by default (`get_capabilities` omits full
+    schemas; `get_schema` retrieves individual assistant tool input schemas or engine command schemas), while MCP
+    `tools/list` and engine `schema.get` expose machine-readable schemas on demand (engine command summaries are in
+    `capabilities.commandSummaries`), and provenance records executing engine/game/data versions, fork version/revision, Lua
     checkout revision, dirty status/files with dirty content/diff/artifact digests and the host executable
     manifest/digest (SHA-256; unknown is not clean, baseline identity stays separate). Work control and reuse are
     cooperative/in-process: cancellation/timeouts poll a per-request cancel file inside long Lua searches via
@@ -568,11 +575,14 @@ app\target\release\pob-engine.exe power <build.xml> --stat CombinedDPS
   Lua heap (see "Memory per engine").
 - `pob-engine ask <build.xml> <request>...` sends JSON requests to one engine and prints the answers, for
   working on the engine: `pob-engine ask build.xml "{\"cmd\":\"tree.state\"}"`.
-- `pob-engine tool [--url URL] [--list] [--json] <name> [<json args>]` calls a Rust-owned assistant tool through
-  the running app's local HTTP/MCP endpoint. Pass `--url` or set `PATH_OF_SLOP_ASSISTANT_URL`; the assistant server
-  must be running. `--list` lists tools (`--json` includes their schemas) and results print as JSON. Only loopback
-  `http://localhost` or `http://127.0.0.1` URLs (path `/` or `/mcp`) are accepted; HTTPS, IPv6 and remote hosts are
-  rejected. `ask` remains a Lua-engine request tool, not a client for these services.
+- `pob-engine tool [--url URL] [--offline] [--list] [--json] <name> [<json args>]` calls a Rust-owned assistant tool
+  through the running app's local HTTP/MCP endpoint. Pass `--url` or set `PATH_OF_SLOP_ASSISTANT_URL`; the assistant
+  server must be running. With `--offline`, workspace inspection/release tools (`get_capabilities`, `list_experiments`,
+  `get_experiment`, `release_snapshot`) and market/owned-resource tools (`get_market_prices`, `search_trade`,
+  `fetch_listings`, `get_owned_resources`) run directly against the same workspace file without the app server; engine
+  tools and comparison recalculation still need the app. `--list` lists tools (`--json` includes their schemas) and
+  results print as JSON. Only loopback `http://localhost` or `http://127.0.0.1` URLs (path `/` or `/mcp`) are accepted;
+  HTTPS, IPv6 and remote hosts are rejected. `ask` remains a Lua-engine request tool, not a client for these services.
 - `pob-engine --help` lists the rest.
 
 ## Measured
@@ -903,50 +913,54 @@ is kept for a tree that comes without them.
   yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, weapon set passives,
   creating, renaming or deleting tree specs. The build is calculated with them as saved.
-- The crafting model verifies deterministic quality target edits, rune socketing and Anoint (TreeData/1_0 notable
-  recipes consuming mapped non-Ancient distilled emotion items and setting an Allocates enchant slot); currency
-  quality increments and consumed-item counts are not modeled. Add-affix outcomes are a synthetic model derived from
-  PoB spawn weights, not verified game currency operations or in-game odds; essence actions are hypothetical
-  experiments, and named currency/special actions (transmute, alter, augment, regal, exalt, chaos, annul,
-  desecrate, fracture, sanctify, corrupt, runeforge, emotion) are reported unsupported with their missing evidence
-  rather than guessed because their verified eligibility, consumption and roll rules are not in repo data. Supplied action sequences
+- The crafting model verifies deterministic quality target edits, rune socketing, Anoint (TreeData/1_0 notable
+  recipes consuming mapped non-Ancient distilled emotion items and setting an Allocates enchant slot),
+  catalyst/socket property edits and unique runeforging base transforms from repo data. Basic currency orbs
+  (transmute, alter, augment, regal, exalt, chaos, annul), fracture, sanctify, desecration, distilled-emotion jewel
+  enchanting and add-affix outcomes use cited game item text/repo data with spawn-weight or uniform model odds, not
+  verified in-game odds or roll distributions; essence actions are hypothetical experiments, currency quality
+  increments/consumed-item counts are not modeled, and corruption remains unsupported with its missing outcome
+  evidence rather than guessed. Supplied action sequences
   report partial/truncated coverage with omitted probability scoped per state/action distribution, sampling error,
   spend distributions/budget success using supplied costs and attempts (spend DP truncates at `maxSpendStates`/
   attempt caps with tail mass reported separately), and resale/salvage estimates separate from material costs.
   Item status keeps uncertainty separate from proven invalidity, and reachability depends on the stated starting
   state (an owned corrupted/fractured item is reachable as-is but may be unmodifiable); observation reconciliation
-  uses pasted/listing item text and keeps observed changes separate from predicted ones. Ranking tools and listing
-  simulation evaluate constraints per combat/uptime state with `constraintAggregation` (`all` default, `average` or
-  `any`) and return per-state `stateConstraints`; weighted objective values stay separate from constraint
+  uses pasted/listing item text and keeps observed changes separate from predicted ones. Ranking tools, listing
+  simulation and analysis search/replay evaluate constraints per combat/uptime state with `constraintAggregation`
+  (`all` default, `average` or `any`) and return per-state `stateConstraints`; weighted objective values stay separate from constraint
   satisfaction. Budgets, prices and costs keep currency and observed-rate provenance: mixed currencies without
   explicit rates stay unknown/not comparable, and unknown affordability is distinct from proven over-budget.
 - Combo/rotation evaluation (`simulate_encounter`) uses caller-supplied action sequences with PoB skill outputs and
   caller timings. It keeps the approximate `timeline`/`totals` separate from `executableTimeline`/`executableTotals`
   (with `failedActions`, `triggerEvents`, `heavyStun`, `glory`, `execution` and `approximationLimits`): occupancy,
-  cooldowns/`storedUses` charges, resource use/recovery, trigger order/Anchor Drop rarity checks, heavy-stun buildup
-  from PoB `HeavyStunBuildupAvg` and `EnemyStunDuration` (recalculating conditional damage with
-  `conditionEnemyHeavyStunned`), Glory requirements/generation from cited skill constants and Monster Power, and
-  supported interactions are validated separately with evidence/missing evidence, while unsupported interactions and
-  caller multipliers stay unvalidated. Failed/unavailable actions are excluded from executable results but remain in
-  the approximate view. Heavy-stun decay/poise recovery, multi-target tracking, full Glory cap/unlisted accrual,
-  Chariot travel/collision/banner placement, Squire automatic AI scheduling, enemy AI/movement, stuns/CC, stacking,
-  phases and mitigated incoming hits are not simulated. Supplied replacements and coordinated item/tree/gem/config
+  active-window overlap rejection, upfront discrete-hit cost checks, cooldowns/`storedUses` charges, resource
+  use/recovery, trigger order/Anchor Drop rarity checks with deterministic triggerPriority/index tie-break, per-target
+  heavy-stun buildup/decay from PoB `HeavyStunBuildupAvg`/`EnemyStunDuration` and Misc.lua poise constants
+  (recalculating conditional damage with `conditionEnemyHeavyStunned`), Glory requirements/generation from cited
+  skill constants/events and Monster Power, Chariot travel/banner events, optional caller-interval Squire schedule
+  expansion, and typed incoming-hit mitigation through PoB `CalcDefence.takenHitFromDamage` are validated separately
+  with evidence/missing evidence, while unsupported interactions and caller multipliers stay unvalidated.
+  Failed/unavailable actions are excluded from executable results but remain in the approximate view. Full Game Glory
+  pool cap/retain chances, Chariot obstacle geometry/banner aura recalculation, Squire AI/revive/equipment
+  derivation, enemy AI/movement, general stuns/CC, stacking and boss phases are not simulated. Supplied replacements
+  and coordinated item/tree/gem/config
   changes are evaluated for legality (base/slot, item level, affix capacity, attribute/resource requirements), lost
   current stats (`lostStats`/`lostCurrentStats`/`gainedStats`/`statChanges`) and costs, accept supplied raw/owned/
   listing/crafting-outcome items, and return replayable `replay` operations plus apply-allowlisted
   `engineOperations` (`analysis.replay`); candidate generation, repair choice and acquisition strategy stay with the
   caller.
 - Live trade/market requests are limited to HTTPS on official hosts (`pathofexile.com`, `poe.ninja`; loopback only
-  in tests). The poe.ninja price adapter is league-aware for poe1/poe2 exchange overview data, returns provider
-  estimates in the provider's currency and does not verify the active league unless `verifyLeague`/`checkLeague` is
-  requested (default false); legacy currencyoverview feeds are not specially adapted, and generic live price fetches
-  require a caller-supplied URL. Rate-limit state is shared
-  across requests in memory only (lost on restart, not across processes); errors, retry timing and partial pagination
-  are structured for callers to resume, and there is no orderbook depth (provider depth is null/missing unless
-  supplied). Caller auth headers/tokens or the saved PoE login are supported and redacted from diagnostics/errors; the
-  market adapter reads the saved token but does not refresh OAuth (an expired/missing login errors — use Log in or
-  pasted/cached data). Pasted/cached data works offline, unknown prices stay unknown and conversions require explicit
-  observed rates.
+  in tests). The poe.ninja price adapter is league-aware for poe1/poe2 exchange overview data, verifies the active
+  league by default (`verifyLeague`/`checkLeague`, default true), adapts legacy currencyoverview/itemoverview feeds,
+  returns provider estimates in the provider's currency, and generic live price fetches require a caller-supplied
+  URL. Rate-limit state is coordinated across requests in-process and persisted across restarts (best-effort shared
+  file; live in-flight coordination remains process-local); errors, retry timing and partial pagination are structured
+  for callers to resume. Fetched trade listings report observed orderbook depth (fetched listings at each price and
+  currency); provider feeds without an order book leave depth null/missing. Caller auth headers/tokens or the saved
+  PoE login are supported and redacted from diagnostics/errors; the market adapter refreshes expired saved tokens and
+  rotates the new refresh token back into Settings.xml when possible. Pasted/cached data works offline, unknown prices
+  stay unknown and conversions require explicit observed rates.
 - Assistant provenance identifies what actually ran: executing engine/game/data versions, fork version/revision,
   Lua checkout revision, dirty status/files with dirty content/diff/artifact digests and the host executable
   manifest/digest (SHA-256 or a deterministic fallback; missing Git, a packaged build or an unreadable host executable
@@ -971,13 +985,15 @@ is kept for a tree that comes without them.
   stored XML, copies the snapshot XML into snapshot-backed baselines/targets that need it, and refuses release when
   an unreproducible dependency remains. Deleting another record leaves comparison rows that copied their data intact.
 - The local HTTP/MCP server, the assistant and the `pob-engine` CLI (`tool`) share one workspace file and one tool
-  implementation for comparisons and applies (`present_comparison`, `apply_changes`). Discovery schemas are
-  machine-readable: MCP `tools/list` and `get_capabilities` expose tool input schemas, and engine
-  `capabilities`/`commandSchemas` expose structured request schemas, examples and unsupported combinations.
-  `pob-engine tool` reaches Rust-owned assistant tools, workspace records and market adapters through the running
-  app's local HTTP/MCP endpoint (`--url` or `PATH_OF_SLOP_ASSISTANT_URL`); it requires the assistant server, accepts
-  loopback HTTP (`localhost`/`127.0.0.1`) only, rejects HTTPS, IPv6 and remote hosts, and has no direct offline
-  workspace/market path. `pob-engine ask` remains a Lua-engine request tool.
+  implementation for comparisons and applies (`present_comparison`, `apply_changes`). Discovery is compact by
+  default: `get_capabilities` returns tool names/summaries, provenance, metrics, data sources and engine command
+  summaries without full schemas; `get_schema` retrieves individual assistant tool input schemas and/or engine
+  command schemas on demand; engine `schema.get` does the same for Lua commands, and `capabilities.includeSchemas=true`
+  remains an explicit opt-in. MCP `tools/list` still exposes tool schemas per protocol. `pob-engine tool` reaches
+  Rust-owned assistant tools, workspace records and market adapters through the running app's local HTTP/MCP endpoint
+  (`--url` or `PATH_OF_SLOP_ASSISTANT_URL`, loopback HTTP only, rejecting HTTPS/IPv6/remote hosts) or, with
+  `--offline`, runs workspace list/get/release and market/owned-resource tools directly against the same workspace
+  file without the app server. `pob-engine ask` remains a Lua-engine request tool.
 - The third weapon set ("Gain an additional Weapon Set" in 1.0) has places on the paper doll when the build has
   it, drawn with a "III" plaque in the same style as sets I and II. The look is inferred from sets I and II and
   hasn't been checked against the game.

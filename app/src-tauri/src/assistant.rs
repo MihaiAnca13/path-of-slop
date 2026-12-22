@@ -240,7 +240,17 @@ fn tool_definitions() -> Vec<Value> {
         tool("get_open_build", "Inspect the open Path of Building build: summary, skill groups and items (sheet), tree state, checks and saved setups. Read-only.", json!({
             "include": { "type": "array", "items": { "type": "string", "enum": ["summary", "sheet", "tree", "checks", "setups"] } }
         }), &[]),
-        tool("get_capabilities", "Discover the assistant/MCP tools with their input schemas, executing engine/data provenance (Lua checkout revision, dirty/clean/unknown status with content and artifact digests, unknown reasons and host artifact identity/digest; unknown is never reported as clean), fork and fork revision versions, supported game-data versions, available metrics, data sources, limits, workspace info and write tools. Calls the engine's capabilities and metrics.list best-effort and reports any fallback.", json!({}), &[]),
+        tool("get_capabilities", "Compact discovery of assistant/MCP tools (names and summaries, no full schemas by default), executing engine/data provenance (Lua checkout revision, dirty/clean/unknown status with content and artifact digests, unknown reasons and host artifact identity/digest; unknown is never reported as clean), fork and fork revision versions, supported game-data versions, available metrics, data sources, limits, workspace info, write tools and schema access hints. Use get_schema for individual tool input schemas or engine command schemas; pass includeSchemas=true only when the full schema map is explicitly needed.", json!({
+            "includeSchemas": { "type": "boolean", "description": "Include the full tool definitions and inputSchema map (large); default false, use get_schema instead." }
+        }), &[]),
+        tool("get_schema", "Retrieve individual assistant tool input schemas and/or engine command schemas by name without downloading the full schema map in get_capabilities.", json!({
+            "tool": { "description": "Assistant tool name or array of names" },
+            "tools": { "description": "Alias of tool" },
+            "command": { "description": "Engine command name or array of names (e.g. craft.simulate)" },
+            "commands": { "description": "Alias of command" },
+            "name": { "description": "Single tool or engine command name; resolved against assistant tools first, then engine commands" },
+            "includeResponse": { "type": "boolean", "description": "Include engine command response contracts (default true)" }
+        }), &[]),
         tool("get_build", "Inspect a build: equipment, skills, passive trees, sets, configuration, selected skill/part, companion equipment and character linkage. Select sections and detail, or inspect a stored snapshot. Read-only.", json!({
             "sections": { "type": "array", "items": { "type": "string" }, "description": "Sections to return, e.g. summary, equipment, skills, trees, sets, configuration, selectedSkill, companion, character, stats, parts" },
             "detail": { "type": "string", "enum": ["summary", "full"], "description": "Summary omits large data; full returns everything requested" },
@@ -456,14 +466,14 @@ fn tool_definitions() -> Vec<Value> {
             "queryId": { "type": "string" },
             "snapshot": snap()
         }), &[]),
-        tool("search_trade", "Submit a chosen trade search with pagination, rate-limit state and structured errors (status, retryAfter/retryAt, rateLimit, redacted auth summary, provider/league/url). Returns query ids, result references and pagination; authentication uses explicit headers/token/apiKey or PoB's saved login (redacted; never saved). Pasted/cached/injected responses remain usable offline.", merge_props(json!({
+        tool("search_trade", "Submit a chosen trade search with pagination, persisted rate-limit state and structured errors (status, retryAfter/retryAt, rateLimit, redacted auth summary, provider/league/url). Returns query ids, result references and pagination; authentication uses explicit headers/token/apiKey or PoB's saved login (redacted; never saved; expired saved tokens refresh and rotate back into Settings.xml when a refresh token is present). Pasted/cached/injected responses remain usable offline.", merge_props(json!({
             "query": { "type": "object", "description": "Trade query object (from build_trade_query) or full { query, sort } body" },
             "sort": { "type": "object" }, "league": { "type": "string" }, "realm": { "type": "string" },
             "page": { "type": "number" }, "pageSize": { "type": "number" }, "limit": { "type": "number" },
             "baseUrl": { "type": "string" }, "base_url": { "type": "string" },
             "pasted": {}, "cache": {}, "responses": { "type": "array" }, "response": {}, "http": {}
         }), auth_props()), &[]),
-        tool("fetch_listings", "Retrieve actual listings (item properties, prices, currencies, availability and listing links) for query ids/result ids or by running a query first. Supports startIndex resumable pagination (pagination.resume/nextRequest, partial rows with structured error/retry/rate-limit metadata, rate limits coordinated across calls), redacted auth summaries and cached/pasted/injected responses for offline use. Authentication uses explicit headers/token/apiKey or PoB's saved login.", merge_props(json!({
+        tool("fetch_listings", "Retrieve actual listings (item properties, prices, currencies, availability and listing links) for query ids/result ids or by running a query first. Supports startIndex resumable pagination (pagination.resume/nextRequest, partial rows with structured error/retry/rate-limit metadata, rate limits coordinated across calls and persisted across restarts), observed orderbook depth (orderbook.levels and per-row depth = fetched listings at the same price/currency), redacted auth summaries and cached/pasted/injected responses for offline use. Authentication uses explicit headers/token/apiKey or PoB's saved login (OAuth refresh/rotation supported).", merge_props(json!({
             "queryId": { "type": "string" }, "searchId": { "type": "string" }, "id": { "type": "string" },
             "resultIds": { "type": "array", "items": { "type": "string" } },
             "ids": { "type": "array", "items": { "type": "string" } },
@@ -486,7 +496,7 @@ fn tool_definitions() -> Vec<Value> {
             "maxDurationMs": { "type": "number" }, "timeoutMs": { "type": "number" },
             "snapshot": snap()
         }), currency_props()), &[]),
-        tool("get_market_prices", "Retrieve prices, currency conversions and observed rates from pasted/cached/live market data, with source/provider, league, timestamp, age, freshness, depth and observed conversion provenance. Unknown/unavailable prices stay unknown; conversions require an explicit observed rate. Live HTTP uses the verified league-aware poe.ninja adapter when priceSource/provider is poe.ninja (requires league, optional game poe1/poe2, type/category, verifyLeague/checkLeague) or a generic sourceUrl; structured errors keep status/retry/rate-limit and redacted auth. Pasted/cached offline data remains fully usable; credentials are redacted.", merge_props(json!({
+        tool("get_market_prices", "Retrieve prices, currency conversions and observed rates from pasted/cached/live market data, with source/provider, league, timestamp, age, freshness, depth and observed conversion provenance. Unknown/unavailable prices stay unknown; conversions require an explicit observed rate. Live HTTP uses the league-aware poe.ninja exchange adapter when priceSource/provider is poe.ninja (requires league, optional game poe1/poe2, type/category, verifyLeague/checkLeague default true) or its legacy currencyoverview/itemoverview feeds (endpoint/apiPath or source poe.ninja:currencyoverview), plus generic sourceUrl; structured errors keep status/retry/rate-limit and redacted auth, and saved OAuth tokens refresh/rotate when possible. Pasted/cached offline data remains fully usable; credentials are redacted.", merge_props(json!({
             "items": { "description": "Optional item/base name filter (array or string); absent items are reported missing" },
             "currency": { "type": "string", "description": "Optional price-currency filter" },
             "pasted": { "description": "Pasted price text, object or array" },
@@ -504,7 +514,10 @@ fn tool_definitions() -> Vec<Value> {
             "game": { "type": "string", "description": "poe.ninja game: poe1 or poe2 (default poe2)" },
             "type": { "type": "string", "description": "poe.ninja exchange category/type such as Currency, Runes, Essences" },
             "category": { "type": "string", "description": "Alias of type" },
-            "verifyLeague": { "type": "boolean", "description": "Verify the league against poe.ninja's active league list before fetching" },
+            "verifyLeague": { "type": "boolean", "description": "Verify the league against poe.ninja's active league list before fetching (default true)" },
+            "endpoint": { "type": "string", "description": "poe.ninja endpoint override: exchange (default), currencyoverview or itemoverview (or a path starting with /)" },
+            "apiPath": { "type": "string", "description": "Alias of endpoint" },
+            "legacy": { "type": "boolean", "description": "Use the legacy poe.ninja currencyoverview endpoint when true" },
             "checkLeague": { "type": "boolean", "description": "Alias of verifyLeague" },
             "rates": rates_prop(),
             "currencyRates": rates_prop(),
@@ -4746,7 +4759,7 @@ fn get_combat_settings(shared: &Shared, args: &Value) -> Result<Value, String> {
     Ok(answer)
 }
 
-fn capabilities(shared: &Shared) -> Value {
+fn capabilities(shared: &Shared, args: &Value) -> Value {
     let definitions = tool_definitions();
     let mut warnings: Vec<Value> = Vec::new();
     let caps = match shared.build_request(&json!({ "cmd": "capabilities" })) {
@@ -4793,23 +4806,46 @@ fn capabilities(shared: &Shared) -> Value {
             None => json!([]),
         });
     let tool_names: Vec<Value> = definitions.iter().filter_map(|definition| definition.get("name").cloned()).collect();
+    let tool_summaries: Vec<Value> = definitions
+        .iter()
+        .map(|definition| {
+            json!({
+                "name": definition.get("name").cloned().unwrap_or(Value::Null),
+                "description": definition.get("description").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    let include_schemas = args.get("includeSchemas").and_then(Value::as_bool).unwrap_or(false);
     let mut schemas = Map::new();
-    for definition in &definitions {
-        if let Some(name) = definition["name"].as_str() {
-            schemas.insert(name.to_string(), definition["inputSchema"].clone());
+    if include_schemas {
+        for definition in &definitions {
+            if let Some(name) = definition["name"].as_str() {
+                schemas.insert(name.to_string(), definition["inputSchema"].clone());
+            }
         }
     }
     let engine_limits = caps.as_ref().and_then(|value| value.get("limits")).cloned().unwrap_or(Value::Null);
     let caps_commands = caps.as_ref().and_then(|value| value.get("commands")).cloned();
+    let caps_command_summaries = caps.as_ref().and_then(|value| value.get("commandSummaries")).cloned();
+    let caps_schema_access = caps.as_ref().and_then(|value| value.get("schemaAccess")).cloned();
     let mut engine_block = identity_map.clone();
     engine_block.insert("version".into(), identity.engine_version.clone());
     engine_block.insert("commands".into(), caps_commands.unwrap_or(Value::Null));
+    engine_block.insert("commandSummaries".into(), caps_command_summaries.unwrap_or(Value::Null));
+    if let Some(access) = caps_schema_access {
+        engine_block.insert("schemaAccess".into(), access);
+    }
     engine_block.insert("limits".into(), engine_limits);
     engine_block.insert("capabilities".into(), caps.unwrap_or(Value::Null));
+    let tools_value = if include_schemas { json!(definitions) } else { json!(tool_summaries) };
     let mut answer = json!({
-        "tools": definitions,
+        "tools": tools_value,
         "toolNames": tool_names,
-        "schemas": schemas,
+        "schemaAccess": {
+            "tool": "get_schema",
+            "request": "{ tool?: name | [names], command?: name | [names], includeResponse? }",
+            "note": "get_capabilities is compact by default; call get_schema for individual tool or engine command schemas, or pass includeSchemas=true explicitly."
+        },
         "supportedGameDataVersions": supported_game_data_versions,
         "engine": Value::Object(engine_block),
         "metrics": metrics,
@@ -4831,6 +4867,11 @@ fn capabilities(shared: &Shared) -> Value {
         "workspace": assistant_state::info(),
         "warnings": warnings,
     });
+    if include_schemas {
+        if let Some(fields) = answer.as_object_mut() {
+            fields.insert("schemas".into(), Value::Object(schemas));
+        }
+    }
     if let Some(fields) = answer.as_object_mut() {
         for (key, value) in identity_map {
             fields.insert(key, value);
@@ -5700,6 +5741,69 @@ fn present_comparison(shared: &Shared, args: &Value) -> Result<Value, String> {
     Ok(with_ok(json!({ "id": record.id, "presentation": record })))
 }
 
+fn get_schema(shared: &Shared, args: &Value) -> Result<Value, String> {
+    let definitions = tool_definitions();
+    let names_arg = |value: Option<&Value>| {
+        let mut names = string_array(value);
+        if names.is_empty() {
+            if let Some(text) = value.and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()) {
+                names.push(text.to_string());
+            }
+        }
+        names
+    };
+    let mut tool_names = names_arg(args.get("tool").or_else(|| args.get("tools")));
+    let mut command_names = names_arg(args.get("command").or_else(|| args.get("commands")));
+    if tool_names.is_empty() && command_names.is_empty() {
+        if let Some(name) = str_arg(args, &["name", "id"]) {
+            if definitions.iter().any(|definition| definition["name"].as_str() == Some(name)) {
+                tool_names.push(name.to_string());
+            } else {
+                command_names.push(name.to_string());
+            }
+        }
+    }
+    if tool_names.is_empty() && command_names.is_empty() {
+        return Err("get_schema needs a tool name and/or engine command name (string or array)".to_string());
+    }
+    let mut tools = Map::new();
+    for name in &tool_names {
+        let Some(definition) = definitions.iter().find(|definition| definition["name"].as_str() == Some(name.as_str())) else {
+            return Err(format!("unknown assistant tool '{name}'"));
+        };
+        tools.insert(
+            name.clone(),
+            json!({
+                "name": name,
+                "description": definition.get("description").cloned().unwrap_or(Value::Null),
+                "inputSchema": definition.get("inputSchema").cloned().unwrap_or(Value::Null),
+            }),
+        );
+    }
+    let mut warnings: Vec<Value> = Vec::new();
+    let commands = if command_names.is_empty() {
+        Value::Null
+    } else {
+        let request = json!({
+            "cmd": "schema.get",
+            "names": command_names,
+            "includeResponse": args.get("includeResponse").and_then(Value::as_bool).unwrap_or(true),
+        });
+        match shared.build_request(&request) {
+            Ok(answer) => answer.get("schemas").cloned().unwrap_or(Value::Null),
+            Err(error) => {
+                warnings.push(json!(format!("engine command schemas unavailable: {error}")));
+                Value::Null
+            }
+        }
+    };
+    Ok(json!({
+        "tools": Value::Object(tools),
+        "commands": commands,
+        "warnings": warnings,
+    }))
+}
+
 fn call_tool(shared: &Shared, name: &str, args: &Value) -> Result<Value, String> {
     let result: Result<Value, String> = match name {
         "get_open_build" => {
@@ -5707,7 +5811,8 @@ fn call_tool(shared: &Shared, name: &str, args: &Value) -> Result<Value, String>
             build_info(shared, include.as_deref())
         }
         "get_build" => get_build(shared, args),
-        "get_capabilities" => Ok(capabilities(shared)),
+        "get_capabilities" => Ok(capabilities(shared, args)),
+        "get_schema" => get_schema(shared, args),
         "pull_character" => pull_character(shared, args),
         "get_checks" => get_checks(shared, args),
         "search_game_data" => engine_call(shared, args, "data.search"),
@@ -7139,7 +7244,7 @@ mod tests {
             }
         };
 
-        let caps_response = capabilities(&shared);
+        let caps_response = capabilities(&shared, &json!({}));
         assert_eq!(caps_response["dataRevision"], json!(caps_data_revision));
         assert_eq!(caps_response["luaRevision"], json!(lua_revision));
         assert_eq!(caps_response["luaDirty"], json!(lua_dirty));
@@ -8308,7 +8413,7 @@ mod tests {
     #[test]
     fn capabilities_report_unknown_provenance_without_an_engine() {
         let shared = Shared::new();
-        let caps = capabilities(&shared);
+        let caps = capabilities(&shared, &json!({}));
         assert_eq!(caps["luaDirty"], json!("unknown"));
         assert_eq!(caps["luaDirtyKnown"], json!(false));
         assert_eq!(caps["dirtyStatus"], json!("unknown"));
@@ -8322,6 +8427,14 @@ mod tests {
         assert!(caps["provenance"].is_object());
         assert!(caps["provenance"]["unknownReason"].as_str().is_some_and(|reason| reason.contains("unknown")));
         assert!(caps["warnings"].as_array().unwrap().iter().any(|warning| warning.as_str().is_some_and(|text| text.contains("unknown"))));
+        assert!(caps.get("schemas").is_none(), "capabilities is compact by default");
+        assert_eq!(caps["schemaAccess"]["tool"], json!("get_schema"));
+        assert!(caps["tools"].as_array().unwrap().iter().all(|tool| tool.get("inputSchema").is_none()));
+        let single = get_schema(&shared, &json!({ "tool": "get_capabilities" })).unwrap();
+        assert!(single["tools"]["get_capabilities"]["inputSchema"].is_object());
+        let full = capabilities(&shared, &json!({ "includeSchemas": true }));
+        assert!(full["schemas"]["get_capabilities"].is_object());
+        assert!(full["tools"][0].get("inputSchema").is_some());
     }
 
     fn open_xml_unchanged(shared: &Shared, initial_xml: &str) -> bool {

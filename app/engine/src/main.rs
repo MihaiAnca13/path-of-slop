@@ -8,6 +8,8 @@
 //!   pob-engine mem <build.xml> [--stat Life] [--engines N]
 //! All take [--engines N] [--no-pin] [--in-process] [--pob <PoB checkout>].
 
+mod offline;
+
 use pob_engine::client::{resolve_url, Client, ClientError};
 use pob_engine::{find_pob_root, default_engine_count, Error, GemOptions, NodePower, Pool, PoolConfig, PowerNode, PowerOptions, Result};
 use serde_json::{json, Value};
@@ -33,6 +35,8 @@ pob-engine: Path of Building's node power, calculated on every CPU core
                                             Needs the Path of Slop app running: pass --url or set
                                             PATH_OF_SLOP_ASSISTANT_URL (http://127.0.0.1:<port>)
   pob-engine tool --list [--json]           list assistant tools (with schemas when --json)
+  pob-engine tool --offline <name> [<json>] run supported workspace/market tools without the app server
+  pob-engine tool --offline --list [--json] list offline-supported tools
 
 Options:
   --stat <name>      a stat of PoB's power report: Life, CombinedDPS, FullDPS, EnergyShield,
@@ -43,6 +47,7 @@ Options:
   --max-depth <n>    only nodes at most n points away from your tree
   --json             power, gems, tool: print everything as JSON instead of a table
   --url <url>        tool: assistant server URL (default: PATH_OF_SLOP_ASSISTANT_URL)
+  --offline          tool: run workspace/market tools directly without the assistant server
   --list             tool: list the assistant's tools and exit
   --group <n|new>    gems: the skill group, counted from 1, or 'new' for a new group (default: the main one)
   --slot <n>         gems: the socket in the group, counted from 1; one past its last gem is a new socket
@@ -80,6 +85,7 @@ struct Args {
     pob: Option<PathBuf>,
     url: Option<String>,
     list: bool,
+    offline: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -91,7 +97,7 @@ fn parse_args() -> Result<Args> {
     if !matches!(command.as_str(), "power" | "bench" | "ask" | "gems" | "mem" | "tool") {
         return Err(Error::new(format!("unknown command '{command}'\n\n{USAGE}")));
     }
-    let mut args = Args { command, build: PathBuf::new(), requests: Vec::new(), stat: None, top: 20, sort_by_power: false, max_depth: None, json: false, group: None, slot: None, kind: None, level: None, measure: None, engines: Vec::new(), runs: 5, pin: true, in_process: false, pob: None, url: None, list: false };
+    let mut args = Args { command, build: PathBuf::new(), requests: Vec::new(), stat: None, top: 20, sort_by_power: false, max_depth: None, json: false, group: None, slot: None, kind: None, level: None, measure: None, engines: Vec::new(), runs: 5, pin: true, in_process: false, pob: None, url: None, list: false, offline: false };
     let mut positionals = Vec::new();
     while let Some(arg) = raw.next() {
         let mut value = |name: &str| raw.next().ok_or_else(|| Error::new(format!("{name} needs a value")));
@@ -109,6 +115,7 @@ fn parse_args() -> Result<Args> {
             "--json" => args.json = true,
             "--url" => args.url = Some(value("--url")?),
             "--list" => args.list = true,
+            "--offline" => args.offline = true,
             "--group" => args.group = Some(word_or_number(value("--group")?)),
             "--slot" => args.slot = Some(number(&value("--slot")?, "--slot")? as u32),
             "--kind" => args.kind = Some(value("--kind")?),
@@ -374,6 +381,30 @@ fn client_error(error: ClientError) -> Error {
 
 /// Call a Rust-owned assistant/MCP tool over its local HTTP JSON-RPC endpoint.
 fn run_tool(args: &Args) -> Result<()> {
+    if args.offline {
+        if args.list {
+            let tools = offline::list_tools_json();
+            if args.json {
+                println!("{}", serde_json::to_string_pretty(&tools).map_err(|e| Error::new(e.to_string()))?);
+            } else if let Some(items) = tools.as_array() {
+                for tool in items {
+                    println!("{}\t{}", tool["name"].as_str().unwrap_or("?"), tool["description"].as_str().unwrap_or(""));
+                }
+            }
+            return Ok(());
+        }
+        let name = args.requests.first().ok_or_else(|| Error::new("which tool? Give a name, or --list to see the offline tools"))?.clone();
+        let arguments = match args.requests.get(1) {
+            Some(text) => serde_json::from_str::<Value>(text).map_err(|e| Error::new(format!("tool arguments aren't JSON: {e}")))?,
+            None => json!({}),
+        };
+        if !arguments.is_object() {
+            return Err(Error::new("tool arguments must be a JSON object, for example '{\"limit\":5}'"));
+        }
+        let value = offline::call(&name, &arguments).map_err(Error::new)?;
+        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| Error::new(e.to_string()))?);
+        return Ok(());
+    }
     let call = if args.list {
         None
     } else {

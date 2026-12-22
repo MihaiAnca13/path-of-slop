@@ -1,0 +1,13 @@
+[package]
+name = "pob-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Fork-owned assistant workspace, provenance and market adapters shared by the app and offline CLI"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "blocking"] }

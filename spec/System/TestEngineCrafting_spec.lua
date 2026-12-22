@@ -282,19 +282,24 @@ describe("Engine crafting model", function()
 		assert.are_not.equal(qualityBefore, buildSim.outcomes[1].item.quality)
 	end)
 
-	it("marks unsupported currency rules and reports modeled add-affix probabilities", function()
+	it("models verified currency effects with spawn-weight odds and reports modeled add-affix probabilities", function()
 		local discovered = Crafting.Actions(build, { raw = HYBRID_RAW })
 		local currency = findAction(discovered.actions, "exalt")
 		assert.is_truthy(currency)
-		assert.is_false(currency.supported)
+		assert.is_true(currency.supported)
 		assert.is_false(currency.probabilityKnown)
+		assert.is_true(currency.modelProbabilitiesKnown)
 		assert.are.equal("currency", currency.kind)
+		assert.matches("odds", table.concat(currency.missingEvidence, "; "))
 		assert.is_true(#discovered.unsupported > 0)
 
-		local unsupportedSim = Crafting.Simulate(build, { raw = HYBRID_RAW, action = { id = "exalt" } })
-		assert.is_true(#unsupportedSim.unsupported > 0)
-		assert.are.equal(0, #unsupportedSim.outcomes)
-		assert.is_false(unsupportedSim.probabilitiesKnown)
+		local modeledSim = Crafting.Simulate(build, { raw = HYBRID_RAW, action = { id = "exalt" }, maxOutcomes = 3 })
+		assert.are.equal(0, #modeledSim.unsupported)
+		assert.is_true(#modeledSim.outcomes > 0)
+		assert.is_true(#modeledSim.outcomes <= 3)
+		assert.is_false(modeledSim.probabilitiesKnown)
+		assert.is_true(modeledSim.modelProbabilitiesKnown)
+		assert.are.equal("spawn_weight_model", modeledSim.probabilityBasis)
 
 		local addAction = findAction(discovered.actions, "add_affix")
 		assert.is_truthy(addAction)
@@ -613,7 +618,7 @@ describe("Engine crafting model", function()
 	it("rejects unsupported plan operations, conditional plan keys and unknown plan keys", function()
 		local plan = Crafting.Plan(build, {
 			raw = HYBRID_RAW,
-			plan = { { action = "exalt" } },
+			plan = { { action = "corrupt" } },
 			target = { quality = 0 },
 		})
 		assert.is_nil(plan.successProbability)
@@ -903,7 +908,7 @@ describe("Engine crafting model", function()
 
 		local unsupported = Crafting.Plan(build, {
 			raw = HYBRID_RAW,
-			plan = { { action = "exalt" } },
+			plan = { { action = "corrupt" } },
 			target = { quality = 20 },
 		})
 		assert.are.equal("unsupported", unsupported.method)
@@ -916,7 +921,7 @@ describe("Engine crafting model", function()
 	it("keeps unsupported and unknown-cost plans unknown instead of claiming zero or within budget", function()
 		local chaos = Crafting.Plan(build, {
 			raw = HYBRID_RAW,
-			plan = { action = "chaos" },
+			plan = { action = "corrupt" },
 			target = { quality = 0 },
 			budget = 100,
 		})
@@ -934,7 +939,7 @@ describe("Engine crafting model", function()
 
 		local chaosRepeat = Crafting.Plan(build, {
 			raw = HYBRID_RAW,
-			plan = { steps = { { action = "chaos" } }, repeatUntilSuccess = true },
+			plan = { steps = { { action = "corrupt" } }, repeatUntilSuccess = true },
 			target = { quality = 0 },
 			budget = 100,
 			maxAttempts = 5,
@@ -1589,16 +1594,18 @@ describe("Engine crafting model", function()
 		assert.is_true(#essence.missingEvidence > 0)
 
 		local exalt = findAction(discovered.actions, "exalt")
-		assert.is_false(exalt.supported)
-		assert.is_string(exalt.missingEvidence)
-		assert.matches("odds", exalt.missingEvidence)
+		assert.is_true(exalt.supported)
+		assert.are.equal("modeled_not_verified_game_odds", exalt.ruleStatus)
+		assert.is_true(#exalt.missingEvidence > 0)
+		assert.matches("odds", table.concat(exalt.missingEvidence, "; "))
 		local runeforge = findAction(discovered.actions, "runeforge")
 		assert.is_truthy(runeforge)
-		assert.is_false(runeforge.supported)
-		assert.matches("Verisium", runeforge.missingEvidence)
+		assert.is_true(runeforge.supported)
+		assert.are.equal("partially_verified", runeforge.ruleStatus)
+		assert.matches("Verisium", table.concat(runeforge.missingEvidence, "; "))
 		local desecrate = findAction(discovered.actions, "desecrate")
-		assert.is_false(desecrate.supported)
-		assert.matches("ModVeiled", desecrate.missingEvidence)
+		assert.is_true(desecrate.supported)
+		assert.matches("ModVeiled", table.concat(desecrate.missingEvidence, "; "))
 
 		assert.is_table(discovered.ruleCoverage)
 		assert.are.equal("1_0", discovered.ruleCoverage.gameVersion)
@@ -1607,15 +1614,15 @@ describe("Engine crafting model", function()
 		assert.is_true(#discovered.ruleCoverage.hypothetical > 0)
 		assert.is_true(#discovered.ruleCoverage.unsupported > 0)
 		assert.is_true(#discovered.ruleCoverage.unverifiedAssumptions > 0)
-		local foundExalt = false
+		local foundCorrupt = false
 		for _, entry in ipairs(discovered.ruleCoverage.unsupported) do
-			if entry.id == "exalt" then
-				foundExalt = true
+			if entry.id == "corrupt" then
+				foundCorrupt = true
 				assert.is_string(entry.missingEvidence)
 				assert.is_true(#entry.evidence > 0)
 			end
 		end
-		assert.is_true(foundExalt)
+		assert.is_true(foundCorrupt)
 
 		local ringRaw = table.concat({
 			"Rarity: RARE",
@@ -2102,5 +2109,151 @@ describe("Engine crafting model", function()
 		assert.are.equal(0.5, simulateRune.cost)
 		assert.are.equal("Armourer's Scrap", simulateRune.materials[1].name)
 		assert.is_false(simulateRune.materials[1].quantityKnown)
+	end)
+
+	it("models basic currency rules with spawn-weight odds and verified effects", function()
+		local normalRaw = "Rarity: NORMAL\nTest Ring\nRuby Ring\nItem Level: 80\n--------"
+		local magicRaw = "Rarity: MAGIC\nTest Ring\nRuby Ring\nItem Level: 80\n--------\n+15 to Strength"
+		local prices = {
+			["Orb of Transmutation"] = 1,
+			["Orb of Alteration"] = 1,
+			["Orb of Augmentation"] = 1,
+			["Regal Orb"] = 2,
+			["Exalted Orb"] = 5,
+			["Chaos Orb"] = 4,
+			["Orb of Annulment"] = 3,
+		}
+		local function simulate(raw, action, maxOutcomes)
+			return Crafting.Simulate(build, { raw = raw, action = action, prices = prices, maxOutcomes = maxOutcomes or 5 })
+		end
+		local transmute = simulate(normalRaw, { id = "transmute" })
+		assert.are.equal(0, #transmute.unsupported)
+		assert.is_true(#transmute.outcomes > 0)
+		assert.are.equal("MAGIC", transmute.outcomes[1].item.rarity)
+		assert.is_true(transmute.outcomes[1].item.occupied.prefixes + transmute.outcomes[1].item.occupied.suffixes == 1)
+		assert.are.equal("Orb of Transmutation", transmute.materials[1].name)
+		assert.is_true(transmute.costKnown)
+		assert.are.equal(1, transmute.cost)
+		assert.are.equal("modeled_not_verified_game_odds", transmute.ruleStatus)
+
+		local augment = simulate(magicRaw, { id = "augment", side = "Prefix" })
+		assert.is_true(#augment.outcomes > 0)
+		assert.are.equal("MAGIC", augment.outcomes[1].item.rarity)
+		assert.is_true(augment.outcomes[1].item.occupied.prefixes + augment.outcomes[1].item.occupied.suffixes == 2)
+
+		local regal = simulate(magicRaw, { id = "regal", side = "Prefix" })
+		assert.is_true(#regal.outcomes > 0)
+		assert.are.equal("RARE", regal.outcomes[1].item.rarity)
+		assert.is_true(regal.outcomes[1].item.occupied.prefixes + regal.outcomes[1].item.occupied.suffixes == 2)
+
+		local alter = simulate(magicRaw, { id = "alter" })
+		assert.is_true(#alter.outcomes > 0)
+		assert.are.equal("MAGIC", alter.outcomes[1].item.rarity)
+		assert.is_true(alter.outcomes[1].item.occupied.prefixes + alter.outcomes[1].item.occupied.suffixes == 1)
+
+		local exalt = simulate(HYBRID_RAW, { id = "exalt" })
+		assert.is_true(#exalt.outcomes > 0)
+		assert.is_true(exalt.outcomes[1].item.occupied.prefixes + exalt.outcomes[1].item.occupied.suffixes == 3)
+
+		local annul = simulate(HYBRID_RAW, { id = "annul" })
+		assert.is_true(#annul.outcomes > 0)
+		assert.is_true(annul.outcomes[1].item.occupied.prefixes + annul.outcomes[1].item.occupied.suffixes == 1)
+
+		local chaos = simulate(HYBRID_RAW, { id = "chaos" })
+		assert.is_true(#chaos.outcomes > 0)
+		assert.is_true(chaos.outcomes[1].item.occupied.prefixes + chaos.outcomes[1].item.occupied.suffixes == 2)
+
+		local wrongRarity = simulate(magicRaw, { id = "transmute" })
+		assert.are.equal("unsupported", wrongRarity.method)
+		assert.matches("Normal item", table.concat(wrongRarity.unsupported, "; "))
+	end)
+
+	it("models fracture, sanctify, desecrate, emotion, catalyst, artificer and runeforge from repo data", function()
+		local fourModRaw = table.concat({
+			"Rarity: RARE",
+			"Fracture Ring",
+			"Ruby Ring",
+			"Item Level: 80",
+			"--------",
+			"+15 to Strength",
+			"+20 to Dexterity",
+			"+25 to Intelligence",
+			"+30 to maximum Life",
+		}, "\n")
+		local fracture = Crafting.Simulate(build, { raw = fourModRaw, action = { id = "fracture" }, maxOutcomes = "all" })
+		assert.are.equal(0, #fracture.unsupported)
+		assert.is_true(#fracture.outcomes >= 1)
+		local fractured = false
+		for _, affix in ipairs(fracture.outcomes[1].item.affixes) do
+			if affix.fractured then fractured = true end
+		end
+		assert.is_true(fractured)
+		assert.are.equal("Fracturing Orb", fracture.materials[1].name)
+
+		local sanctify = Crafting.Simulate(build, {
+			raw = HYBRID_RAW,
+			action = { id = "sanctify", multipliers = { 0.8, 1.2, 0.9 } },
+			prices = { ["Omen of Sanctification"] = 2, ["Divine Orb"] = 5 },
+		})
+		assert.are.equal(0, #sanctify.unsupported)
+		assert.is_true(sanctify.outcomes[1].item.flags.sanctified)
+		assert.is_true(sanctify.outcomes[1].properties.raw:find("Sanctified", 1, true) ~= nil)
+		assert.are.equal(2, #sanctify.materials)
+		assert.is_true(sanctify.costKnown)
+		assert.are.equal(7, sanctify.cost)
+
+		local desecrate = Crafting.Simulate(build, {
+			raw = "Rarity: RARE\nTest Ring\nRuby Ring\nItem Level: 80\n--------\n+15 to Strength",
+			action = { id = "desecrate" },
+			maxOutcomes = 3,
+		})
+		assert.are.equal(0, #desecrate.unsupported)
+		assert.is_true(#desecrate.outcomes > 0)
+		assert.is_true(desecrate.outcomes[1].desecrated)
+		assert.is_true(desecrate.outcomes[1].item.flags.desecrated)
+
+		local jewelRaw = "Rarity: RARE\nEmotion Jewel\nRuby\nItem Level: 80\n--------\n15% increased Armour"
+		local emotion = Crafting.Simulate(build, {
+			raw = jewelRaw,
+			action = { id = "emotion", emotion = "Diluted Liquid Ire" },
+			maxOutcomes = 4,
+		})
+		assert.are.equal(0, #emotion.unsupported)
+		assert.is_true(#emotion.outcomes > 0)
+		assert.are.equal("JewelArmour", emotion.outcomes[1].modId)
+		assert.is_true(emotion.outcomes[1].crafted)
+		assert.are.equal("Diluted Liquid Ire", emotion.materials[1].name)
+
+		local catalyst = Crafting.Simulate(build, {
+			raw = fourModRaw,
+			action = { id = "catalyst", catalyst = "Flesh", quality = 20 },
+		})
+		assert.are.equal(0, #catalyst.unsupported)
+		assert.is_true(catalyst.outcomes[1].properties.raw:find("Catalyst: Flesh", 1, true) ~= nil)
+		assert.is_true(catalyst.outcomes[1].properties.raw:find("CatalystQuality: 20", 1, true) ~= nil)
+		assert.are.equal("partially_verified", catalyst.ruleStatus)
+
+		local artificer = Crafting.Simulate(build, { raw = HYBRID_RAW, action = { id = "artificer" } })
+		assert.are.equal(0, #artificer.unsupported)
+		assert.are.equal(2, artificer.outcomes[1].properties.sockets)
+		assert.are.equal("Artificer's Orb", artificer.materials[1].name)
+		assert.are.equal("partially_verified", artificer.ruleStatus)
+
+		local uniqueRaw = table.concat({
+			"Rarity: UNIQUE",
+			"Tidebreaker",
+			"Pointed Maul",
+			"Implicits: 1",
+			"Grants Skill: Level 20 Anchor Drop",
+			"Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies",
+		}, "\n")
+		local runeforge = Crafting.Simulate(build, {
+			raw = uniqueRaw,
+			action = { id = "runeforge", baseTypeId = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMaceVerisium9" },
+		})
+		assert.are.equal(0, #runeforge.unsupported)
+		assert.is_true(#runeforge.outcomes == 1)
+		assert.are.equal("Runeforged Pointed Maul", runeforge.outcomes[1].properties.base)
+		assert.are.equal("partially_verified", runeforge.ruleStatus)
 	end)
 end)

@@ -3,7 +3,8 @@
 //! All money/price code here is an adapter: live requests use `reqwest::blocking` only when no injected
 //! `response`/`responses`/`cache` transport was supplied, and every conversion uses an explicit observed rate.
 
-use crate::session::Shared;
+use crate::MarketHost;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Deref;
@@ -391,6 +392,10 @@ trait HttpTransport {
 struct AuthConfig {
     explicit_headers: Vec<(String, String)>,
     saved_poe_token: Option<String>,
+    saved_poe_refresh: Option<String>,
+    saved_poe_file: Option<PathBuf>,
+    saved_poe_expiry: u64,
+    saved_poe_needs_refresh: bool,
     require_saved_poe: bool,
     use_saved_poe: bool,
     secrets: Vec<String>,
@@ -398,10 +403,15 @@ struct AuthConfig {
 }
 
 impl AuthConfig {
+    #[cfg(test)]
     fn none() -> Self {
         Self {
             explicit_headers: Vec::new(),
             saved_poe_token: None,
+            saved_poe_refresh: None,
+            saved_poe_file: None,
+            saved_poe_expiry: 0,
+            saved_poe_needs_refresh: false,
             require_saved_poe: false,
             use_saved_poe: false,
             secrets: Vec::new(),
@@ -413,6 +423,8 @@ impl AuthConfig {
                 "redacted": true,
                 "savedLoginConfigured": false,
                 "savedLoginExpired": false,
+                "savedLoginRefreshAvailable": false,
+                "savedLoginRefreshed": false,
             }),
         }
     }
@@ -499,6 +511,8 @@ fn xml_attribute(xml: &str, name: &str) -> Option<String> {
 
 struct SavedPoeLogin {
     token: String,
+    refresh_token: Option<String>,
+    expiry: u64,
     expired: bool,
 }
 
@@ -507,12 +521,49 @@ fn parse_saved_poe_login(xml: &str, now: u64) -> Option<SavedPoeLogin> {
     if token.is_empty() {
         return None;
     }
+    let refresh_token = xml_attribute(xml, "lastRefreshToken").filter(|value| !value.is_empty());
     let expiry = xml_attribute(xml, "tokenExpiry").and_then(|text| text.parse::<u64>().ok()).unwrap_or(0);
     let expired = expiry != 0 && expiry <= now.saturating_add(60);
-    Some(SavedPoeLogin { token, expired })
+    Some(SavedPoeLogin { token, refresh_token, expiry, expired })
 }
 
-fn poe_settings_file(shared: &Shared) -> Option<PathBuf> {
+fn percent_encode_form(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+fn replace_xml_attribute(xml: &str, name: &str, value: &str) -> String {
+    let lower = xml.to_ascii_lowercase();
+    let needle = format!("{}=\"", name.to_ascii_lowercase());
+    if let Some(start) = lower.find(&needle) {
+        let at = start + needle.len();
+        if let Some(length) = xml[at..].find('"') {
+            let mut out = String::with_capacity(xml.len() + value.len());
+            out.push_str(&xml[..at]);
+            out.push_str(value);
+            out.push_str(&xml[at + length..]);
+            return out;
+        }
+    }
+    xml.to_string()
+}
+
+fn update_saved_login_xml(xml: &str, access: &str, refresh: Option<&str>, expiry: u64) -> String {
+    let mut updated = replace_xml_attribute(xml, "lastToken", access);
+    if let Some(refresh) = refresh {
+        updated = replace_xml_attribute(&updated, "lastRefreshToken", refresh);
+    }
+    replace_xml_attribute(&updated, "tokenExpiry", &expiry.to_string())
+}
+
+fn poe_settings_file(shared: &dyn MarketHost) -> Option<PathBuf> {
     let documents = shared.documents_dir();
     let installed = documents.map(|dir| dir.join("Path of Building (PoE2)").join("Settings.xml"));
     let checkout = shared.pob_root().map(|root| root.join("src").join("Settings.xml"));
@@ -523,7 +574,7 @@ fn poe_settings_file(shared: &Shared) -> Option<PathBuf> {
     }
 }
 
-fn build_auth(shared: Option<&Shared>, args: &Value) -> Result<AuthConfig, MarketError> {
+fn build_auth(shared: Option<&dyn MarketHost>, args: &Value) -> Result<AuthConfig, MarketError> {
     let mut explicit_headers: Vec<(String, String)> = Vec::new();
     let mut secrets: Vec<String> = Vec::new();
     let mut header_names: Vec<String> = Vec::new();
@@ -661,26 +712,50 @@ fn build_auth(shared: Option<&Shared>, args: &Value) -> Result<AuthConfig, Marke
     }
 
     let mut saved_poe_token: Option<String> = None;
+    let mut saved_poe_refresh: Option<String> = None;
+    let mut saved_poe_file: Option<PathBuf> = None;
+    let mut saved_poe_expiry = 0u64;
+    let mut saved_poe_needs_refresh = false;
     let mut saved_configured = false;
     let mut saved_expired = false;
     let now = now_secs();
     if use_saved_poe {
         if let Some(shared) = shared {
             if let Some(file) = poe_settings_file(shared) {
-                if let Ok(xml) = std::fs::read_to_string(file) {
+                if let Ok(xml) = std::fs::read_to_string(&file) {
                     if let Some(login) = parse_saved_poe_login(&xml, now) {
                         saved_configured = true;
                         if login.expired {
                             saved_expired = true;
-                            if require_saved_poe {
+                            if let Some(refresh) = login.refresh_token.clone() {
+                                if login.token.len() >= 3 {
+                                    secrets.push(login.token.clone());
+                                }
+                                if refresh.len() >= 3 {
+                                    secrets.push(refresh.clone());
+                                }
+                                saved_poe_token = Some(login.token);
+                                saved_poe_refresh = Some(refresh);
+                                saved_poe_file = Some(file.clone());
+                                saved_poe_expiry = login.expiry;
+                                saved_poe_needs_refresh = true;
+                            } else if require_saved_poe {
                                 return Err(MarketError::auth(
-                                    "the saved Path of Exile login has expired; use the Log in button or supply pasted/cached prices",
+                                    "the saved Path of Exile login has expired and has no refresh token; use the Log in button or supply pasted/cached prices",
                                 ));
                             }
                         } else {
                             if login.token.len() >= 3 {
                                 secrets.push(login.token.clone());
                             }
+                            if let Some(refresh) = login.refresh_token.clone() {
+                                if refresh.len() >= 3 {
+                                    secrets.push(refresh.clone());
+                                }
+                                saved_poe_refresh = Some(refresh);
+                            }
+                            saved_poe_file = Some(file.clone());
+                            saved_poe_expiry = login.expiry;
                             saved_poe_token = Some(login.token);
                         }
                     }
@@ -718,10 +793,16 @@ fn build_auth(shared: Option<&Shared>, args: &Value) -> Result<AuthConfig, Marke
         "redacted": true,
         "savedLoginConfigured": saved_configured,
         "savedLoginExpired": saved_expired,
+        "savedLoginRefreshAvailable": saved_poe_refresh.is_some(),
+        "savedLoginRefreshed": false,
     });
     Ok(AuthConfig {
         explicit_headers,
         saved_poe_token,
+        saved_poe_refresh,
+        saved_poe_file,
+        saved_poe_expiry,
+        saved_poe_needs_refresh,
         require_saved_poe,
         use_saved_poe,
         secrets,
@@ -729,7 +810,7 @@ fn build_auth(shared: Option<&Shared>, args: &Value) -> Result<AuthConfig, Marke
     })
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct CoordBucket {
     rule: String,
     window: u64,
@@ -740,7 +821,8 @@ struct CoordBucket {
     penalty_timeout: u64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct HostRateState {
     policy: Option<String>,
     buckets: Vec<CoordBucket>,
@@ -749,7 +831,8 @@ struct HostRateState {
     last_rate: Option<Value>,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 struct RateCoordinator {
     hosts: HashMap<String, HostRateState>,
 }
@@ -761,8 +844,50 @@ struct RateReservation {
 
 static RATE_COORDINATOR: OnceLock<Mutex<RateCoordinator>> = OnceLock::new();
 
+fn rate_state_path() -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("PATH_OF_SLOP_MARKET_RATE_STATE") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    #[cfg(test)]
+    {
+        None
+    }
+    #[cfg(not(test))]
+    {
+        Some(crate::assistant_state::default_path().with_file_name("market-rate-limits.json"))
+    }
+}
+
+fn load_rate_state_from(path: &std::path::Path) -> Option<RateCoordinator> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<RateCoordinator>(&text).ok()
+}
+
+fn save_rate_state_to(path: &std::path::Path, coordinator: &RateCoordinator) {
+    let Ok(text) = serde_json::to_string(coordinator) else { return; };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
+    if std::fs::write(&temp, text).is_ok() {
+        let _ = std::fs::rename(&temp, path);
+    }
+}
+
+fn persist_rate_coordinator(coordinator: &RateCoordinator) {
+    if let Some(path) = rate_state_path() {
+        save_rate_state_to(&path, coordinator);
+    }
+}
+
 fn rate_coordinator() -> &'static Mutex<RateCoordinator> {
-    RATE_COORDINATOR.get_or_init(|| Mutex::new(RateCoordinator::default()))
+    RATE_COORDINATOR.get_or_init(|| {
+        let loaded = rate_state_path().and_then(|path| load_rate_state_from(&path)).unwrap_or_default();
+        Mutex::new(loaded)
+    })
 }
 
 fn rate_limit_host_key(url: &str) -> String {
@@ -777,6 +902,49 @@ fn rate_limit_host_key(url: &str) -> String {
 }
 
 impl RateCoordinator {
+    fn merge_disk(&mut self) {
+        let Some(path) = rate_state_path() else { return; };
+        let Some(disk) = load_rate_state_from(&path) else { return; };
+        for (key, incoming) in disk.hosts {
+            match self.hosts.get_mut(&key) {
+                None => {
+                    self.hosts.insert(key, incoming);
+                }
+                Some(current) => {
+                    if incoming.retry_at.unwrap_or(0) > current.retry_at.unwrap_or(0) {
+                        current.retry_at = incoming.retry_at;
+                    }
+                    if current.last_rate.is_none() && incoming.last_rate.is_some() {
+                        current.last_rate = incoming.last_rate;
+                    }
+                    if current.policy.is_none() {
+                        current.policy = incoming.policy;
+                    }
+                    for bucket in incoming.buckets {
+                        if let Some(existing) = current
+                            .buckets
+                            .iter_mut()
+                            .find(|entry| entry.rule.eq_ignore_ascii_case(&bucket.rule) && entry.window == bucket.window)
+                        {
+                            existing.limit = bucket.limit.or(existing.limit);
+                            existing.used = existing.used.max(bucket.used);
+                            existing.remaining = match (existing.remaining, bucket.remaining) {
+                                (Some(a), Some(b)) => Some(a.min(b)),
+                                (Some(a), None) => Some(a),
+                                (None, Some(b)) => Some(b),
+                                (None, None) => None,
+                            };
+                            existing.reset_at = existing.reset_at.max(bucket.reset_at);
+                            existing.penalty_timeout = existing.penalty_timeout.max(bucket.penalty_timeout);
+                        } else {
+                            current.buckets.push(bucket);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn snapshot(host: &HostRateState, now: u64) -> Value {
         let mut rules: Map<String, Value> = Map::new();
         let mut any_exhausted = false;
@@ -844,6 +1012,7 @@ impl RateCoordinator {
     }
 
     fn acquire(&mut self, key: &str) -> Result<RateReservation, MarketError> {
+        self.merge_disk();
         let now = now_secs();
         let host = self.hosts.entry(key.to_string()).or_default();
         Self::prune(host, now);
@@ -990,6 +1159,7 @@ impl RateCoordinator {
                 }));
             }
         }
+        persist_rate_coordinator(self);
     }
 }
 
@@ -997,6 +1167,9 @@ impl RateCoordinator {
 fn reset_rate_limit_state() {
     let mut coordinator = rate_coordinator().lock().unwrap_or_else(|error| error.into_inner());
     coordinator.hosts.clear();
+    if let Some(path) = rate_state_path() {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 struct LiveHttp {
@@ -1015,6 +1188,111 @@ impl LiveHttp {
             .map_err(|error| MarketError::new("transport_error", format!("couldn't prepare the trade request: {error}")))?;
         Ok(Self { client, auth })
     }
+
+    fn refresh_saved_login(&mut self) -> Result<(), MarketError> {
+        let Some(refresh) = self.auth.saved_poe_refresh.clone() else {
+            return Err(MarketError::auth(
+                "the saved Path of Exile login has expired and has no refresh token; use the Log in button or supply pasted/cached prices",
+            ));
+        };
+        let body = format!(
+            "client_id=pob&grant_type=refresh_token&refresh_token={}",
+            percent_encode_form(&refresh)
+        );
+        let response = self
+            .client
+            .post("https://www.pathofexile.com/oauth/token")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .map_err(|error| {
+                MarketError::auth(format!("couldn't refresh the saved Path of Exile login: {}", self.auth.redact(&error.to_string())))
+                    .with_retryable(true)
+            })?;
+        let status = response.status();
+        let text = response.text().map_err(|error| {
+            MarketError::auth(format!("couldn't read the refreshed Path of Exile login: {}", self.auth.redact(&error.to_string())))
+        })?;
+        if !status.is_success() {
+            let detail = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .pointer("/error_description")
+                        .or_else(|| value.get("error"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .map(|detail| self.auth.redact(&detail))
+                .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+            let mut error = MarketError::auth(format!(
+                "Path of Exile refused the saved login refresh ({detail}); use the Log in button or supply pasted/cached prices"
+            ))
+            .with_status(status.as_u16());
+            error.retryable = status.as_u16() == 429 || status.is_server_error();
+            return Err(error);
+        }
+        let parsed: Value = serde_json::from_str(&text).map_err(|_| {
+            MarketError::auth("Path of Exile sent an unreadable saved login refresh").with_status(status.as_u16())
+        })?;
+        let access = parsed["access_token"]
+            .as_str()
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| MarketError::auth("Path of Exile's saved login refresh had no access token"))?
+            .to_string();
+        let rotated = parsed["refresh_token"].as_str().filter(|token| !token.is_empty()).map(str::to_string);
+        let expires = parsed["expires_in"].as_u64().unwrap_or(3600);
+        let expiry = now_secs().saturating_add(expires);
+        if access.len() >= 3 {
+            self.auth.secrets.push(access.clone());
+        }
+        if let Some(rotated) = &rotated {
+            if rotated.len() >= 3 {
+                self.auth.secrets.push(rotated.clone());
+            }
+        }
+        self.auth.saved_poe_token = Some(access.clone());
+        if let Some(rotated) = rotated.clone() {
+            self.auth.saved_poe_refresh = Some(rotated);
+        }
+        self.auth.saved_poe_expiry = expiry;
+        self.auth.saved_poe_needs_refresh = false;
+        if let Some(summary) = self.auth.summary.as_object_mut() {
+            summary.insert("savedLoginExpired".to_string(), json!(false));
+            summary.insert("savedLoginRefreshAvailable".to_string(), json!(self.auth.saved_poe_refresh.is_some()));
+            summary.insert("savedLoginRefreshed".to_string(), json!(true));
+            summary.insert("savedLoginExpiresAt".to_string(), json!(expiry));
+        }
+        if let Some(file) = self.auth.saved_poe_file.clone() {
+            if let Ok(xml) = std::fs::read_to_string(&file) {
+                let updated = update_saved_login_xml(&xml, &access, rotated.as_deref(), expiry);
+                let _ = std::fs::write(&file, updated);
+            }
+        }
+        Ok(())
+    }
+
+    fn send_once(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        headers: &[(String, String)],
+    ) -> Result<reqwest::blocking::Response, reqwest::Error> {
+        let builder = if method.eq_ignore_ascii_case("POST") {
+            self.client.post(url).header("Content-Type", "application/json")
+        } else {
+            self.client.get(url)
+        };
+        let mut builder = match body {
+            Some(body) => builder.body(body.to_string()),
+            None => builder,
+        };
+        for (name, value) in headers {
+            builder = builder.header(name, value);
+        }
+        builder.send()
+    }
 }
 
 impl HttpTransport for LiveHttp {
@@ -1024,11 +1302,23 @@ impl HttpTransport for LiveHttp {
                 .with_url(url)
                 .with_auth(Some(self.auth.summary.clone()))
         })?;
-        let request_headers = self.auth.headers_for_url(url).map_err(|error| {
+        let host_key = rate_limit_host_key(url);
+        let poe_host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(|host| is_pathofexile_host(host)))
+            .unwrap_or(false);
+        if poe_host && self.auth.use_saved_poe && self.auth.saved_poe_needs_refresh {
+            self.refresh_saved_login().map_err(|error| {
+                error
+                    .with_url(url)
+                    .with_auth(Some(self.auth.summary.clone()))
+                    .with_provider("pathofexile")
+            })?;
+        }
+        let mut request_headers = self.auth.headers_for_url(url).map_err(|error| {
             let auth = Some(self.auth.summary.clone());
             error.with_auth(auth).with_url(url)
         })?;
-        let host_key = rate_limit_host_key(url);
         let reservation = rate_coordinator()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1039,19 +1329,7 @@ impl HttpTransport for LiveHttp {
                     .with_auth(Some(self.auth.summary.clone()))
                     .with_provider(if url.contains("poe.ninja") { "poe.ninja" } else { "pathofexile" })
             })?;
-        let builder = if method.eq_ignore_ascii_case("POST") {
-            self.client.post(url).header("Content-Type", "application/json")
-        } else {
-            self.client.get(url)
-        };
-        let mut builder = match body {
-            Some(body) => builder.body(body.to_string()),
-            None => builder,
-        };
-        for (name, value) in request_headers {
-            builder = builder.header(name, value);
-        }
-        let response = match builder.send() {
+        let mut response = match self.send_once(method, url, body, &request_headers) {
             Ok(response) => response,
             Err(error) => {
                 rate_coordinator()
@@ -1066,6 +1344,38 @@ impl HttpTransport for LiveHttp {
                     .with_auth(Some(self.auth.summary.clone())));
             }
         };
+        if poe_host
+            && matches!(response.status().as_u16(), 401 | 403)
+            && self.auth.use_saved_poe
+            && self.auth.saved_poe_refresh.is_some()
+        {
+            self.refresh_saved_login().map_err(|error| {
+                error
+                    .with_url(url)
+                    .with_auth(Some(self.auth.summary.clone()))
+                    .with_provider("pathofexile")
+            })?;
+            request_headers = self.auth.headers_for_url(url).map_err(|error| {
+                error
+                    .with_url(url)
+                    .with_auth(Some(self.auth.summary.clone()))
+            })?;
+            response = match self.send_once(method, url, body, &request_headers) {
+                Ok(response) => response,
+                Err(error) => {
+                    rate_coordinator()
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .release(reservation);
+                    let raw = error.to_string();
+                    let sanitized = self.auth.redact(&raw.replace(url, &redact_url(url)));
+                    return Err(MarketError::new("network_error", format!("couldn't reach the trade source: {sanitized}"))
+                        .with_retryable(true)
+                        .with_url(url)
+                        .with_auth(Some(self.auth.summary.clone())));
+                }
+            };
+        }
         let status = response.status().as_u16();
         let mut headers = HashMap::new();
         for (name, value) in response.headers() {
@@ -1265,7 +1575,7 @@ fn scripted_responses_from_args(args: &Value) -> Result<Option<Vec<HttpResponse>
     Ok(None)
 }
 
-fn transport_for_args(shared: Option<&Shared>, args: &Value) -> Result<Box<dyn HttpTransport>, MarketError> {
+fn transport_for_args(shared: Option<&dyn MarketHost>, args: &Value) -> Result<Box<dyn HttpTransport>, MarketError> {
     if let Some(responses) = scripted_responses_from_args(args)? {
         return Ok(Box::new(ScriptedHttp::new(responses)));
     }
@@ -1273,6 +1583,7 @@ fn transport_for_args(shared: Option<&Shared>, args: &Value) -> Result<Box<dyn H
     Ok(Box::new(LiveHttp::new(auth)?))
 }
 
+#[cfg(test)]
 fn transport_from_args(args: &Value) -> Result<Box<dyn HttpTransport>, MarketError> {
     transport_for_args(None, args)
 }
@@ -1710,11 +2021,11 @@ fn search_trade_with(args: &Value, transport: &mut dyn HttpTransport) -> Result<
     Ok(answer)
 }
 
-pub fn search_trade(shared: &crate::session::Shared, args: &Value) -> Result<Value, String> {
+pub fn search_trade(shared: &dyn MarketHost, args: &Value) -> Result<Value, String> {
     search_trade_inner(shared, args).map_err(MarketError::into_public_string)
 }
 
-fn search_trade_inner(shared: &crate::session::Shared, args: &Value) -> Result<Value, MarketError> {
+fn search_trade_inner(shared: &dyn MarketHost, args: &Value) -> Result<Value, MarketError> {
     let mut transport = transport_for_args(Some(shared), args)?;
     search_trade_with(args, transport.as_mut())
 }
@@ -2223,8 +2534,66 @@ fn map_listing_entry(entry: &Value, index: usize, league: &str, query_id: Option
     row
 }
 
+fn annotate_listing_orderbook(rows: &mut [Value]) -> Value {
+    let mut groups: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    let mut total_priced = 0u64;
+    let mut total_unpriced = 0u64;
+    for (index, row) in rows.iter().enumerate() {
+        if row.get("priceKnown").and_then(Value::as_bool) == Some(true) {
+            let currency = row.get("currency").and_then(Value::as_str).unwrap_or("");
+            let amount = row.get("amount").and_then(Value::as_f64);
+            if let (Some(currency), Some(amount)) = (Some(currency).filter(|text| !text.is_empty()), amount.filter(|value| value.is_finite())) {
+                let key = (currency.to_ascii_lowercase(), format!("{amount:.6}"));
+                groups.entry(key).or_default().push(index);
+                total_priced += 1;
+                continue;
+            }
+        }
+        total_unpriced += 1;
+    }
+    let mut levels = Vec::new();
+    for (_, indices) in groups {
+        let depth = indices.len() as u64;
+        let first = &rows[indices[0]];
+        let currency = first.get("currency").cloned().unwrap_or(Value::Null);
+        let amount = first.get("amount").cloned().unwrap_or(Value::Null);
+        for index in indices {
+            rows[index]["depth"] = json!(depth);
+            rows[index]["orderbookDepth"] = json!(depth);
+        }
+        levels.push(json!({
+            "currency": currency,
+            "amount": amount,
+            "depth": depth,
+            "depthDefinition": "fetched listings at this price and currency",
+        }));
+    }
+    levels.sort_by(|a, b| {
+        let currency_a = a.get("currency").and_then(Value::as_str).unwrap_or("");
+        let currency_b = b.get("currency").and_then(Value::as_str).unwrap_or("");
+        currency_a
+            .cmp(currency_b)
+            .then_with(|| {
+                a.get("amount")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0)
+                    .partial_cmp(&b.get("amount").and_then(Value::as_f64).unwrap_or(0.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+    json!({
+        "source": "fetched listings",
+        "depthDefinition": "count of fetched listings at the same price and currency",
+        "totalPriced": total_priced,
+        "totalUnpriced": total_unpriced,
+        "levelCount": levels.len(),
+        "levels": levels,
+        "limit": "Depth covers the listings fetched by this request; it is not the provider's full order book.",
+    })
+}
+
 fn convert_entries(
-    shared: Option<&Shared>,
+    shared: Option<&dyn MarketHost>,
     entries: &[Value],
     league: &str,
     query_id: &str,
@@ -2291,7 +2660,7 @@ fn attach_fetch_resume(mut error: MarketError, resume: Value, rows: usize) -> Ma
 }
 
 fn fetch_listings_with(
-    shared: Option<&Shared>,
+    shared: Option<&dyn MarketHost>,
     args: &Value,
     transport: &mut dyn HttpTransport,
 ) -> Result<Value, MarketError> {
@@ -2539,6 +2908,7 @@ fn fetch_listings_with(
     let retry_after = partial_error.as_ref().and_then(|error| error.retry_after);
     let retry_at = partial_error.as_ref().and_then(|error| error.retry_at);
     let retryable = partial_error.as_ref().map(|error| error.retryable).unwrap_or(false);
+    let orderbook = annotate_listing_orderbook(&mut rows);
     let mut out = json!({
         "ok": true,
         "status": last_status,
@@ -2547,6 +2917,7 @@ fn fetch_listings_with(
         "queryId": query_id,
         "fetched": rows.len(),
         "rows": rows,
+        "orderbook": orderbook,
         "pagination": {
             "page": effective_page,
             "pageSize": page_size,
@@ -2592,11 +2963,11 @@ fn fetch_listings_with(
     Ok(out)
 }
 
-pub fn fetch_listings(shared: &crate::session::Shared, args: &Value) -> Result<Value, String> {
+pub fn fetch_listings(shared: &dyn MarketHost, args: &Value) -> Result<Value, String> {
     fetch_listings_inner(shared, args).map_err(MarketError::into_public_string)
 }
 
-fn fetch_listings_inner(shared: &crate::session::Shared, args: &Value) -> Result<Value, MarketError> {
+fn fetch_listings_inner(shared: &dyn MarketHost, args: &Value) -> Result<Value, MarketError> {
     let mut transport = transport_for_args(Some(shared), args)?;
     fetch_listings_with(Some(shared), args, transport.as_mut())
 }
@@ -2962,6 +3333,17 @@ fn copy_optional_fields(row: &mut Value, value: &Value, meta: &Value) {
         "game",
         "primaryValue",
         "currencyName",
+        "count",
+        "baseType",
+        "variant",
+        "links",
+        "icon",
+        "pay",
+        "receive",
+        "lowConfidence",
+        "chaosValue",
+        "exaltedValue",
+        "divineValue",
     ] {
         if let Some(field) = source.and_then(|map| map.get(key)).or_else(|| meta.get(key)) {
             if !field.is_null() {
@@ -3336,10 +3718,67 @@ fn collect_poe_ninja_items(value: &Value) -> HashMap<String, PoeNinjaItemMeta> {
                 category: object.get("category").and_then(Value::as_str).map(str::to_string),
                 details_id: object.get("detailsId").and_then(Value::as_str).map(str::to_string),
             };
+            if let Some(name) = meta.name.clone() {
+                items.entry(name.clone()).or_insert(PoeNinjaItemMeta {
+                    name: Some(name),
+                    category: meta.category.clone(),
+                    details_id: meta.details_id.clone(),
+                });
+            }
             items.entry(id).or_insert(meta);
         }
     }
     items
+}
+
+/// Legacy poe.ninja overview endpoints (`currencyoverview`/`itemoverview`) are still
+/// accepted through `endpoint`/`apiPath`, `source: "poe.ninja:currencyoverview"` or
+/// `legacy: true`. Returns the canonical legacy endpoint name and optional explicit path.
+fn poe_ninja_legacy_endpoint(args: &Value, live_args: Option<&Value>) -> Option<(String, Option<String>)> {
+    let mut explicit = live_string(
+        args,
+        live_args,
+        &["endpoint", "apiPath", "endpointPath", "poeNinjaEndpoint", "overview"],
+    );
+    if explicit.is_none() {
+        for key in ["source", "priceSource", "provider"] {
+            let text = args
+                .get(key)
+                .and_then(Value::as_str)
+                .or_else(|| live_args.and_then(|live| live.get(key)).and_then(Value::as_str));
+            if let Some(text) = text {
+                let lower = text.trim().to_ascii_lowercase();
+                if let Some(suffix) = lower.strip_prefix("poe.ninja:").or_else(|| lower.strip_prefix("poe.ninja/")) {
+                    if !suffix.is_empty() {
+                        explicit = Some(suffix.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if explicit.is_none() && live_bool(args, live_args, &["legacy", "legacyOverview"]).unwrap_or(false) {
+        return Some(("currencyoverview".to_string(), None));
+    }
+    let raw = explicit?;
+    let trimmed = raw.trim();
+    if trimmed.starts_with('/') {
+        let lower = trimmed.to_ascii_lowercase();
+        let name = if lower.contains("itemoverview") || lower.contains("item_overview") {
+            "itemoverview"
+        } else if lower.contains("currencyoverview") || lower.contains("currency_overview") {
+            "currencyoverview"
+        } else {
+            "currencyoverview"
+        };
+        return Some((name.to_string(), Some(trimmed.to_string())));
+    }
+    let lower = trimmed.to_ascii_lowercase().replace([' ', '_', '-'], "");
+    match lower.as_str() {
+        "currencyoverview" | "currency" | "legacycurrency" => Some(("currencyoverview".to_string(), None)),
+        "itemoverview" | "items" | "legacyitems" => Some(("itemoverview".to_string(), None)),
+        _ => None,
+    }
 }
 
 /// League-aware poe.ninja economy adapter for the documented exchange overview response shape
@@ -3362,7 +3801,14 @@ fn fetch_poe_ninja_prices(
         MarketError::invalid("poe.ninja price source needs 'league' (for example Standard or a current challenge league)")
             .with_provider("poe.ninja")
     })?;
-    let category_raw = live_string(args, live_args, &["type", "category", "overviewType"]).unwrap_or_else(|| "Currency".to_string());
+    let legacy = poe_ninja_legacy_endpoint(args, live_args);
+    let category_default = if legacy.as_ref().map(|(name, _)| name == "itemoverview").unwrap_or(false) {
+        "UniqueWeapons"
+    } else {
+        "Currency"
+    };
+    let category_raw = live_string(args, live_args, &["type", "category", "overviewType"])
+        .unwrap_or_else(|| category_default.to_string());
     let category = normalize_poe_ninja_type(&category_raw)?;
     let base_raw = live_string(args, live_args, &["apiBase", "poeNinjaBase", "baseUrl", "base_url"])
         .unwrap_or_else(|| POE_NINJA_SITE.to_string());
@@ -3372,7 +3818,7 @@ fn fetch_poe_ninja_prices(
     } else {
         format!("{trimmed_base}/{game}")
     };
-    let verify_league = live_bool(args, live_args, &["verifyLeague", "checkLeague"]).unwrap_or(false);
+    let verify_league = live_bool(args, live_args, &["verifyLeague", "checkLeague"]).unwrap_or(true);
     let mut league = requested_league;
     let mut verified = false;
     if verify_league {
@@ -3445,11 +3891,39 @@ fn fetch_poe_ninja_prices(
         league = resolved_league;
         verified = true;
     }
-    let url = format!(
-        "{game_base}/api/economy/exchange/current/overview?league={}&type={}",
-        encode_path(&league),
-        encode_path(&category)
-    );
+    let (url, schema, evidence, price_type) = match &legacy {
+        Some((name, Some(path))) => (
+            format!(
+                "{game_base}{}?league={}&type={}",
+                if path.starts_with('/') { path.clone() } else { format!("/{path}") },
+                encode_path(&league),
+                encode_path(&category)
+            ),
+            format!("poe.ninja.{name}.v1"),
+            format!("poe.ninja.{name}"),
+            name.clone(),
+        ),
+        Some((name, None)) => (
+            format!(
+                "{game_base}/api/economy/current/{name}?league={}&type={}",
+                encode_path(&league),
+                encode_path(&category)
+            ),
+            format!("poe.ninja.{name}.v1"),
+            format!("poe.ninja.{name}"),
+            name.clone(),
+        ),
+        None => (
+            format!(
+                "{game_base}/api/economy/exchange/current/overview?league={}&type={}",
+                encode_path(&league),
+                encode_path(&category)
+            ),
+            "poe.ninja.exchange.v1".to_string(),
+            "poe.ninja.exchange".to_string(),
+            "exchange".to_string(),
+        ),
+    };
     let response = transport
         .request("GET", &url, None)
         .map_err(|error| error.with_url(&url).with_provider("poe.ninja").with_league(Some(&league)))?;
@@ -3558,6 +4032,7 @@ fn fetch_poe_ninja_prices(
             .get("id")
             .or_else(|| object.get("detailsId"))
             .or_else(|| object.get("currencyTypeName"))
+            .or_else(|| object.get("name"))
             .and_then(Value::as_str)
             .map(str::to_string);
         let Some(id) = id else {
@@ -3583,12 +4058,20 @@ fn fetch_poe_ninja_prices(
             .map(str::to_string)
             .or_else(|| meta_info.and_then(|meta| meta.category.clone()))
             .unwrap_or_else(|| category.clone());
-        let uses_legacy_chaos = !object.contains_key("primaryValue") && object.contains_key("chaosEquivalent");
-        let row_currency = if uses_legacy_chaos { "chaos".to_string() } else { primary.clone() };
-        let primary_value = if uses_legacy_chaos {
-            object.get("chaosEquivalent").and_then(number_from_value)
+        let (row_currency, primary_value) = if let Some(value) = object.get("primaryValue").and_then(number_from_value) {
+            (primary.clone(), Some(value))
+        } else if let Some(value) = object
+            .get("chaosEquivalent")
+            .or_else(|| object.get("chaosValue"))
+            .and_then(number_from_value)
+        {
+            ("chaos".to_string(), Some(value))
+        } else if let Some(value) = object.get("divineValue").and_then(number_from_value) {
+            ("divine".to_string(), Some(value))
+        } else if let Some(value) = object.get("exaltedValue").and_then(number_from_value) {
+            ("exalted".to_string(), Some(value))
         } else {
-            object.get("primaryValue").and_then(number_from_value)
+            (primary.clone(), None)
         };
         let (line_at, line_text) = object
             .get("observedAt")
@@ -3605,12 +4088,16 @@ fn fetch_poe_ninja_prices(
             "currencyName": row_currency,
             "league": league,
             "source": "poe.ninja",
-            "evidence": "poe.ninja.exchange",
-            "priceType": "exchange",
+            "evidence": evidence,
+            "priceType": price_type,
             "provider": "poe.ninja",
             "game": game,
         });
-        for key in ["volumePrimaryValue", "maxVolumeCurrency", "maxVolumeRate", "sparkline"] {
+        for key in [
+            "volumePrimaryValue", "maxVolumeCurrency", "maxVolumeRate", "sparkline",
+            "count", "baseType", "variant", "links", "icon", "pay", "receive",
+            "lowConfidence", "chaosValue", "exaltedValue", "divineValue",
+        ] {
             if let Some(field) = object.get(key) {
                 row[key] = field.clone();
             }
@@ -3661,7 +4148,7 @@ fn fetch_poe_ninja_prices(
     let meta = json!({
         "source": "poe.ninja",
         "provider": "poe.ninja",
-        "schema": "poe.ninja.exchange.v1",
+        "schema": schema,
         "game": game,
         "league": league,
         "category": category,
@@ -4069,7 +4556,7 @@ fn market_prices_with(args: &Value, transport: &mut dyn HttpTransport) -> Result
     if source.starts_with("poe.ninja") {
         limits.push("poe.ninja exchange prices are provider estimates in the provider's primary currency; unavailable rows stay unpriced.".to_string());
         if shared_meta.get("leagueVerified").and_then(Value::as_bool) != Some(true) {
-            limits.push("The requested league was sent to poe.ninja but its active league list wasn't checked (pass verifyLeague: true to verify).".to_string());
+            limits.push("The requested league was sent to poe.ninja without checking its active league list (verifyLeague: false).".to_string());
         }
     }
     if !unpriced.is_empty() {
@@ -4162,11 +4649,11 @@ fn market_prices_with(args: &Value, transport: &mut dyn HttpTransport) -> Result
     Ok(out)
 }
 
-pub fn get_market_prices(shared: &crate::session::Shared, args: &Value) -> Result<Value, String> {
+pub fn get_market_prices(shared: &dyn MarketHost, args: &Value) -> Result<Value, String> {
     get_market_prices_inner(shared, args).map_err(MarketError::into_public_string)
 }
 
-fn get_market_prices_inner(shared: &crate::session::Shared, args: &Value) -> Result<Value, MarketError> {
+fn get_market_prices_inner(shared: &dyn MarketHost, args: &Value) -> Result<Value, MarketError> {
     let has_injected_data = args.get("pasted").is_some()
         || args.get("data").is_some()
         || args.get("prices").is_some()
@@ -4444,7 +4931,17 @@ fn rarity_from_raw(raw: &str) -> Option<String> {
         .map(|text| text.trim().to_ascii_uppercase())
 }
 
-pub fn get_owned_resources(shared: &crate::session::Shared, args: &Value) -> Result<Value, String> {
+fn settings_file(documents: Option<&std::path::Path>, pob_root: Option<&std::path::Path>) -> Option<PathBuf> {
+    let installed = documents.map(|dir| dir.join("Path of Building (PoE2)").join("Settings.xml"));
+    let checkout = pob_root.map(|root| root.join("src").join("Settings.xml"));
+    match (&installed, &checkout) {
+        (Some(file), _) if file.is_file() => installed,
+        (_, Some(file)) if file.is_file() => checkout,
+        _ => installed.or(checkout),
+    }
+}
+
+pub fn get_owned_resources(shared: &dyn MarketHost, args: &Value) -> Result<Value, String> {
     let mut request = match args.as_object() {
         Some(object) => object.clone(),
         None => Map::new(),
@@ -4452,7 +4949,7 @@ pub fn get_owned_resources(shared: &crate::session::Shared, args: &Value) -> Res
     request.insert("cmd".to_string(), json!("resources.owned"));
     if !request.contains_key("sharedFile") {
         let documents = shared.documents_dir();
-        if let Some(file) = crate::items::settings_file(documents.as_deref(), shared.pob_root().as_deref()) {
+        if let Some(file) = settings_file(documents.as_deref(), shared.pob_root().as_deref()) {
             request.insert("sharedFile".to_string(), json!(file.to_string_lossy()));
         }
     }
@@ -5428,7 +5925,8 @@ mod tests {
             "live": true,
             "league": "Standard",
             "convertTo": "divine",
-            "maxAge": 60
+            "maxAge": 60,
+            "verifyLeague": false
         });
         let answer = market_prices_with(&args, &mut transport).unwrap();
         assert_eq!(answer["source"], "poe.ninja");
@@ -5472,7 +5970,7 @@ mod tests {
         assert_eq!(missing["unpriced"], true);
         assert_eq!(missing["unavailableReason"], "missing primaryValue");
         assert!(answer["unpriced"].as_array().unwrap().contains(&json!("Mystery Orb")));
-        assert!(answer["limits"].as_array().unwrap().iter().any(|limit| limit.as_str().unwrap().contains("verifyLeague")));
+        assert!(answer["limits"].as_array().unwrap().iter().any(|limit| limit.as_str().unwrap().contains("verifyLeague: false")));
         let rates = answer["currencyRates"].as_array().unwrap();
         assert!(rates.iter().any(|rate| {
             rate["from"] == "exalted"
@@ -5487,7 +5985,7 @@ mod tests {
         let payload_observed = now.saturating_sub(15);
         let response = json_test_response(200, &[("date", &date)], poe_ninja_fixture(Some(payload_observed)), 0);
         let mut transport = ScriptedHttp::new(vec![to_http_response(response)]);
-        let answer = market_prices_with(&json!({ "source": "poe.ninja", "league": "Standard", "maxAge": 60 }), &mut transport).unwrap();
+        let answer = market_prices_with(&json!({ "source": "poe.ninja", "league": "Standard", "maxAge": 60, "verifyLeague": false }), &mut transport).unwrap();
         assert_eq!(answer["observedAt"], payload_observed);
         assert_eq!(answer["observedAtSource"], "payload");
         assert_eq!(answer["prices"][1]["observedAt"], payload_observed);
@@ -5496,7 +5994,7 @@ mod tests {
         let response = json_test_response(200, &[("date", &date)], poe_ninja_fixture(None), 0);
         let mut transport = ScriptedHttp::new(vec![to_http_response(response)]);
         let answer = market_prices_with(
-            &json!({ "source": "poe.ninja", "league": "Standard", "convertTo": "mirror", "maxAge": 60 }),
+            &json!({ "source": "poe.ninja", "league": "Standard", "convertTo": "mirror", "maxAge": 60, "verifyLeague": false }),
             &mut transport,
         )
         .unwrap();
@@ -5519,7 +6017,7 @@ mod tests {
             to_http_response(json_test_response(200, &[], fixture.clone(), 0)),
         ]);
         let answer = market_prices_with(
-            &json!({ "source": "poe.ninja", "league": "standard", "verifyLeague": true }),
+            &json!({ "source": "poe.ninja", "league": "standard" }),
             &mut transport,
         )
         .unwrap();
@@ -5563,6 +6061,7 @@ mod tests {
             "source": "poe.ninja",
             "live": true,
             "league": "Standard",
+            "verifyLeague": false,
             "baseUrl": server.base_url,
             "auth": { "type": "bearer", "token": secret },
             "headers": { "X-Custom-Auth": custom_secret }
@@ -5592,6 +6091,7 @@ mod tests {
             "source": "poe.ninja",
             "live": true,
             "league": "Standard",
+            "verifyLeague": false,
             "baseUrl": server2.base_url,
             "auth": { "type": "bearer", "token": secret }
         });
@@ -5627,6 +6127,7 @@ mod tests {
         );
         let login = parse_saved_poe_login(&good, now).unwrap();
         assert_eq!(login.token, "tok123");
+        assert_eq!(login.refresh_token.as_deref(), Some("ref"));
         assert!(!login.expired);
         let expired = format!(
             r#"<PathOfBuilding2><Accounts lastToken="oldtok" lastRefreshToken="ref" tokenExpiry="{}" /></PathOfBuilding2>"#,
@@ -5636,6 +6137,10 @@ mod tests {
         let config = AuthConfig {
             explicit_headers: Vec::new(),
             saved_poe_token: Some("saved-token-123".to_string()),
+            saved_poe_refresh: None,
+            saved_poe_file: None,
+            saved_poe_expiry: 0,
+            saved_poe_needs_refresh: false,
             require_saved_poe: false,
             use_saved_poe: true,
             secrets: vec!["saved-token-123".to_string()],
@@ -5648,6 +6153,10 @@ mod tests {
         let explicit = AuthConfig {
             explicit_headers: vec![("X-API-Key".to_string(), "key-secret-xyz".to_string())],
             saved_poe_token: None,
+            saved_poe_refresh: None,
+            saved_poe_file: None,
+            saved_poe_expiry: 0,
+            saved_poe_needs_refresh: false,
             require_saved_poe: false,
             use_saved_poe: false,
             secrets: vec!["key-secret-xyz".to_string()],
@@ -5910,4 +6419,168 @@ mod tests {
         assert_eq!(transport.requests.len(), 0);
     }
 
+
+    #[test]
+    fn poe_ninja_legacy_overview_adapters_parse_currency_and_item_overviews() {
+        let currency_fixture = json!({
+            "currencyDetails": [
+                { "id": "divine", "name": "Divine Orb", "tradeId": "divine" }
+            ],
+            "lines": [
+                { "currencyTypeName": "Divine Orb", "detailsId": "divine-orb", "chaosEquivalent": 150,
+                  "pay": { "value": 0.0067 }, "receive": { "value": 0.0064 } },
+                { "currencyTypeName": "Mystery Orb", "detailsId": "mystery-orb" }
+            ]
+        });
+        let mut transport = ScriptedHttp::new(vec![to_http_response(json_test_response(200, &[], currency_fixture, 0))]);
+        let answer = market_prices_with(
+            &json!({ "source": "poe.ninja:currencyoverview", "league": "Standard", "verifyLeague": false }),
+            &mut transport,
+        )
+        .unwrap();
+        assert_eq!(answer["schema"], "poe.ninja.currencyoverview.v1");
+        assert!(transport.requests[0].1.contains("/api/economy/current/currencyoverview?league=Standard&type=Currency"));
+        let rows = answer["prices"].as_array().unwrap();
+        let divine = rows.iter().find(|row| row["name"] == "Divine Orb").unwrap();
+        assert_eq!(divine["evidence"], "poe.ninja.currencyoverview");
+        assert_eq!(divine["priceType"], "currencyoverview");
+        assert_eq!(divine["currency"], "chaos");
+        assert_eq!(divine["amount"], 150);
+        assert_eq!(divine["pay"]["value"], 0.0067);
+        let mystery = rows.iter().find(|row| row["name"] == "Mystery Orb").unwrap();
+        assert_eq!(mystery["unpriced"], true);
+
+        let item_fixture = json!({
+            "lines": [
+                { "name": "Mageblood", "baseType": "Heavy Belt", "chaosValue": 50000, "divineValue": 250,
+                  "count": 5, "detailsId": "mageblood", "variant": "Standard" }
+            ]
+        });
+        let mut transport = ScriptedHttp::new(vec![to_http_response(json_test_response(200, &[], item_fixture, 0))]);
+        let answer = market_prices_with(
+            &json!({ "source": "poe.ninja", "endpoint": "itemoverview", "league": "Standard", "type": "UniqueWeapons", "verifyLeague": false }),
+            &mut transport,
+        )
+        .unwrap();
+        assert_eq!(answer["schema"], "poe.ninja.itemoverview.v1");
+        assert!(transport.requests[0].1.contains("/api/economy/current/itemoverview?league=Standard&type=UniqueWeapons"));
+        let row = &answer["prices"][0];
+        assert_eq!(row["name"], "Mageblood");
+        assert_eq!(row["baseType"], "Heavy Belt");
+        assert_eq!(row["count"], 5);
+        assert_eq!(row["amount"], 50000);
+        assert_eq!(row["currency"], "chaos");
+        assert_eq!(row["evidence"], "poe.ninja.itemoverview");
+    }
+
+    #[test]
+    fn fetch_listings_orderbook_reports_observed_depth_at_each_price() {
+        let mut a = listing_entry("a", "A", Some(2.0));
+        let mut b = listing_entry("b", "B", Some(2.0));
+        let mut c = listing_entry("c", "C", Some(2.0));
+        let mut d = listing_entry("d", "D", Some(5.0));
+        a["listing"]["price"] = json!({ "amount": 2, "currency": "exalted", "type": "~price" });
+        b["listing"]["price"] = json!({ "amount": 2, "currency": "exalted", "type": "~price" });
+        c["listing"]["price"] = json!({ "amount": 2, "currency": "exalted", "type": "~price" });
+        d["listing"]["price"] = json!({ "amount": 5, "currency": "exalted", "type": "~price" });
+        let response = json!({ "result": [a, b, c, d] });
+        let mut transport = ScriptedHttp::new(vec![to_http_response(json_test_response(200, &[], response, 0))]);
+        let args = json!({ "league": "Standard", "queryId": "q", "resultIds": ["a", "b", "c", "d"] });
+        let answer = fetch_listings_with(None, &args, &mut transport).unwrap();
+        assert_eq!(answer["fetched"], 4);
+        assert_eq!(answer["orderbook"]["totalPriced"], 4);
+        assert_eq!(answer["orderbook"]["totalUnpriced"], 0);
+        assert_eq!(answer["orderbook"]["levelCount"], 2);
+        let levels = answer["orderbook"]["levels"].as_array().unwrap();
+        assert_eq!(levels[0]["amount"], 2);
+        assert_eq!(levels[0]["depth"], 3);
+        assert_eq!(levels[1]["amount"], 5);
+        assert_eq!(levels[1]["depth"], 1);
+        let rows = answer["rows"].as_array().unwrap();
+        assert_eq!(rows[0]["depth"], 3);
+        assert_eq!(rows[3]["depth"], 1);
+    }
+
+    #[test]
+    fn rate_limit_state_and_oauth_token_rotation_round_trip_on_disk() {
+        let path = std::env::temp_dir().join(format!("path-of-slop-rate-state-{}.json", std::process::id()));
+        let mut coordinator = RateCoordinator::default();
+        coordinator.hosts.insert(
+            "https://www.pathofexile.com:443".to_string(),
+            HostRateState {
+                policy: Some("trade-search".to_string()),
+                buckets: vec![CoordBucket {
+                    rule: "ip".to_string(),
+                    window: 60,
+                    limit: Some(8),
+                    used: 2,
+                    remaining: Some(6),
+                    reset_at: 12345,
+                    penalty_timeout: 60,
+                }],
+                retry_at: Some(99999),
+                pending: 0,
+                last_rate: Some(json!({ "policy": "trade-search" })),
+            },
+        );
+        save_rate_state_to(&path, &coordinator);
+        let loaded = load_rate_state_from(&path).expect("persisted rate state loads");
+        let host = loaded.hosts.get("https://www.pathofexile.com:443").unwrap();
+        assert_eq!(host.policy.as_deref(), Some("trade-search"));
+        assert_eq!(host.retry_at, Some(99999));
+        assert_eq!(host.buckets[0].remaining, Some(6));
+        let _ = std::fs::remove_file(&path);
+
+        let xml = r#"<PathOfBuilding2><Accounts lastToken="old" lastRefreshToken="old-refresh" tokenExpiry="100" /></PathOfBuilding2>"#;
+        let rotated = update_saved_login_xml(xml, "new-access", Some("new-refresh"), 9999);
+        assert!(rotated.contains("lastToken=\"new-access\""));
+        assert!(rotated.contains("lastRefreshToken=\"new-refresh\""));
+        assert!(rotated.contains("tokenExpiry=\"9999\""));
+        let parsed = parse_saved_poe_login(&rotated, 9000).unwrap();
+        assert_eq!(parsed.token, "new-access");
+        assert_eq!(parsed.refresh_token.as_deref(), Some("new-refresh"));
+        assert!(!parsed.expired);
+    }
+
+    #[test]
+    fn expired_saved_login_with_refresh_token_is_accepted_for_refresh() {
+        let dir = std::env::temp_dir().join(format!("path-of-slop-market-login-{}", std::process::id()));
+        let settings = dir.join("Path of Building (PoE2)").join("Settings.xml");
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let now = now_secs();
+        std::fs::write(
+            &settings,
+            format!(
+                r#"<PathOfBuilding2><Accounts lastToken="expired-access" lastRefreshToken="refresh-token" tokenExpiry="{}" /></PathOfBuilding2>"#,
+                now.saturating_sub(120)
+            ),
+        )
+        .unwrap();
+        struct TestHost { documents: Option<PathBuf> }
+        impl MarketHost for TestHost {
+            fn documents_dir(&self) -> Option<PathBuf> { self.documents.clone() }
+            fn pob_root(&self) -> Option<PathBuf> { None }
+            fn ask_engine(&self, _request: &Value) -> Result<Value, String> { Err("no engine".to_string()) }
+            fn build_request(&self, _request: &Value) -> Result<Value, String> { Err("no engine".to_string()) }
+        }
+        let shared = TestHost { documents: Some(dir.clone()) };
+        let config = build_auth(Some(&shared), &json!({ "auth": "account" })).expect("expired login with refresh token can refresh");
+        assert_eq!(config.saved_poe_token.as_deref(), Some("expired-access"));
+        assert_eq!(config.saved_poe_refresh.as_deref(), Some("refresh-token"));
+        assert!(config.saved_poe_needs_refresh);
+        assert_eq!(config.summary["savedLoginExpired"], true);
+        assert_eq!(config.summary["savedLoginRefreshAvailable"], true);
+
+        std::fs::write(
+            &settings,
+            format!(
+                r#"<PathOfBuilding2><Accounts lastToken="expired-access" tokenExpiry="{}" /></PathOfBuilding2>"#,
+                now.saturating_sub(120)
+            ),
+        )
+        .unwrap();
+        let error = build_auth(Some(&shared), &json!({ "auth": "account" })).unwrap_err();
+        assert_eq!(error.kind, "authentication_required");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

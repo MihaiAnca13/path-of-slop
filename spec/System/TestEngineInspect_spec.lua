@@ -26,6 +26,13 @@ describe("Engine inspect", function()
 
 	it("reports capabilities, versions, data sources and limits", function()
 		local caps = Inspect.Capabilities(build)
+		assert.is_nil(caps.commandSchemas, "capabilities is compact by default")
+		assert.is_nil(caps.commandSchemaDefinitions, "capabilities omits schema definitions by default")
+		local schemas = ok({ cmd = "schema.get", all = true }).schemas
+		assert.is_table(schemas)
+		assert.is_table(caps.commandSummaries)
+		assert.is_table(caps.schemaAccess)
+		assert.are.equal("schema.get", caps.schemaAccess.command)
 		assert.are.equal(launch.versionNumber, caps.engineVersion)
 		assert.is_string(caps.gameVersion)
 		assert.is_string(caps.dataRevision)
@@ -119,7 +126,12 @@ describe("Engine inspect", function()
 		local commandNames = { }
 		for _, name in ipairs(caps.commands) do
 			commandNames[name] = true
-			local info = caps.commandSchemas[name]
+			local summary = caps.commandSummaries[name]
+			assert.is_table(summary)
+			assert.is_string(summary.module)
+			assert.is_boolean(summary.readOnly)
+			assert.is_string(summary.request)
+			local info = schemas[name]
 			assert.is_table(info)
 			assert.is_string(info.module)
 			assert.is_boolean(info.readOnly)
@@ -164,23 +176,23 @@ describe("Engine inspect", function()
 			"journal.state",
 		}) do
 			assert.is_truthy(commandNames[expected], expected .. " is missing from capabilities.commands")
-			assert.is_table(caps.commandSchemas[expected], expected .. " has no command metadata")
+			assert.is_table(schemas[expected], expected .. " has no command metadata")
 		end
-		assert.are.equal("Crafting", caps.commandSchemas["craft.simulate"].module)
-		assert.are.equal("Analysis", caps.commandSchemas["analysis.sensitivity"].module)
-		assert.are.equal("Knowledge", caps.commandSchemas["knowledge.mechanic_support"].module)
-		assert.are.equal("Inspect", caps.commandSchemas["rank.candidates"].module)
-		assert.are.equal("Journal", caps.commandSchemas["journal.state"].module)
-		assert.is_true(caps.commandSchemas["journal.state"].readOnly)
-		assert.are.equal("Analysis", caps.commandSchemas["analysis.replay"].module)
-		assert.is_true(caps.commandSchemas["analysis.replay"].readOnly)
+		assert.are.equal("Crafting", schemas["craft.simulate"].module)
+		assert.are.equal("Analysis", schemas["analysis.sensitivity"].module)
+		assert.are.equal("Knowledge", schemas["knowledge.mechanic_support"].module)
+		assert.are.equal("Inspect", schemas["rank.candidates"].module)
+		assert.are.equal("Journal", schemas["journal.state"].module)
+		assert.is_true(schemas["journal.state"].readOnly)
+		assert.are.equal("Analysis", schemas["analysis.replay"].module)
+		assert.is_true(schemas["analysis.replay"].readOnly)
 		for _, removed in ipairs({
 			"analysis.item_targets", "analysis.acquisition_routes",
 			"knowledge.explain_interaction", "knowledge.search_builds",
 			"knowledge.compare_collection", "knowledge.compare_observation",
 		}) do
 			assert.is_nil(commandNames[removed], removed .. " should not be advertised")
-			assert.is_nil(caps.commandSchemas[removed], removed .. " should have no schema")
+			assert.is_nil(schemas[removed], removed .. " should have no schema")
 		end
 		assert.is_true(#caps.commands > 70)
 	end)
@@ -832,7 +844,7 @@ describe("Engine inspect", function()
 
 	it("advertises machine-readable schemas, examples and unsupported combinations for nested requests", function()
 		local caps = Inspect.Capabilities(build)
-		local schemas = caps.commandSchemas
+		local schemas = ok({ cmd = "schema.get", all = true }).schemas
 		local function properties(name)
 			local info = schemas[name]
 			assert.is_table(info, name)
@@ -1547,5 +1559,28 @@ describe("Engine inspect", function()
 
 		-- The git helper itself reports a failed command as nil (unknown), not an empty successful result.
 		assert.is_nil(Inspect.RunGit("/nonexistent/path-of-slop-provenance-test", { "rev-parse", "HEAD" }))
+	end)
+
+	it("retrieves individual command schemas without the full capabilities payload", function()
+		local caps = Inspect.Capabilities(build)
+		assert.is_nil(caps.commandSchemas)
+		assert.is_nil(caps.commandSchemaDefinitions)
+		local full = Inspect.Capabilities(build, { includeSchemas = true })
+		assert.is_table(full.commandSchemas)
+		assert.is_table(full.commandSchemaDefinitions)
+		local single = ok({ cmd = "schema.get", name = "craft.simulate" })
+		assert.is_table(single.schemas["craft.simulate"])
+		assert.is_nil(single.schemas["analysis.search"])
+		assert.is_table(single.schemas["craft.simulate"].schema.properties.cmd)
+		local withoutResponse = ok({ cmd = "schema.get", names = { "capabilities", "analysis.search" }, includeResponse = false })
+		assert.is_table(withoutResponse.schemas.capabilities)
+		assert.is_nil(withoutResponse.schemas.capabilities.response)
+		assert.are.equal(2, #withoutResponse.names)
+		local missing = request({ cmd = "schema.get", name = "no.such.command" })
+		assert.is_false(missing.ok)
+		assert.is_truthy(tostring(missing.error):find("unknown engine command", 1, true))
+		local noNames = request({ cmd = "schema.get" })
+		assert.is_false(noNames.ok)
+		assert.is_truthy(tostring(noNames.error):find("needs name", 1, true))
 	end)
 end)

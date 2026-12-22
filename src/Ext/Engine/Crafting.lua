@@ -20,11 +20,19 @@ local Work = LoadModule("Ext/Engine/Work")
 
 local Crafting = { }
 
+if type(data) == "table" and not data.runeforgingCrafts then
+	local ok, crafts = pcall(LoadModule, "Data/VerisiumCrafts")
+	if ok then data.runeforgingCrafts = crafts end
+end
+
 local materialsForAction, stepCost, stepMaterialEntries
 
 local function jsonArray(list)
 	return setmetatable(list, { __jsontype = "array" })
 end
+
+local catalystNames = { "Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "Tul's", "Esh's", "Chayula's", "Reaver", "Sibilant", "Skittering", "Adaptive", "Necrotic" }
+local catalystDescriptors = { "Life", "Mana", "Defence", "Physical", "Fire", "Cold", "Lightning", "Chaos", "Attack", "Caster", "Speed", "Attribute", "Minion" }
 
 local function round(value, places)
 	local mult = 10 ^ (places or 0)
@@ -106,6 +114,41 @@ local EVIDENCE = {
 		version = GAME_VERSION_DISPLAY,
 		what = "Base socket limits and direct socket-count editing exist; Artificer's Orb eligibility, increment, cost and consumption rules are not in repo data",
 	},
+	currency_rules = {
+		source = "PoE2DB item text (https://poe2db.tw/us/Orb_of_Transmutation, Orb_of_Alteration, Orb_of_Augmentation, Regal_Orb, Exalted_Orb, Chaos_Orb, Orb_of_Annulment, Fracturing_Orb; retrieved 2026-12-22); src/Data/ModItem.lua spawn weights",
+		version = GAME_VERSION_DISPLAY,
+		what = "Item eligibility, consumption and effects for the basic currency orbs come from the game item text; random modifier selection uses PoB spawn weights as a model, not verified in-game odds, and roll values remain caller-selected or midpoint",
+	},
+	sanctify_rules = {
+		source = "PoE2DB Sanctified Items and Omen of Sanctification (https://poe2db.tw/us/Sanctified_Items, https://poe2db.tw/us/Omen_of_Sanctification; retrieved 2026-12-22); src/Classes/Item.lua (Sanctified flag, corruptedRange)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Omen of Sanctification makes the next Divine Orb used on a Rare item Sanctify it; Sanctifying multiplies each modifier value by a random 78%-122% value and marks the item Sanctified, preventing most further crafting",
+	},
+	desecrate_rules = {
+		source = "PoE2DB Desecrated Modifiers (https://poe2db.tw/us/Desecrated_Modifiers; retrieved 2026-12-22); src/Data/ModVeiled.lua; src/Classes/ItemsTab.lua (DESECRATED source)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Desecrating adds an Unrevealed Desecrated modifier, removing a random modifier when full; items with Desecrated modifiers cannot be Desecrated again and Desecrated modifiers cannot be Fractured; the source item identity/cost is not in repo data",
+	},
+	runeforge_rules = {
+		source = "PoE2DB Runeforging and Verisium (https://poe2db.tw/us/Runeforging, https://poe2db.tw/us/Verisium; retrieved 2026-12-22); src/Data/VerisiumCrafts.lua; src/Modules/ItemTools.lua",
+		version = GAME_VERSION_DISPLAY,
+		what = "Verisium Runeforging transforms matching bases to runeforged/runemastered base variants and unique runeforging upgrades lower-level unique bases; base mappings are in repo data, while exact Verisium/Alloy cost table and some eligibility/state rules are not",
+	},
+	emotion_rules = {
+		source = "PoE2DB Liquid Emotions (https://poe2db.tw/us/Liquid_Emotions; retrieved 2026-12-22); src/Data/LiquidEmotions.lua; src/Classes/ItemsTab.lua (EMOTION source)",
+		version = GAME_VERSION_DISPLAY,
+		what = "A distilled emotion removes a random modifier and augments a Rare Basic Jewel (or Time-Lost Jewel for Ancient emotions) with a guaranteed Crafted modifier mapped by jewel colour; the mapped modifiers are in LiquidEmotions.lua",
+	},
+	catalyst_rules = {
+		source = "PoE2DB Flesh Catalyst / Refined Flesh Catalyst (https://poe2db.tw/us/Flesh_Catalyst; retrieved 2026-12-22); src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua",
+		version = GAME_VERSION_DISPLAY,
+		what = "Catalysts add quality enhancing matching modifiers on rings/amulets or jewels and replace other quality types; the item model scales matching modifier values, while exact currency increment/quantity and caps beyond the item viewer defaults are not in repo data",
+	},
+	artificer_rules = {
+		source = "PoE2DB Artificer's Orb (https://poe2db.tw/us/Artificers_Orb; retrieved 2026-12-22); src/Classes/ItemsTab.lua; src/Data/Bases/*.lua (socketLimit)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Artificer's Orb adds one Augment Socket to a Martial Weapon, wand, staff or Armour; base socketLimit and the item viewer socket count edit are in repo data",
+	},
 }
 
 local function copyEvidence(keys)
@@ -142,6 +185,24 @@ local function ruleCoverage(unsupportedList)
 				evidence = copyEvidence({ "quality", "special_states" }),
 				what = "Deterministic direct quality target edit is verified; currency increment outcomes and number of currency items consumed are not modeled.",
 			},
+			{
+				id = "catalyst",
+				status = "partially_verified",
+				evidence = copyEvidence({ "catalyst_rules", "catalyst", "special_states" }),
+				what = "Direct catalyst type/quality property edit and matching-modifier scaling are verified from item data; exact currency increment/quantity and caps beyond viewer defaults are not modeled.",
+			},
+			{
+				id = "artificer",
+				status = "partially_verified",
+				evidence = copyEvidence({ "artificer_rules", "artificer", "special_states" }),
+				what = "Adding one Augment Socket to eligible martial weapons/armour with base socketLimit is verified from game item text and repo data; cost is one Artificer's Orb.",
+			},
+			{
+				id = "runeforge",
+				status = "partially_verified",
+				evidence = copyEvidence({ "runeforge_rules", "runeforging_existence", "special_states" }),
+				what = "Unique runeforging base-variant transformation is deterministic from VerisiumCrafts/base data; exact Verisium/Alloy cost and non-unique/state eligibility rules are not in repo data.",
+			},
 		}),
 		modeled = jsonArray({
 			{
@@ -154,6 +215,44 @@ local function ruleCoverage(unsupportedList)
 					"Roll values are uniformly or caller chosen; the game's actual roll distribution is not modeled.",
 					"Side selection when both sides are open is caller supplied rather than modeled.",
 				}),
+			},
+			{
+				id = "currency",
+				status = "modeled_not_verified_game_odds",
+				evidence = copyEvidence({ "currency_rules", "special_states" }),
+				what = "Transmute, alter, augment, regal, exalt, chaos and annul eligibility/consumption/effects come from game item text; random affix selection uses PoB spawn weights and roll values are caller/midpoint.",
+				unverifiedAssumptions = jsonArray({
+					"PoB spawn weights are model inputs, not verified in-game currency odds.",
+					"Roll values and side-selection/multi-modifier count distributions are modeled, not verified.",
+				}),
+			},
+			{
+				id = "fracture",
+				status = "modeled_not_verified_game_odds",
+				evidence = copyEvidence({ "currency_rules", "special_states", "affix_model" }),
+				what = "Fracturing Orb eligibility/effect are from game item text; random selection among at least four Fracturable non-desecrated modifiers is modeled uniformly.",
+				unverifiedAssumptions = jsonArray({ "Random fracture selection odds are modeled as uniform, not verified in-game odds." }),
+			},
+			{
+				id = "sanctify",
+				status = "modeled_not_verified_game_odds",
+				evidence = copyEvidence({ "sanctify_rules", "special_states" }),
+				what = "Omen of Sanctification + Divine Orb effect/consumption and 78%-122% per-modifier scaling are from game text; per-modifier multipliers are caller-supplied or midpoint.",
+				unverifiedAssumptions = jsonArray({ "Exact 78%-122% roll distribution is not modeled." }),
+			},
+			{
+				id = "desecrate",
+				status = "modeled_not_verified_game_odds",
+				evidence = copyEvidence({ "desecrate_rules", "affix_model", "special_states" }),
+				what = "Desecrated modifier pools come from ModVeiled/PoB data and effect/limit text from game text; material identity/cost and selection odds are modeled/unknown.",
+				unverifiedAssumptions = jsonArray({ "Desecration material identity/cost and selection odds are not verified from repo data." }),
+			},
+			{
+				id = "emotion",
+				status = "modeled_not_verified_game_odds",
+				evidence = copyEvidence({ "emotion_rules", "emotions", "special_states" }),
+				what = "Distilled emotion removal/crafted-modifier effect and colour mappings come from game text/LiquidEmotions.lua; removal/multi-modType selection and roll values are modeled.",
+				unverifiedAssumptions = jsonArray({ "Random removal odds, multi-modType selection and roll distributions are modeled, not verified." }),
 			},
 		}),
 		hypothetical = jsonArray({
@@ -1994,74 +2093,91 @@ end
 local CURRENCY_ACTIONS = {
 	{
 		id = "transmute", name = "Orb of Transmutation",
-		missingEvidence = "Normal-to-magic rarity transition and its exact modifier count/odds are not encoded in repo data; PoB spawn weights are not game odds",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact affix-selection odds and roll distributions are modeled from PoB spawn weights, not verified in-game odds",
 	},
 	{
 		id = "alter", name = "Orb of Alteration",
-		missingEvidence = "Magic item reroll outcome distribution and exact odds are not encoded in repo data",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact affix-selection odds, modifier-count distribution and roll distributions are modeled, not verified in-game odds",
 	},
 	{
 		id = "augment", name = "Orb of Augmentation",
-		missingEvidence = "Magic item add-modifier eligibility and odds are not encoded in repo data",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact affix-selection odds and roll distributions are modeled from PoB spawn weights, not verified in-game odds",
 	},
 	{
 		id = "regal", name = "Regal Orb",
-		missingEvidence = "Magic-to-rare transition and added-modifier odds are not encoded in repo data",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact added-modifier odds and roll distributions are modeled from PoB spawn weights, not verified in-game odds",
 	},
 	{
 		id = "exalt", name = "Exalted Orb",
-		missingEvidence = "Rare item add-modifier odds and side-selection rules are not encoded in repo data; PoB spawn weights are not in-game odds",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact added-modifier odds, side-selection odds and roll distributions are modeled from PoB spawn weights, not verified in-game odds",
 	},
 	{
 		id = "chaos", name = "Chaos Orb",
-		missingEvidence = "Rare item reroll outcome distribution and exact odds are not encoded in repo data",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact removal/addition odds and roll distributions are modeled from PoB spawn weights, not verified in-game odds",
 	},
 	{
 		id = "annul", name = "Orb of Annulment",
-		missingEvidence = "Random modifier removal odds and side/omen interactions are not encoded in repo data",
+		evidenceKeys = { "currency_rules", "special_states" },
+		missingEvidence = "Exact modifier-removal odds are modeled as uniform, not verified in-game odds",
+	},
+}
+
+local SPECIAL_MODELED_ACTIONS = {
+	{
+		id = "fracture", name = "Fracturing Orb", kind = "special",
+		ruleStatus = "modeled_not_verified_game_odds",
+		evidenceKeys = { "currency_rules", "special_states", "affix_model" },
+		missingEvidence = "Exact random fracture selection odds are modeled as uniform; Fracturing Orb eligibility and effect come from game item text",
+	},
+	{
+		id = "sanctify", name = "Sanctification (Omen of Sanctification + Divine Orb)", kind = "special",
+		ruleStatus = "modeled_not_verified_game_odds",
+		evidenceKeys = { "sanctify_rules", "special_states" },
+		missingEvidence = "Exact per-modifier 78%-122% roll distribution is modeled from caller values or the midpoint",
+	},
+	{
+		id = "desecrate", name = "Desecration (Abyssal material)", kind = "special",
+		ruleStatus = "modeled_not_verified_game_odds",
+		evidenceKeys = { "desecrate_rules", "affix_model", "special_states" },
+		missingEvidence = "Desecration material/bone identity, exact cost and selection odds are not in repo data; pools and spawn weights come from src/Data/ModVeiled.lua and PoB spawn-weight data",
+	},
+	{
+		id = "runeforge", name = "Verisium Runeforging", kind = "special",
+		ruleStatus = "partially_verified",
+		evidenceKeys = { "runeforge_rules", "runeforging_existence", "special_states" },
+		missingEvidence = "Exact Verisium/Alloy cost table, non-unique base transformation rules and some state eligibility rules are not in repo data; unique base mappings are deterministic from repo data",
+	},
+	{
+		id = "emotion", name = "Distilled Emotion Jewel Enchanting", kind = "special",
+		ruleStatus = "modeled_not_verified_game_odds",
+		evidenceKeys = { "emotion_rules", "emotions", "special_states" },
+		missingEvidence = "Exact random removal odds, multi-modType selection and roll distributions are modeled; mapping and effect come from game text and repo data",
+	},
+	{
+		id = "catalyst", name = "Catalyst Quality", kind = "special",
+		ruleStatus = "partially_verified",
+		evidenceKeys = { "catalyst_rules", "catalyst", "special_states" },
+		missingEvidence = "Exact catalyst currency increment/quantity and caps beyond item viewer defaults are not in repo data; direct catalyst quality property edit is verified from item data",
+	},
+	{
+		id = "artificer", name = "Artificer's Orb Socket", kind = "special",
+		ruleStatus = "partially_verified",
+		evidenceKeys = { "artificer_rules", "artificer", "special_states" },
+		missingEvidence = "Exact cost beyond one Artificer's Orb and any special base eligibility beyond socketLimit/martial tags are not in repo data; adding one augment socket is verified from game text and repo data",
 	},
 }
 
 local SPECIAL_UNSUPPORTED_ACTIONS = {
 	{
-		id = "desecrate", name = "Desecration (Abyss)",
-		evidenceKeys = { "special_states", "affix_model" },
-		missingEvidence = "Desecrated modifier pools exist in src/Data/ModVeiled.lua and ItemsTab's DESECRATED source, but the desecration currency/source identity, item eligibility and rarity rules, consumption/cost, replacement/limit behaviour and outcome odds are not encoded in repo data",
-	},
-	{
-		id = "fracture", name = "Fracturing Orb",
-		evidenceKeys = { "special_states", "currency_existence" },
-		missingEvidence = "Fractured modifier flags exist in Item.lua, but fracturing eligibility, which modifier is selected and with what odds, consumption/cost and success/failure outcomes are not encoded in repo data",
-	},
-	{
-		id = "sanctify", name = "Sanctification",
-		evidenceKeys = { "special_states" },
-		missingEvidence = "The sanctified flag exists in Item.lua, but the sanctification currency/source, eligibility, effects, roll/quality rules and consumption are not encoded in repo data",
-	},
-	{
 		id = "corrupt", name = "Vaal Orb / Corruption",
 		evidenceKeys = { "special_states", "currency_existence" },
 		missingEvidence = "The corrupted flag and ModCorrupted pools exist, but ItemsTab:CorruptDisplayItem is explicitly a PoE 1 placeholder; the 1.0 corruption outcome distribution, item-state interactions and consumption rules are not encoded in repo data",
-	},
-	{
-		id = "runeforge", name = "Verisium Runeforging",
-		evidenceKeys = { "runeforging_existence", "special_states" },
-		missingEvidence = "Source-to-runeforged/runemastered base mappings and base stats exist, but Verisium/Alloy cost and consumption, eligibility, item-level rules, deterministic vs random selection among multiple variants, and handling of existing mods/quality are not encoded in repo data",
-	},
-	{
-		id = "emotion", name = "Distilled Emotion Jewel Enchanting",
-		evidenceKeys = { "emotions" },
-		missingEvidence = "LiquidEmotions.lua maps jewel colour and radiusJewel to a modifier, but jewel eligibility, application/replacement and capacity rules, exact consumption/tier rules and roll distributions are not encoded in repo data",
-	},
-	{
-		id = "catalyst", name = "Catalyst Quality",
-		evidenceKeys = { "catalyst", "currency_existence" },
-		missingEvidence = "Catalyst types and modifier-tag scaling exist, but catalyst currency increments, quantity consumed, quality caps, replacement behaviour and eligibility are not encoded in repo data",
-	},
-	{
-		id = "artificer", name = "Artificer's Orb Socket",
-		evidenceKeys = { "artificer", "special_states" },
-		missingEvidence = "Base socketLimit exists and the item viewer can edit socket count, but Artificer's Orb eligibility, socket increment cap, cost and consumption rules are not encoded in repo data",
 	},
 }
 
@@ -2701,27 +2817,176 @@ local function discoverActions(build, item, inspected, includeChoices)
 		})
 	end
 	for _, currency in ipairs(CURRENCY_ACTIONS) do
-		local reason = ("%s outcome rules are not verified for this game version; only spawn weights and legality inputs are available in repo data"):format(currency.name)
-		local missing = currency.missingEvidence or "outcome rules and odds are not encoded in repo data"
+		local reasons = { }
+		if item.corrupted then t_insert(reasons, "item is corrupted") end
+		if item.mirrored then t_insert(reasons, "item is mirrored") end
+		if item.sanctified then t_insert(reasons, "item is sanctified") end
+		if item.crafted then t_insert(reasons, "crafted item editor items are not supported by currency simulation") end
+		if inspected.item.capacityUncertain then
+			t_insert(reasons, "custom modifier lines are not verified game affixes; affix capacity is uncertain")
+		end
+		local function needRarity(list, message)
+			local ok = false
+			for _, rarity in ipairs(list) do if item.rarity == rarity then ok = true break end end
+			if not ok then t_insert(reasons, message) end
+		end
+		if currency.id == "transmute" then
+			needRarity({ "NORMAL" }, "Orb of Transmutation can only be used on a Normal item")
+		elseif currency.id == "alter" then
+			needRarity({ "MAGIC" }, "Orb of Alteration can only be used on a Magic item")
+			if item.fractured then t_insert(reasons, "fractured modifiers cannot be reforged") end
+		elseif currency.id == "augment" then
+			needRarity({ "MAGIC" }, "Orb of Augmentation can only be used on a Magic item")
+			if openPrefixes <= 0 and openSuffixes <= 0 then t_insert(reasons, "there is no open affix slot") end
+		elseif currency.id == "regal" then
+			needRarity({ "MAGIC" }, "Regal Orb can only be used on a Magic item")
+		elseif currency.id == "exalt" then
+			needRarity({ "RARE" }, "Exalted Orb can only be used on a Rare item")
+			if openPrefixes <= 0 and openSuffixes <= 0 then t_insert(reasons, "there is no open affix slot") end
+		elseif currency.id == "chaos" then
+			needRarity({ "RARE" }, "Chaos Orb can only be used on a Rare item")
+			local removable = 0
+			for _, affix in ipairs(inspected.item.affixes or { }) do if not affix.fractured then removable = removable + 1 end end
+			if removable == 0 then t_insert(reasons, "item has no removable modifier") end
+		elseif currency.id == "annul" then
+			needRarity({ "MAGIC", "RARE" }, "Orb of Annulment can only be used on a Magic or Rare item")
+			local removable = 0
+			for _, affix in ipairs(inspected.item.affixes or { }) do if not affix.fractured then removable = removable + 1 end end
+			if removable == 0 then t_insert(reasons, "item has no removable modifier") end
+		end
+		if not item.itemLevel then t_insert(reasons, "item level is missing, so affix spawn eligibility and probabilities are unknown") end
 		t_insert(actions, {
 			id = currency.id,
 			name = currency.name,
 			kind = "currency",
-			ruleStatus = "unsupported",
-			evidence = copyEvidence({ "currency_existence" }),
-			missingEvidence = missing,
-			eligible = false,
-			reasons = jsonArray({ reason }),
-			materials = jsonArray({ { name = currency.name, quantity = 1 } }),
-			outcomeRules = { verified = false },
-			supported = false,
+			ruleStatus = currency.ruleStatus or "modeled_not_verified_game_odds",
+			evidence = copyEvidence(currency.evidenceKeys),
+			missingEvidence = jsonArray({ currency.missingEvidence }),
+			eligible = #reasons == 0,
+			reasons = jsonArray(reasons),
+			materials = jsonArray({ { name = currency.name, quantity = 1, quantityKnown = true } }),
+			outcomeRules = {
+				verified = true,
+				modeledOdds = true,
+				usesSpawnWeights = true,
+				rollDistribution = "caller_selected_or_midpoint_not_modeled",
+				note = "Eligibility, consumption and effect text are from game item text; random modifier selection uses PoB spawn weights as a model, not verified in-game odds.",
+			},
+			supported = true,
+			hypothetical = false,
+			ruleVerified = false,
 			probabilityKnown = false,
-			notes = jsonArray({ "Unsupported: not offered as a legal crafting outcome." }),
+			modelProbabilitiesKnown = true,
+			probabilityBasis = "spawn_weight_model",
+			notes = jsonArray({
+				"Modifier odds are modeled from PoB spawn weights; roll values default to the midpoint or caller values.",
+				"Use action.side to restrict the side when both prefix and suffix slots are open; otherwise side selection is modeled equally.",
+			}),
 		})
-		t_insert(unsupported, {
-			id = currency.id, name = currency.name, reason = reason,
-			evidence = copyEvidence({ "currency_existence" }),
-			missingEvidence = missing,
+	end
+	for _, entry in ipairs(SPECIAL_MODELED_ACTIONS) do
+		local reasons = { }
+		if item.corrupted then t_insert(reasons, "item is corrupted") end
+		if item.mirrored then t_insert(reasons, "item is mirrored") end
+		if item.sanctified then t_insert(reasons, "item is sanctified") end
+		if item.crafted then t_insert(reasons, "crafted item editor items are not supported by this operation") end
+		local choices = { }
+		if entry.id == "fracture" then
+			if item.rarity ~= "RARE" then t_insert(reasons, "Fracturing Orb can only be used on a Rare item") end
+			if item.fractured then t_insert(reasons, "Fracturing Orb cannot be used on an item that already has a Fractured modifier") end
+			if inspected.item.capacityUncertain then t_insert(reasons, "custom modifier lines are not verified game affixes; fracture eligibility is uncertain") end
+			local fracturable = 0
+			for _, affix in ipairs(inspected.item.affixes or { }) do
+				if not affix.fractured and not affix.desecrated then fracturable = fracturable + 1 end
+			end
+			if fracturable < 4 then t_insert(reasons, ("needs at least 4 Fracturable modifiers; found %d"):format(fracturable)) end
+		elseif entry.id == "sanctify" then
+			if item.rarity ~= "RARE" then t_insert(reasons, "Omen of Sanctification + Divine Orb can only be used on a Rare item") end
+		elseif entry.id == "desecrate" then
+			if item.rarity ~= "RARE" then t_insert(reasons, "desecration requires a Rare item") end
+			if item.desecrated then t_insert(reasons, "items with Desecrated modifiers cannot be Desecrated again") end
+			if inspected.item.capacityUncertain then t_insert(reasons, "custom modifier lines are not verified game affixes; desecration eligibility is uncertain") end
+			if not item.itemLevel then t_insert(reasons, "item level is missing, so desecrated modifier eligibility is unknown") end
+		elseif entry.id == "runeforge" then
+			local crafts = data.runeforgingCrafts and data.runeforgingCrafts[item.baseName]
+			if not crafts or #crafts == 0 then t_insert(reasons, "no runeforging base mapping for this base in src/Data/VerisiumCrafts.lua") end
+			if item.rarity ~= "UNIQUE" then t_insert(reasons, "only unique runeforging base variants are verified from repo data") end
+			if includeChoices and crafts then
+				for _, craft in ipairs(crafts) do
+					t_insert(choices, { baseTypeId = craft.baseTypeId, name = craft.name })
+				end
+			end
+		elseif entry.id == "emotion" then
+			if item.type ~= "Jewel" then t_insert(reasons, "distilled emotion jewel enchanting can only be used on a jewel") end
+			if item.rarity ~= "RARE" then t_insert(reasons, "distilled emotions can only be used on a Rare jewel") end
+			local radiusJewel = not not (item.base and item.base.subType and tostring(item.base.subType):match("Radius"))
+			local baseColour
+			for _, colour in ipairs({ "Ruby", "Emerald", "Sapphire", "Diamond" }) do
+				if tostring(item.baseName):match(colour) then baseColour = colour break end
+			end
+			if not baseColour then t_insert(reasons, "jewel base colour could not be determined from its base name") end
+			local emotionChoices = { }
+			if baseColour and item.type == "Jewel" and item.rarity == "RARE" then
+				for metadataId, emotion in pairs(data.emotions or { }) do
+					if emotion.radiusJewel == radiusJewel and emotion.mods and emotion.mods[baseColour] and next(emotion.mods[baseColour]) then
+						t_insert(emotionChoices, { name = emotion.name, metadataId = metadataId, tierLevel = emotion.tierLevel, radiusJewel = radiusJewel, colour = baseColour })
+					end
+				end
+				t_sort(emotionChoices, function(a, b)
+					if a.tierLevel ~= b.tierLevel then return a.tierLevel > b.tierLevel end
+					return tostring(a.name) < tostring(b.name)
+				end)
+			end
+			if #emotionChoices == 0 then t_insert(reasons, "no emotion mapping is available for this jewel colour and type") end
+			choices = emotionChoices
+		elseif entry.id == "catalyst" then
+			local itemType = item.base and item.base.type
+			if not (item.canHaveCatalyst or itemType == "Amulet" or itemType == "Ring" or itemType == "Jewel") then
+				t_insert(reasons, "catalysts can only be applied to rings, amulets, jewels or items with 'Catalysts can be applied to this item'")
+			end
+			if includeChoices then
+				for index, name in ipairs(catalystNames) do
+					t_insert(choices, { name = name, descriptor = catalystDescriptors[index] })
+				end
+			end
+		elseif entry.id == "artificer" then
+			local base = item.base
+			local tags = base and base.tags or { }
+			local allowedBase = base and base.socketLimit and base.socketLimit > 0
+				and (base.weapon or base.armour or tags.wand or tags.staff or tags.sceptre)
+			if not allowedBase then
+				t_insert(reasons, "Artificer's Orb requires a Martial Weapon, wand, staff or Armour with a base socket limit")
+			else
+				local current = tonumber(item.itemSocketCount) or 0
+				local maxSockets = m_min(6, tonumber(base.socketLimit) or 0)
+				if current >= maxSockets then
+					t_insert(reasons, ("item already has the maximum %d augment socket(s) for this base"):format(maxSockets))
+				end
+			end
+		end
+		t_insert(actions, {
+			id = entry.id,
+			name = entry.name,
+			kind = entry.kind or "special",
+			ruleStatus = entry.ruleStatus or "modeled_not_verified_game_odds",
+			evidence = copyEvidence(entry.evidenceKeys),
+			missingEvidence = jsonArray({ entry.missingEvidence }),
+			eligible = #reasons == 0,
+			reasons = jsonArray(reasons),
+			choices = #choices > 0 and { variants = jsonArray(choices) } or nil,
+			materials = jsonArray({ { name = entry.name, quantity = 1, quantityKnown = entry.id ~= "runeforge" and entry.id ~= "desecrate" } }),
+			outcomeRules = {
+				verified = entry.id ~= "emotion" and entry.id ~= "desecrate" and entry.id ~= "fracture",
+				modeledOdds = entry.id == "emotion" or entry.id == "desecrate" or entry.id == "fracture",
+				note = entry.missingEvidence,
+			},
+			supported = true,
+			hypothetical = false,
+			ruleVerified = entry.ruleStatus == "verified",
+			probabilityKnown = entry.id == "catalyst" or entry.id == "artificer" or entry.id == "runeforge",
+			modelProbabilitiesKnown = true,
+			probabilityBasis = (entry.id == "catalyst" or entry.id == "artificer" or entry.id == "runeforge") and "deterministic" or "spawn_weight_model",
+			notes = jsonArray({ entry.missingEvidence }),
 		})
 	end
 	for _, entry in ipairs(SPECIAL_UNSUPPORTED_ACTIONS) do
@@ -2785,7 +3050,7 @@ local function addLinesToRaw(item, lines)
 	return table.concat(output, "\n")
 end
 
-local function applyModToItem(item, modId, mod, side, range)
+local function applyModToItem(item, modId, mod, side, range, flags)
 	local copy = cloneItem(item)
 	if not copy then
 		return nil
@@ -2796,7 +3061,7 @@ local function applyModToItem(item, modId, mod, side, range)
 		local placed = false
 		for index = 1, m_max(#list, limit) do
 			if not list[index] or list[index].modId == "None" then
-				list[index] = { modId = modId, range = range or 0.5 }
+				list[index] = { modId = modId, range = range or 0.5, crafted = flags and flags:find("crafted", 1, true) and true or nil }
 				placed = true
 				break
 			end
@@ -2805,14 +3070,107 @@ local function applyModToItem(item, modId, mod, side, range)
 			if #list >= limit then
 				return nil
 			end
-			t_insert(list, { modId = modId, range = range or 0.5 })
+			t_insert(list, { modId = modId, range = range or 0.5, crafted = flags and flags:find("crafted", 1, true) and true or nil })
 		end
 		copy:Craft()
 		return copy
 	end
 	local lines = modLinesWithRange(mod, range or 0.5)
+	if flags and flags ~= "" then
+		for index, line in ipairs(lines) do
+			lines[index] = flags .. line
+		end
+	end
 	local parsed = parseItem(addLinesToRaw(item, lines))
 	return parsed
+end
+
+local function filteredExplicitLines(item)
+	local list = { }
+	for _, line in ipairs(item.explicitModLines or { }) do
+		if not line.extra and not line.disabled then
+			t_insert(list, line)
+		end
+	end
+	return list
+end
+
+local function removeAffixFromItem(item, affix)
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	if affix.lineIndices and #affix.lineIndices > 0 then
+		local filtered = filteredExplicitLines(copy)
+		local removeSet = { }
+		for _, index in ipairs(affix.lineIndices) do
+			local line = filtered[index]
+			if line then removeSet[line] = true end
+		end
+		if next(removeSet) then
+			local kept = { }
+			for _, line in ipairs(copy.explicitModLines or { }) do
+				if not removeSet[line] then t_insert(kept, line) end
+			end
+			copy.explicitModLines = kept
+			copy:BuildAndParseRaw()
+			if copy.base then return copy end
+		end
+	end
+	-- Fallback: remove explicit lines matching the affix's rendered lines.
+	local removeLines = { }
+	for _, line in ipairs(affix.lines or { }) do removeLines[tostring(line)] = true end
+	local kept = { }
+	local removed = false
+	for _, line in ipairs(copy.explicitModLines or { }) do
+		if removeLines[tostring(line.line)] then removed = true else t_insert(kept, line) end
+	end
+	if not removed then
+		return nil, "could not locate the affix's explicit lines"
+	end
+	copy.explicitModLines = kept
+	copy:BuildAndParseRaw()
+	if copy.base then return copy end
+	return nil, "could not parse the item after removing the affix"
+end
+
+local function setAffixFractured(item, affix)
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	local filtered = filteredExplicitLines(copy)
+	local marked = false
+	if affix.lineIndices and #affix.lineIndices > 0 then
+		for _, index in ipairs(affix.lineIndices) do
+			local line = filtered[index]
+			if line then
+				line.fractured = true
+				marked = true
+			end
+		end
+	else
+		local targets = { }
+		for _, line in ipairs(affix.lines or { }) do targets[tostring(line)] = true end
+		for _, line in ipairs(copy.explicitModLines or { }) do
+			if targets[tostring(line.line)] then
+				line.fractured = true
+				marked = true
+			end
+		end
+	end
+	if not marked then return nil, "could not locate the affix's explicit lines" end
+	copy:BuildAndParseRaw()
+	if copy.base then return copy end
+	return nil, "could not parse the item after fracturing the affix"
+end
+
+local function clearAllExplicitAffixes(item)
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	copy.explicitModLines = { }
+	copy.prefixes = nil
+	copy.suffixes = nil
+	copy.crafted = false
+	copy:BuildAndParseRaw()
+	if copy.base then return copy end
+	return nil, "could not parse the item after clearing affixes"
 end
 
 local function outcomeFor(itemObj, probability, weight, assumptions, extra)
@@ -3198,6 +3556,936 @@ local function computeAnoint(build, item, spec, options)
 	}
 end
 
+
+local function normalizeSide(value)
+	if type(value) ~= "string" then return nil end
+	local lower = value:lower()
+	if lower == "prefix" then return "Prefix" end
+	if lower == "suffix" then return "Suffix" end
+	return nil
+end
+
+local function affixChoicesFor(itemState, sideFilter, options)
+	local inspected = inspectItem(itemState)
+	if inspected.item.capacityUncertain then
+		return nil, "custom modifier lines are not verified game affixes; affix capacity is uncertain"
+	end
+	local itemLevel = tonumber(itemState.itemLevel)
+	if not itemLevel then
+		return nil, "item level is missing, so affix spawn eligibility and probabilities are unknown"
+	end
+	local openPrefixes, openSuffixes = openSides(inspected)
+	local sides = { }
+	if sideFilter then
+		if sideFilter == "Prefix" and openPrefixes > 0 then t_insert(sides, "Prefix")
+		elseif sideFilter == "Suffix" and openSuffixes > 0 then t_insert(sides, "Suffix") end
+	else
+		if openPrefixes > 0 then t_insert(sides, "Prefix") end
+		if openSuffixes > 0 then t_insert(sides, "Suffix") end
+	end
+	if #sides == 0 then
+		return nil, "there is no open affix slot"
+	end
+	local sideInfo = { }
+	local validSides = 0
+	for _, side in ipairs(sides) do
+		local list = eligibleAffixMods(itemState, side, inspected)
+		if #list > 0 then
+			local total = 0
+			for _, entry in ipairs(list) do total = total + entry.weight end
+			if total > 0 then
+				validSides = validSides + 1
+				sideInfo[side] = { list = list, total = total }
+			end
+		end
+	end
+	if validSides == 0 then
+		return nil, "no eligible affixes at this item level and base"
+	end
+	local choices = { }
+	for _, side in ipairs(sides) do
+		local info = sideInfo[side]
+		if info then
+			for _, entry in ipairs(info.list) do
+				t_insert(choices, {
+					side = side,
+					entry = entry,
+					probability = (1 / validSides) * (entry.weight / info.total),
+					weight = entry.weight,
+				})
+			end
+		end
+	end
+	t_sort(choices, function(a, b)
+		if a.probability ~= b.probability then return a.probability > b.probability end
+		return tostring(a.entry.modId) < tostring(b.entry.modId)
+	end)
+	return choices, nil, validSides > 1
+end
+
+local function applyChoice(baseItem, choice, options, flags)
+	local range = rollFor(options, choice.entry.modId, choice.entry.group)
+	local copy = applyModToItem(baseItem, choice.entry.modId, choice.entry.mod, choice.side, range, flags)
+	return copy, range
+end
+
+local function buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings, extraMeta)
+	local totalMass = 0
+	for _, descriptor in ipairs(descriptors) do
+		totalMass = totalMass + (descriptor.probability or 0)
+	end
+	t_sort(descriptors, function(a, b)
+		if a.probability ~= b.probability then return a.probability > b.probability end
+		return tostring(a.key or "") < tostring(b.key or "")
+	end)
+	local limit = maxOutcomes == "all" and nil or (tonumber(maxOutcomes) or 10)
+	local kept = { }
+	local truncated = false
+	local remaining = 0
+	if limit and #descriptors > limit then
+		truncated = true
+		for index = 1, limit do kept[index] = descriptors[index] end
+		for index = limit + 1, #descriptors do
+			remaining = remaining + (descriptors[index].probability or 0)
+		end
+	else
+		kept = descriptors
+	end
+	local outcomes = { }
+	for _, descriptor in ipairs(kept) do
+		if Work.Poll() then break end
+		local itemCopy, extra = descriptor.apply()
+		if itemCopy then
+			local outcome = outcomeFor(itemCopy, descriptor.probability, descriptor.weight, assumptions, extra)
+			if descriptor.extra then
+				for key, value in pairs(descriptor.extra) do outcome[key] = value end
+			end
+			outcome.probabilityKnown = false
+			outcome.probabilityKind = "spawn_weight_model"
+			outcome.probabilityBasis = "spawn_weight_model"
+			t_insert(outcomes, outcome)
+		else
+			remaining = remaining + (descriptor.probability or 0)
+		end
+	end
+	if #outcomes == 0 then
+		return nil, "could not apply any modeled outcome"
+	end
+	if extraMeta then
+		-- reserved for future per-action metadata
+	end
+	return {
+		action = id,
+		deterministic = false,
+		method = "enumeration",
+		outcomes = jsonArray(outcomes),
+		probabilitiesKnown = false,
+		modelProbabilitiesKnown = true,
+		probabilityBasis = "spawn_weight_model",
+		samples = 0,
+		truncated = truncated,
+		remainingProbability = truncated and round(remaining, 6) or nil,
+		omittedOutcomes = {
+			truncated = truncated and true or false,
+			omittedProbability = truncated and round(remaining, 6) or 0,
+			note = "Omitted probability is scoped to this action distribution and is not renormalized.",
+		},
+		warnings = jsonArray(warnings or { }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		unverifiedAssumptions = jsonArray({
+			"Random modifier selection uses PoB spawn weights as a model, not verified in-game currency odds.",
+			"Roll values are caller-selected or the range midpoint; the game's roll distribution is not modeled.",
+		}),
+	}
+end
+
+local function removableAffixes(item)
+	local inspected = inspectItem(item)
+	if inspected.item.capacityUncertain then
+		return nil, "custom modifier lines are not verified game affixes; affix capacity is uncertain"
+	end
+	local list = { }
+	for _, affix in ipairs(inspected.item.affixes or { }) do
+		if not affix.fractured then
+			t_insert(list, affix)
+		end
+	end
+	if #list == 0 then
+		return nil, "item has no removable modifier"
+	end
+	return list, nil, inspected
+end
+
+local function computeCurrency(build, item, spec, options, maxOutcomes)
+	local id = spec.id
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by currency simulation" end
+	local sideFilter = normalizeSide(spec.side or options.side)
+	local assumptions = {
+		"Item eligibility, consumption and effect text come from the cited PoE2DB item pages for this game version.",
+		"Random modifier selection uses PoB spawn weights filtered by base tags and item level as a model; spawn weights are not verified in-game currency odds.",
+		"Roll values are caller-selected or the range midpoint; the actual roll distribution is not modeled.",
+	}
+	local warnings = { }
+	local function addSideAssumption(bothSides)
+		if bothSides then
+			t_insert(assumptions, "Side selection when both prefix and suffix slots are open is modeled as equally likely between the open sides.")
+		end
+	end
+	if id == "transmute" then
+		if item.rarity ~= "NORMAL" then return nil, "Orb of Transmutation can only be used on a Normal item" end
+		local baseCopy = cloneItem(item)
+		if not baseCopy then return nil, "could not copy the item" end
+		baseCopy.rarity = "MAGIC"
+		local choices, err, both = affixChoicesFor(baseCopy, sideFilter, options)
+		if not choices then return nil, err end
+		addSideAssumption(both)
+		local descriptors = { }
+		for _, choice in ipairs(choices) do
+			t_insert(descriptors, {
+				probability = choice.probability,
+				weight = choice.weight,
+				key = choice.entry.modId,
+				apply = function()
+					local copy, range = applyChoice(baseCopy, choice, options)
+					if not copy then return nil end
+					return copy, { modId = choice.entry.modId, side = choice.side, group = choice.entry.group, affix = choice.entry.affix, level = choice.entry.level, roll = range }
+				end,
+			})
+		end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "augment" then
+		if item.rarity ~= "MAGIC" then return nil, "Orb of Augmentation can only be used on a Magic item" end
+		local choices, err, both = affixChoicesFor(item, sideFilter, options)
+		if not choices then return nil, err end
+		addSideAssumption(both)
+		local descriptors = { }
+		for _, choice in ipairs(choices) do
+			t_insert(descriptors, {
+				probability = choice.probability,
+				weight = choice.weight,
+				key = choice.entry.modId,
+				apply = function()
+					local copy, range = applyChoice(item, choice, options)
+					if not copy then return nil end
+					return copy, { modId = choice.entry.modId, side = choice.side, group = choice.entry.group, affix = choice.entry.affix, level = choice.entry.level, roll = range }
+				end,
+			})
+		end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "regal" then
+		if item.rarity ~= "MAGIC" then return nil, "Regal Orb can only be used on a Magic item" end
+		local baseCopy = cloneItem(item)
+		if not baseCopy then return nil, "could not copy the item" end
+		baseCopy.rarity = "RARE"
+		baseCopy.title = baseCopy.title or baseCopy.name or baseCopy.baseName
+		local choices, err, both = affixChoicesFor(baseCopy, sideFilter, options)
+		if not choices then return nil, err end
+		addSideAssumption(both)
+		local descriptors = { }
+		for _, choice in ipairs(choices) do
+			t_insert(descriptors, {
+				probability = choice.probability,
+				weight = choice.weight,
+				key = choice.entry.modId,
+				apply = function()
+					local copy, range = applyChoice(baseCopy, choice, options)
+					if not copy then return nil end
+					return copy, { modId = choice.entry.modId, side = choice.side, group = choice.entry.group, affix = choice.entry.affix, level = choice.entry.level, roll = range }
+				end,
+			})
+		end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "exalt" then
+		if item.rarity ~= "RARE" then return nil, "Exalted Orb can only be used on a Rare item" end
+		local choices, err, both = affixChoicesFor(item, sideFilter, options)
+		if not choices then return nil, err end
+		addSideAssumption(both)
+		local descriptors = { }
+		for _, choice in ipairs(choices) do
+			t_insert(descriptors, {
+				probability = choice.probability,
+				weight = choice.weight,
+				key = choice.entry.modId,
+				apply = function()
+					local copy, range = applyChoice(item, choice, options)
+					if not copy then return nil end
+					return copy, { modId = choice.entry.modId, side = choice.side, group = choice.entry.group, affix = choice.entry.affix, level = choice.entry.level, roll = range }
+				end,
+			})
+		end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "annul" then
+		if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
+			return nil, "Orb of Annulment can only be used on a Magic or Rare item"
+		end
+		local affixes, err = removableAffixes(item)
+		if not affixes then return nil, err end
+		t_insert(assumptions, "Removal selection is modeled as uniformly random across removable modifiers.")
+		local descriptors = { }
+		for _, affix in ipairs(affixes) do
+			t_insert(descriptors, {
+				probability = 1 / #affixes,
+				weight = 1,
+				key = tostring(affix.modId or affix.affix or ""),
+				apply = function()
+					local copy = removeAffixFromItem(item, affix)
+					if not copy then return nil end
+					return copy, {
+						removedModId = affix.modId,
+						removedSide = affix.side,
+						removedAffix = affix.affix,
+					}
+				end,
+			})
+		end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "chaos" then
+		if item.rarity ~= "RARE" then return nil, "Chaos Orb can only be used on a Rare item" end
+		local affixes, err = removableAffixes(item)
+		if not affixes then return nil, err end
+		t_insert(assumptions, "Removal selection is modeled as uniformly random across removable modifiers.")
+		local descriptors = { }
+		for _, affix in ipairs(affixes) do
+			local intermediate = removeAffixFromItem(item, affix)
+			if intermediate then
+				local choices, choicesErr, both = affixChoicesFor(intermediate, sideFilter, options)
+				if choices then
+					addSideAssumption(both)
+					for _, choice in ipairs(choices) do
+						t_insert(descriptors, {
+							probability = (1 / #affixes) * choice.probability,
+							weight = choice.weight,
+							key = tostring(affix.modId or "") .. ":" .. tostring(choice.entry.modId),
+							apply = function()
+								local copy, range = applyChoice(intermediate, choice, options)
+								if not copy then return nil end
+								return copy, {
+									removedModId = affix.modId,
+									removedSide = affix.side,
+									removedAffix = affix.affix,
+									modId = choice.entry.modId,
+									side = choice.side,
+									group = choice.entry.group,
+									affix = choice.entry.affix,
+									level = choice.entry.level,
+									roll = range,
+								}
+							end,
+						})
+					end
+				end
+			end
+		end
+		if #descriptors == 0 then return nil, "no modeled chaos outcomes were available" end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	elseif id == "alter" then
+		if item.rarity ~= "MAGIC" then return nil, "Orb of Alteration can only be used on a Magic item" end
+		if item.fractured then return nil, "fractured modifiers cannot be reforged" end
+		local modCount = tonumber(spec.modCount or options.modCount) or 1
+		if modCount ~= 1 and modCount ~= 2 then
+			return nil, "Orb of Alteration modCount must be 1 or 2 in this model"
+		end
+		if modCount == 2 and sideFilter then
+			return nil, "Orb of Alteration with modCount 2 needs both sides open; omit side"
+		end
+		t_insert(assumptions, ("Reforge modifier count is caller-selected (modCount=%d) because the game's count distribution is not in repo data."):format(modCount))
+		local baseCopy, clearErr = clearAllExplicitAffixes(item)
+		if not baseCopy then return nil, clearErr end
+		baseCopy.rarity = "MAGIC"
+		local choices1, err1, both1 = affixChoicesFor(baseCopy, sideFilter, options)
+		if not choices1 then return nil, err1 end
+		addSideAssumption(both1)
+		local descriptors = { }
+		if modCount == 1 then
+			for _, choice in ipairs(choices1) do
+				t_insert(descriptors, {
+					probability = choice.probability,
+					weight = choice.weight,
+					key = choice.entry.modId,
+					apply = function()
+						local copy, range = applyChoice(baseCopy, choice, options)
+						if not copy then return nil end
+						return copy, { modId = choice.entry.modId, side = choice.side, group = choice.entry.group, affix = choice.entry.affix, level = choice.entry.level, roll = range }
+					end,
+				})
+			end
+		else
+			local maxChoices = 50
+			local first = { }
+			for index = 1, m_min(#choices1, maxChoices) do first[index] = choices1[index] end
+			for _, choice1 in ipairs(first) do
+				local intermediate, range1 = applyChoice(baseCopy, choice1, options)
+				if intermediate then
+					local choices2 = affixChoicesFor(intermediate, nil, options)
+					if choices2 then
+						for index = 1, m_min(#choices2, maxChoices) do
+							local choice2 = choices2[index]
+							t_insert(descriptors, {
+								probability = choice1.probability * choice2.probability,
+								weight = choice1.weight * choice2.weight,
+								key = tostring(choice1.entry.modId) .. ":" .. tostring(choice2.entry.modId),
+								apply = function()
+									local copy, range2 = applyChoice(intermediate, choice2, options)
+									if not copy then return nil end
+									return copy, {
+										modId = choice2.entry.modId,
+										side = choice2.side,
+										group = choice2.entry.group,
+										affix = choice2.entry.affix,
+										level = choice2.entry.level,
+										roll = range2,
+										firstModId = choice1.entry.modId,
+										firstRoll = range1,
+									}
+								end,
+							})
+						end
+					end
+				end
+			end
+			if #choices1 > maxChoices or #choices1 * maxChoices > #descriptors then
+				warnings[#warnings + 1] = "Orb of Alteration two-modifier model keeps the highest-weight choices per step; omitted probability is reported separately."
+			end
+		end
+		if #descriptors == 0 then return nil, "no modeled alteration outcomes were available" end
+		return buildModeledResult(id, descriptors, options, maxOutcomes, assumptions, warnings)
+	end
+	return nil, "unknown currency action"
+end
+
+local function computeFracture(build, item, spec, options, maxOutcomes)
+	if item.rarity ~= "RARE" then return nil, "Fracturing Orb can only be used on a Rare item" end
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	if item.fractured then return nil, "Fracturing Orb cannot be used on an item that already has a Fractured modifier" end
+	if item.crafted then return nil, "crafted item editor items are not supported by fracture simulation" end
+	local inspected = inspectItem(item)
+	if inspected.item.capacityUncertain then
+		return nil, "custom modifier lines are not verified game affixes; fracture eligibility is uncertain"
+	end
+	local fracturable = { }
+	for _, affix in ipairs(inspected.item.affixes or { }) do
+		if not affix.fractured and not affix.desecrated then
+			t_insert(fracturable, affix)
+		end
+	end
+	if #fracturable < 4 then
+		return nil, ("Fracturing Orb needs at least 4 Fracturable modifiers; this item has %d"):format(#fracturable)
+	end
+	local assumptions = {
+		"PoE2DB Fracturing Orb item text: Fracture a random modifier on a rare item with at least 4 Fracturable modifiers, locking it in place; cannot be used on Fractured items.",
+		"Desecrated modifiers are ineligible (PoE2DB Desecrated Modifiers / crafting guide).",
+		"Random fracture selection is modeled as uniformly random across the item's Fracturable modifiers; in-game odds are not in repo data.",
+	}
+	local descriptors = { }
+	for _, affix in ipairs(fracturable) do
+		t_insert(descriptors, {
+			probability = 1 / #fracturable,
+			weight = 1,
+			key = tostring(affix.modId or affix.affix or ""),
+			apply = function()
+				local copy, err = setAffixFractured(item, affix)
+				if not copy then return nil end
+				return copy, { fracturedModId = affix.modId, fracturedSide = affix.side, fracturedAffix = affix.affix }
+			end,
+		})
+	end
+	return buildModeledResult("fracture", descriptors, options, maxOutcomes, assumptions, { "Fracture selection odds are modeled uniformly; the game's selection rule is not in repo data." })
+end
+
+local function computeSanctify(build, item, spec, options)
+	if item.rarity ~= "RARE" then return nil, "Omen of Sanctification + Divine Orb can only be used on a Rare item" end
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is already sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by sanctify simulation" end
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	local multiplierSpec = spec.multipliers or options.multipliers or spec.multiplier or options.multiplier
+	local function multiplierAt(index)
+		if type(multiplierSpec) == "number" then return multiplierSpec end
+		if type(multiplierSpec) == "table" then
+			local value = multiplierSpec[index] or multiplierSpec[tostring(index)]
+			if type(value) == "number" then return value end
+			if type(value) == "table" then return tonumber(value[1]) or 1 end
+		end
+		return 1
+	end
+	local appliedMultipliers = { }
+	local function applyLines(lines)
+		for index, line in ipairs(lines or { }) do
+			local multiplier = multiplierAt(index)
+			if not isFiniteNumber(multiplier) or multiplier <= 0 then
+				return nil, "sanctify multipliers must be positive finite numbers"
+			end
+			line.corruptedRange = multiplier
+			t_insert(appliedMultipliers, multiplier)
+		end
+		return true
+	end
+	local ok, err = applyLines(copy.explicitModLines)
+	if not ok then return nil, err end
+	ok, err = applyLines(copy.implicitModLines)
+	if not ok then return nil, err end
+	copy.sanctified = true
+	copy:BuildAndParseRaw()
+	if not copy.base then return nil, "could not parse the sanctified item" end
+	local assumptions = {
+		"PoE2DB Sanctified Items: Sanctifying multiplies the values of an item's modifiers by a random value ranging from 78% to 122% for each modifier; the resulting item is Sanctified and most crafting cannot be used on it.",
+		"PoE2DB Omen of Sanctification: while active, the next Divine Orb used on a Rare item will Sanctify it; consumption is one Omen of Sanctification and one Divine Orb.",
+		"Per-modifier multipliers are caller-supplied or default to the 1.0 midpoint; the exact random roll distribution is not modeled.",
+	}
+	local outcome = outcomeFor(copy, 1, nil, assumptions, {
+		sanctified = true,
+		multipliers = jsonArray(appliedMultipliers),
+		probabilityKnown = false,
+		probabilityKind = "modeled_roll",
+		probabilityBasis = "caller_roll_or_midpoint_model",
+	})
+	return {
+		action = "sanctify",
+		deterministic = false,
+		method = "modeled",
+		outcomes = jsonArray({ outcome }),
+		probabilitiesKnown = false,
+		modelProbabilitiesKnown = true,
+		probabilityBasis = "caller_roll_or_midpoint_model",
+		samples = 1,
+		truncated = false,
+		warnings = jsonArray({ "Sanctify effect and consumption are verified from game item text; the 78%-122% per-modifier roll distribution is modeled from caller values or the midpoint." }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		unverifiedAssumptions = jsonArray({ "Exact 78%-122% roll distribution is not modeled." }),
+	}
+end
+
+local function computeEmotion(build, item, spec, options, maxOutcomes)
+	if item.type ~= "Jewel" then return nil, "distilled emotion jewel enchanting can only be used on a jewel" end
+	if item.rarity ~= "RARE" then return nil, "distilled emotions can only be used on a Rare jewel" end
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by emotion simulation" end
+	local wanted = spec.emotion or spec.emotionName or options.emotion or options.emotionName
+	if type(wanted) ~= "string" or wanted == "" then
+		return nil, "emotion action requires action.emotion naming an emotion from data/LiquidEmotions.lua"
+	end
+	local chosenId, chosen
+	local lower = wanted:lower()
+	for metadataId, emotion in pairs(data.emotions or { }) do
+		if metadataId:lower() == lower or tostring(emotion.name):lower() == lower then
+			chosenId, chosen = metadataId, emotion
+			break
+		end
+	end
+	if not chosen then
+		for metadataId, emotion in pairs(data.emotions or { }) do
+			if tostring(emotion.name):lower():find(lower, 1, true) then
+				chosenId, chosen = metadataId, emotion
+				break
+			end
+		end
+	end
+	if not chosen then
+		return nil, ("unknown emotion '%s' in data/LiquidEmotions.lua"):format(wanted)
+	end
+	local radiusJewel = not not (item.base and item.base.subType and tostring(item.base.subType):match("Radius"))
+	if chosen.radiusJewel ~= radiusJewel then
+		return nil, ("%s is for %s jewels, not this jewel base"):format(tostring(chosen.name), chosen.radiusJewel and "Time-Lost/radius" or "Basic")
+	end
+	local baseColour
+	for _, colour in ipairs({ "Ruby", "Emerald", "Sapphire", "Diamond" }) do
+		if tostring(item.baseName):match(colour) then
+			baseColour = colour
+			break
+		end
+	end
+	if not baseColour then
+		return nil, "jewel base colour could not be determined from its base name"
+	end
+	local mappings = chosen.mods and chosen.mods[baseColour] or { }
+	local mapped = { }
+	for modType, modId in pairs(mappings) do
+		local mod = data.itemMods and data.itemMods.Jewel and data.itemMods.Jewel[modId]
+		if type(mod) == "table" then
+			t_insert(mapped, { modType = modType, modId = modId, mod = mod })
+		end
+	end
+	if #mapped == 0 then
+		return nil, ("%s has no mapped %s modifier in data/LiquidEmotions.lua"):format(tostring(chosen.name), baseColour)
+	end
+	t_sort(mapped, function(a, b) return tostring(a.modId) < tostring(b.modId) end)
+	local affixes, err = removableAffixes(item)
+	if not affixes then return nil, err end
+	local itemLevel = tonumber(item.itemLevel)
+	local assumptions = {
+		("PoE2DB Liquid Emotions: %s removes a random modifier and augments a Rare %s Jewel with a new guaranteed Crafted modifier."):format(
+			tostring(chosen.name), chosen.radiusJewel and "Time-Lost" or "Basic"),
+		("Jewel colour mapping and modifier IDs come from src/Data/LiquidEmotions.lua (%s, %s)."):format(tostring(chosen.name), tostring(chosenId)),
+		"Random modifier removal and selection among multiple mapped modTypes are modeled as uniformly random; the game's exact selection rules are not in repo data.",
+		"Roll values are caller-selected or the range midpoint; the actual roll distribution is not modeled.",
+	}
+	local descriptors = { }
+	for _, affix in ipairs(affixes) do
+		local intermediate = removeAffixFromItem(item, affix)
+		if intermediate then
+			for _, mapping in ipairs(mapped) do
+				if not itemLevel or not tonumber(mapping.mod.level) or tonumber(mapping.mod.level) <= itemLevel then
+					t_insert(descriptors, {
+						probability = (1 / #affixes) * (1 / #mapped),
+						weight = 1,
+						key = tostring(affix.modId or "") .. ":" .. tostring(mapping.modId),
+						apply = function()
+							local range = rollFor(options, mapping.modId, mapping.mod.group)
+							local copy = applyModToItem(intermediate, mapping.modId, mapping.mod, mapping.mod.type, range, "{crafted}")
+							if not copy then return nil end
+							return copy, {
+								emotion = chosen.name,
+								emotionMetadataId = chosenId,
+								removedModId = affix.modId,
+								removedSide = affix.side,
+								modId = mapping.modId,
+								side = mapping.mod.type,
+								group = mapping.mod.group,
+								affix = mapping.mod.affix,
+								roll = range,
+								crafted = true,
+							}
+						end,
+					})
+				end
+			end
+		end
+	end
+	if #descriptors == 0 then
+		return nil, ("%s has no eligible mapped modifier for this jewel"):format(tostring(chosen.name))
+	end
+	local result, buildErr = buildModeledResult("emotion", descriptors, options, maxOutcomes, assumptions, { "Emotion modifier mapping and removal effect are verified from game text; selection odds and roll distribution are modeled." })
+	if not result then return nil, buildErr end
+	result.emotion = { name = chosen.name, metadataId = chosenId, colour = baseColour, radiusJewel = radiusJewel, tierLevel = chosen.tierLevel }
+	result.materials = jsonArray({ { name = chosen.name, quantity = 1, quantityKnown = true } })
+	return result
+end
+
+local function computeDesecrate(build, item, spec, options, maxOutcomes)
+	if item.rarity ~= "RARE" then return nil, "desecration requires a Rare item" end
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	if item.desecrated then return nil, "items with Desecrated modifiers cannot be Desecrated again" end
+	if item.crafted then return nil, "crafted item editor items are not supported by desecration simulation" end
+	local inspected = inspectItem(item)
+	if inspected.item.capacityUncertain then
+		return nil, "custom modifier lines are not verified game affixes; desecration eligibility is uncertain"
+	end
+	local itemLevel = tonumber(item.itemLevel)
+	if not itemLevel then return nil, "item level is missing, so desecrated modifier eligibility is unknown" end
+	local occupiedGroups = existingGroups(inspected)
+	local choices = { }
+	for modId, mod in pairs(data.itemMods and data.itemMods.Desecrated or { }) do
+		if type(mod) == "table" and (mod.type == "Prefix" or mod.type == "Suffix") then
+			local level = tonumber(mod.level) or 0
+			local weight = spawnWeight(item, mod)
+			if weight > 0 and level <= itemLevel and not occupiedGroups[mod.group] then
+				t_insert(choices, { modId = modId, mod = mod, weight = weight })
+			end
+		end
+	end
+	if #choices == 0 then return nil, "no eligible Desecrated modifiers at this item level and base" end
+	t_sort(choices, function(a, b)
+		if a.weight ~= b.weight then return a.weight > b.weight end
+		return tostring(a.modId) < tostring(b.modId)
+	end)
+	local totalWeight = 0
+	for _, choice in ipairs(choices) do totalWeight = totalWeight + choice.weight end
+	local openPrefixes, openSuffixes = openSides(inspected)
+	local full = openPrefixes <= 0 and openSuffixes <= 0
+	local affixes = nil
+	if full then
+		affixes, _ = removableAffixes(item)
+		if not affixes then return nil, "item is full and has no removable modifier for desecration" end
+	end
+	local assumptions = {
+		"PoE2DB Desecrated Modifiers: desecrating adds an Unrevealed Desecrated modifier; if modifiers are full a random modifier is also removed; items with Desecrated modifiers cannot be desecrated again; Desecrated modifiers cannot be Fractured.",
+		"Desecrated modifier pool and spawn weights come from src/Data/ModVeiled.lua and PoB spawn weight data; selection odds are modeled from spawn weights, not verified game odds.",
+		"The desecration material/bone identity and exact cost are not in repo data; supply action.material or treat cost as unknown.",
+	}
+	local descriptors = { }
+	local function addForBase(baseItem, removalAffix, baseProbability)
+		local choicesForBase = { }
+		local inspectedBase = inspectItem(baseItem)
+		local groups = existingGroups(inspectedBase)
+		local openP, openS = openSides(inspectedBase)
+		for _, choice in ipairs(choices) do
+			local side = choice.mod.type
+			if (side == "Prefix" and openP > 0) or (side == "Suffix" and openS > 0) then
+				if not groups[choice.mod.group] then
+					t_insert(choicesForBase, choice)
+				end
+			end
+		end
+		local total = 0
+		for _, choice in ipairs(choicesForBase) do total = total + choice.weight end
+		if total <= 0 then return end
+		for _, choice in ipairs(choicesForBase) do
+			local probability = baseProbability * (choice.weight / total)
+			t_insert(descriptors, {
+				probability = probability,
+				weight = choice.weight,
+				key = tostring(removalAffix and removalAffix.modId or "") .. ":" .. tostring(choice.modId),
+				apply = function()
+					local range = rollFor(options, choice.modId, choice.mod.group)
+					local copy = applyModToItem(baseItem, choice.modId, choice.mod, choice.mod.type, range, "{desecrated}")
+					if not copy then return nil end
+					return copy, {
+						modId = choice.modId,
+						side = choice.mod.type,
+						group = choice.mod.group,
+						affix = choice.mod.affix,
+						roll = range,
+						desecrated = true,
+						removedModId = removalAffix and removalAffix.modId or nil,
+					}
+				end,
+			})
+		end
+	end
+	if full then
+		for _, affix in ipairs(affixes) do
+			local intermediate = removeAffixFromItem(item, affix)
+			if intermediate then
+				addForBase(intermediate, affix, 1 / #affixes)
+			end
+		end
+	else
+		addForBase(item, nil, 1)
+	end
+	if #descriptors == 0 then return nil, "no modeled desecration outcomes were available" end
+	local result, buildErr = buildModeledResult("desecrate", descriptors, options, maxOutcomes, assumptions, { "Desecrated modifier effects are from repo data; source material identity and exact odds are not verified." })
+	if not result then return nil, buildErr end
+	result.materials = jsonArray({ { name = spec.material and (type(spec.material) == "table" and spec.material.name or tostring(spec.material)) or "desecration material", quantity = 1, quantityKnown = spec.material ~= nil } })
+	return result
+end
+
+local function computeRuneforge(build, item, spec, options)
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	if item.rarity ~= "UNIQUE" then
+		return nil, "this runeforging model supports unique base variants from src/Data/VerisiumCrafts.lua; non-unique base transformation rules are not verified"
+	end
+	local crafts = data.runeforgingCrafts and data.runeforgingCrafts[item.baseName]
+	if not crafts or #crafts == 0 then
+		return nil, ("no runeforging base mapping for %s in src/Data/VerisiumCrafts.lua"):format(tostring(item.baseName))
+	end
+	local chosen, chosenIndex
+	local wantedId = spec.baseTypeId or spec.variantId or options.baseTypeId or options.variantId
+	local wantedName = spec.variant or spec.variantName or spec.baseName or options.variant or options.variantName or options.baseName
+	for index, craft in ipairs(crafts) do
+		if wantedId and craft.baseTypeId == wantedId then chosen, chosenIndex = craft, index break end
+		if wantedName and (craft.name == wantedName or tostring(craft.name):lower() == tostring(wantedName):lower()) then chosen, chosenIndex = craft, index break end
+	end
+	if not chosen and #crafts == 1 then chosen, chosenIndex = crafts[1], 1 end
+	if not chosen then
+		return nil, "multiple runeforging variants exist; choose action.variant or action.baseTypeId"
+	end
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	if not itemLib or type(itemLib.addRuneforgingBaseVariants) ~= "function" then
+		return nil, "itemLib.addRuneforgingBaseVariants is unavailable"
+	end
+	itemLib.addRuneforgingBaseVariants(copy)
+	if not copy.baseList then
+		return nil, ("PoB did not build a runeforging variant list for %s"):format(tostring(item.baseName))
+	end
+	local selected
+	if copy.baseTypeIds then
+		for index = 1, #copy.baseList do
+			if copy.baseTypeIds[index] == chosen.baseTypeId then selected = index break end
+		end
+	end
+	if not selected then
+		-- addRuneforgingBaseVariants builds baseList as the original base followed by distinct mapped bases in crafts order.
+		local seen = { [item.base.id] = true }
+		local index = 1
+		for _, craft in ipairs(crafts) do
+			local base = data.itemBases and data.itemBases[craft.baseTypeId]
+			if base and not seen[base.id] then
+				seen[base.id] = true
+				index = index + 1
+				if craft.baseTypeId == chosen.baseTypeId then selected = index break end
+			end
+		end
+	end
+	if not selected then
+		return nil, ("runeforging variant %s was not present in PoB's variant list"):format(tostring(chosen.baseTypeId))
+	end
+	copy.selectedBase = selected
+	copy:BuildAndParseRaw()
+	if not copy.base then return nil, "could not parse the runeforged item" end
+	local assumptions = {
+		"Base transformation mapping and transformed base data come from src/Data/VerisiumCrafts.lua and src/Data/Bases/*.lua; variant selection uses src/Modules/ItemTools.lua addRuneforgingBaseVariants.",
+		"PoE2DB Runeforging text describes Verisium/Alloy costs and level-dependent Runic Ward rules; the exact cost table and non-unique/state eligibility rules are not in repo data and remain caller-supplied/unknown.",
+		"Existing modifiers and quality are preserved through PoB's base-variant parser.",
+	}
+	local outcome = outcomeFor(copy, 1, nil, assumptions, {
+		runeforgeBaseTypeId = chosen.baseTypeId,
+		runeforgeName = chosen.name,
+		variant = chosen.name,
+		probabilityKnown = true,
+		probabilityKind = "deterministic",
+	})
+	return {
+		action = "runeforge",
+		deterministic = true,
+		method = "deterministic",
+		outcomes = jsonArray({ outcome }),
+		probabilitiesKnown = true,
+		modelProbabilitiesKnown = false,
+		probabilityBasis = "deterministic",
+		samples = 1,
+		truncated = false,
+		warnings = jsonArray({ "Runeforging base transformation is deterministic from repo base mappings; exact Verisium/Alloy cost and non-unique eligibility rules are not in repo data." }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		materials = jsonArray({ { name = "Verisium", quantity = nil, quantityKnown = false, note = "exact runeforging cost is not in repo data" } }),
+	}
+end
+
+local function findCatalyst(value)
+	if type(value) ~= "string" or value == "" then return nil end
+	local lower = value:lower()
+	for index, name in ipairs(catalystNames) do
+		local short = name:lower()
+		local descriptor = catalystDescriptors[index]:lower()
+		if lower == short or lower == descriptor or lower:find(short, 1, true) or lower:find(descriptor, 1, true) then
+			return index, name, catalystDescriptors[index]
+		end
+	end
+	return nil
+end
+
+local function computeCatalyst(build, item, spec, options)
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	local catalystValue = spec.catalyst or spec.catalystType or options.catalyst or options.catalystType
+	local index, name, descriptor = findCatalyst(catalystValue)
+	if not index then
+		return nil, "catalyst action requires action.catalyst naming a catalyst type (Flesh, Neural, Carapace, Uul-Netol's, Xoph's, Tul's, Esh's, Chayula's, Reaver, Sibilant, Skittering, Adaptive or Necrotic)"
+	end
+	local itemType = item.base and item.base.type
+	local allowed = item.canHaveCatalyst or itemType == "Amulet" or itemType == "Ring" or itemType == "Jewel"
+	if not allowed then
+		return nil, "catalysts can only be applied to rings, amulets, jewels or items with 'Catalysts can be applied to this item'"
+	end
+	local maxCap = tonumber(spec.maxQuality or options.maxQuality) or (tostring(item.baseName or ""):find("Breach Ring", 1, true) and 50 or 20)
+	local target = tonumber(spec.quality or spec.targetQuality or options.quality or options.targetQuality)
+		or tonumber(item.catalystQuality) or maxCap
+	if target < 0 or target > maxCap then
+		return nil, ("catalyst quality target %s is outside 0..%d"):format(tostring(target), maxCap)
+	end
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	copy.catalyst = index
+	copy.catalystQuality = target
+	copy:BuildAndParseRaw()
+	if not copy.base then return nil, "could not parse the catalyst item" end
+	local assumptions = {
+		"Catalyst type and modifier-tag scaling come from src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar) and src/Classes/ItemsTab.lua.",
+		"PoE2DB item text confirms catalysts add matching-modifier quality on rings/amulets or jewels and replace other quality types.",
+		"The exact per-currency quality increment/quantity and caps beyond the item viewer default are not in repo data; simulation sets the requested catalyst quality directly.",
+	}
+	local outcome = outcomeFor(copy, 1, nil, assumptions, {
+		catalyst = name,
+		catalystIndex = index,
+		catalystDescriptor = descriptor,
+		catalystQuality = target,
+		probabilityKnown = true,
+		probabilityKind = "deterministic",
+	})
+	return {
+		action = "catalyst",
+		deterministic = true,
+		method = "deterministic",
+		outcomes = jsonArray({ outcome }),
+		probabilitiesKnown = true,
+		modelProbabilitiesKnown = false,
+		probabilityBasis = "deterministic",
+		samples = 1,
+		truncated = false,
+		warnings = jsonArray({ "Catalyst effect is from item data; exact currency increment/quantity is not modeled, so quality is set directly." }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		materials = jsonArray({ { name = name .. " Catalyst", quantity = nil, quantityKnown = false, note = "exact catalyst quantity/cap rules are not in repo data" } }),
+	}
+end
+
+local function computeArtificer(build, item, spec, options)
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	local base = item.base
+	if not base then return nil, "item base is missing" end
+	local tags = base.tags or { }
+	local allowedBase = base.socketLimit and base.socketLimit > 0
+		and (base.weapon or base.armour or tags.wand or tags.staff or tags.sceptre)
+	if not allowedBase then
+		return nil, "Artificer's Orb adds an Augment Socket to a Martial Weapon, wand, staff or Armour with a base socket limit"
+	end
+	local current = tonumber(item.itemSocketCount) or 0
+	local maxSockets = m_min(6, tonumber(base.socketLimit) or 0)
+	if current >= maxSockets then
+		return nil, ("item already has the maximum %d augment socket(s) for this base"):format(maxSockets)
+	end
+	local requested = tonumber(spec.sockets or spec.socketCount or spec.targetSockets or options.sockets or options.socketCount or options.targetSockets)
+	local target = requested or (current + 1)
+	if target ~= current + 1 then
+		return nil, ("Artificer's Orb adds one Augment Socket; target must be %d (current %d + 1)"):format(current + 1, current)
+	end
+	if target > maxSockets then
+		return nil, ("target socket count %d exceeds the base socket limit %d"):format(target, maxSockets)
+	end
+	local copy = cloneItem(item)
+	if not copy then return nil, "could not copy the item" end
+	copy.itemSocketCount = target
+	copy.runes = copy.runes or { }
+	copy:UpdateRunes()
+	copy:BuildAndParseRaw()
+	if not copy.base then return nil, "could not parse the item with the added socket" end
+	local assumptions = {
+		"PoE2DB Artificer's Orb item text: Adds an Augment Socket to a Martial Weapon, wand, staff or Armour.",
+		"Base socketLimit comes from src/Data/Bases/*.lua; the item viewer also exposes direct socket count editing in src/Classes/ItemsTab.lua.",
+		"One Artificer's Orb is consumed per added socket; the item viewer caps the editable count at 6.",
+	}
+	local outcome = outcomeFor(copy, 1, nil, assumptions, {
+		sockets = target,
+		addedSockets = 1,
+		probabilityKnown = true,
+		probabilityKind = "deterministic",
+	})
+	return {
+		action = "artificer",
+		deterministic = true,
+		method = "deterministic",
+		outcomes = jsonArray({ outcome }),
+		probabilitiesKnown = true,
+		modelProbabilitiesKnown = false,
+		probabilityBasis = "deterministic",
+		samples = 1,
+		truncated = false,
+		warnings = jsonArray({ }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		materials = jsonArray({ { name = "Artificer's Orb", quantity = 1, quantityKnown = true } }),
+	}
+end
+
 local function simulateItem(build, item, spec, options, maxOutcomes)
 	options = type(options) == "table" and options or { }
 	local id = spec.id
@@ -3394,6 +4682,47 @@ local function simulateItem(build, item, spec, options, maxOutcomes)
 				"Roll distribution is not modeled.",
 			}),
 		}
+	elseif id == "transmute" or id == "alter" or id == "augment" or id == "regal"
+		or id == "exalt" or id == "chaos" or id == "annul" then
+		local result, err = computeCurrency(build, item, spec, options, maxOutcomes)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "fracture" then
+		local result, err = computeFracture(build, item, spec, options, maxOutcomes)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "sanctify" then
+		local result, err = computeSanctify(build, item, spec, options)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "emotion" then
+		local result, err = computeEmotion(build, item, spec, options, maxOutcomes)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "desecrate" then
+		local result, err = computeDesecrate(build, item, spec, options, maxOutcomes)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "runeforge" then
+		local result, err = computeRuneforge(build, item, spec, options)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "catalyst" then
+		local result, err = computeCatalyst(build, item, spec, options)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
+	elseif id == "artificer" then
+		local result, err = computeArtificer(build, item, spec, options)
+		if not result then return unsupportedSimulation(id, err) end
+		result.action = id
+		return result
 	else
 		for _, currency in ipairs(CURRENCY_ACTIONS) do
 			if currency.id == id then
@@ -3445,7 +4774,7 @@ function Crafting.Simulate(build, request)
 	end
 	local spec = actionSpec(request.action)
 	local options = copyTableShallow(type(request.options) == "table" and request.options or { })
-	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "essence", "essenceName", "node", "nodeId", "notable", "notableId", "notableName", "enchantSlot", "anointSlot" }) do
+	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "essence", "essenceName", "node", "nodeId", "notable", "notableId", "notableName", "enchantSlot", "anointSlot", "multipliers", "multiplier", "modCount", "emotion", "emotionName", "catalyst", "catalystType", "maxQuality", "baseTypeId", "variantId", "variant", "variantName", "baseName", "sockets", "socketCount", "targetSockets", "material" }) do
 		if request[key] ~= nil and options[key] == nil then
 			options[key] = request[key]
 		end
@@ -3468,12 +4797,13 @@ function Crafting.Simulate(build, request)
 		result.missingEvidence = actionEntry.missingEvidence
 	end
 	local isQuality = spec.id == "quality" or spec.id == "set_quality" or spec.id == "quality_currency"
+	local isPartial = isQuality or spec.id == "catalyst" or spec.id == "artificer" or spec.id == "runeforge"
 	result.ruleStatus = result.method == "unsupported" and "unsupported"
 		or result.method == "hypothetical_experiment" and "hypothetical_experiment"
-		or isQuality and "partially_verified"
+		or isPartial and "partially_verified"
 		or result.method == "deterministic" and "verified"
 		or "modeled_not_verified_game_odds"
-	result.ruleVerified = (result.method == "deterministic" and not isQuality) and true or false
+	result.ruleVerified = (result.method == "deterministic" and not isPartial) and true or false
 	if result.hypothetical == nil then
 		result.hypothetical = result.method == "hypothetical_experiment" and true or result.method == "unsupported" and false or (spec.id == "add_affix" or spec.id == "add_random_affix") and true or false
 	end
@@ -3591,10 +4921,43 @@ materialsForAction = function(build, item, spec, options)
 	elseif id == "essence" or id == "apply_essence" then
 		local essence = findEssence(spec)
 		return { { name = essence and essence.name or "essence", quantity = 1, quantityKnown = true } }
+	elseif id == "sanctify" then
+		return {
+			{ name = "Omen of Sanctification", quantity = 1, quantityKnown = true },
+			{ name = "Divine Orb", quantity = 1, quantityKnown = true },
+		}
+	elseif id == "fracture" then
+		return { { name = "Fracturing Orb", quantity = 1, quantityKnown = true } }
+	elseif id == "catalyst" then
+		local catalystValue = spec.catalyst or spec.catalystType or options.catalyst or options.catalystType
+		local _, name = findCatalyst(catalystValue)
+		return { { name = name and (name .. " Catalyst") or "Catalyst", quantity = nil, quantityKnown = false } }
+	elseif id == "artificer" then
+		return { { name = "Artificer's Orb", quantity = 1, quantityKnown = true } }
+	elseif id == "runeforge" then
+		return { { name = "Verisium", quantity = nil, quantityKnown = false } }
+	elseif id == "desecrate" then
+		local materialName = spec.material and (type(spec.material) == "table" and spec.material.name or tostring(spec.material)) or "desecration material"
+		return { { name = materialName, quantity = 1, quantityKnown = spec.material ~= nil } }
+	elseif id == "emotion" then
+		local wanted = spec.emotion or spec.emotionName or options.emotion or options.emotionName
+		local name = "distilled emotion"
+		if type(wanted) == "string" and wanted ~= "" then
+			local lower = wanted:lower()
+			for _, emotion in pairs(data.emotions or { }) do
+				if tostring(emotion.name):lower() == lower then name = emotion.name break end
+			end
+		end
+		return { { name = name, quantity = 1, quantityKnown = true } }
 	end
 	for _, currency in ipairs(CURRENCY_ACTIONS) do
 		if currency.id == id then
 			return { { name = currency.name, quantity = 1, quantityKnown = true } }
+		end
+	end
+	for _, entry in ipairs(SPECIAL_MODELED_ACTIONS) do
+		if entry.id == id then
+			return { { name = entry.name, quantity = 1, quantityKnown = true } }
 		end
 	end
 	for _, entry in ipairs(SPECIAL_UNSUPPORTED_ACTIONS) do

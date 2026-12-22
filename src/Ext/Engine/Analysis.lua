@@ -1415,7 +1415,16 @@ local function evaluateChanges(build, changes, objectives)
 			override.removeNodes = nodeObjectMap(build, changes.removeNodes)
 		end
 		return withTempChanges(build, changes, function()
-			local output = averageCalcOutput(build, profile, override)
+			local Combat = LoadModule("Ext/Engine/Combat")
+			local outputs, weights, combatScenario = Combat.OutputStates(build, profile, function()
+				local calcFunc = getCalculator(build)
+				local output = calcFunc(override or { })
+				if not output then
+					error("PoB couldn't calculate this change package", 0)
+				end
+				return output
+			end)
+			local output = combatScenario and combatScenario.active and Combat.AverageOutputs(outputs, weights) or outputs[1]
 			if not output then
 				error("PoB couldn't calculate this change package", 0)
 			end
@@ -1425,7 +1434,14 @@ local function evaluateChanges(build, changes, objectives)
 				metrics[objective] = statValue(output, objective)
 				metricMetadata[objective] = metricSemantics(build, objective, { group = override.mainSocketGroup })
 			end
-			return { metrics = metrics, output = output, metricMetadata = metricMetadata, scenario = scenario }
+			return {
+				metrics = metrics,
+				output = output,
+				outputs = outputs,
+				weights = weights,
+				metricMetadata = metricMetadata,
+				scenario = combatScenario or scenario,
+			}
 		end)
 	end)
 end
@@ -2658,6 +2674,65 @@ local function constraintCheckOutput(build, baseOutput, output, constraints)
 	return reasons
 end
 
+local function constraintAggregationOf(request)
+	local value = request and request.constraintAggregation
+	if value == nil and request and type(request.constraints) == "table" then
+		value = request.constraints.aggregation
+	end
+	if value == nil then return "all" end
+	if value ~= "all" and value ~= "average" and value ~= "any" then
+		error("constraintAggregation is 'all', 'average' or 'any', not '" .. tostring(value) .. "'", 0)
+	end
+	return value
+end
+
+local function constraintStateRows(build, baseOutputs, outputs, weights, constraints, extraNames)
+	local Planner = loadOptionalModule("Ext/Engine/Planner")
+	local rows = { }
+	for index, output in ipairs(outputs or { }) do
+		local base = baseOutputs and baseOutputs[index] or output
+		local reasons = constraintCheckOutput(build, base, output, constraints)
+		local values = { }
+		if Planner and type(Planner.StateValues) == "function" then
+			local ok, result = pcall(Planner.StateValues, output, extraNames)
+			if ok and type(result) == "table" then values = result end
+		end
+		rows[index] = {
+			index = index,
+			weight = weights and weights[index] or 1,
+			pass = #reasons == 0,
+			reasons = jsonArray(reasons),
+			values = values,
+		}
+	end
+	return jsonArray(rows)
+end
+
+local function aggregateConstraintReasons(stateRows, aggregation, averageReasons)
+	local Planner = loadOptionalModule("Ext/Engine/Planner")
+	if Planner and type(Planner.AggregateConstraintReasons) == "function" then
+		local ok, result = pcall(Planner.AggregateConstraintReasons, stateRows, aggregation, averageReasons)
+		if ok and type(result) == "table" then return result end
+	end
+	if aggregation == "average" then return averageReasons or { } end
+	local passCount = 0
+	for _, state in ipairs(stateRows or { }) do
+		if state.pass then passCount = passCount + 1 end
+	end
+	if aggregation == "any" and passCount > 0 then return { } end
+	if aggregation == "all" and passCount == #(stateRows or { }) then return { } end
+	local reasons = { }
+	local multi = #(stateRows or { }) > 1
+	for _, state in ipairs(stateRows or { }) do
+		if not state.pass then
+			for _, reason in ipairs(state.reasons or { }) do
+				t_insert(reasons, multi and ("state %d: %s"):format(state.index, reason) or reason)
+			end
+		end
+	end
+	return reasons
+end
+
 local function explicitRequirementLines(raw)
 	local req = { }
 	if type(raw) ~= "string" then
@@ -3030,6 +3105,10 @@ function Analysis.Search(build, request)
 	local baseMetrics = baseResult.metrics
 	local packages = { }
 	local constraintRequest = type(request.constraints) == "table" and request.constraints or nil
+	local constraintAggregation = constraintAggregationOf(request)
+	local baseStateConstraints = constraintRequest
+		and constraintStateRows(build, baseResult.outputs, baseResult.outputs, baseResult.weights, constraintRequest, objectives)
+		or nil
 	local function packageFrom(selected, result, costInfo, conditional, evaluationError)
 		local metrics = result.metrics
 		local deltas = { }
@@ -3052,6 +3131,7 @@ function Analysis.Search(build, request)
 		local budgetConditional = budget ~= nil and not (costInfo.priced and costInfo.comparable)
 		local constraintReasons = { }
 		local constraintSatisfied = nil
+		local stateRows = nil
 		local analysis
 		if evaluationError then
 			local checked = analyzeLegalityRequirements(build, selected, baseResult.output)
@@ -3064,8 +3144,10 @@ function Analysis.Search(build, request)
 				statChanges = jsonArray({ }),
 			}
 		else
-			constraintReasons = constraintRequest and constraintCheckOutput(build, baseResult.output, result.output, constraintRequest) or { }
 			if constraintRequest then
+				local averageReasons = constraintCheckOutput(build, baseResult.output, result.output, constraintRequest)
+				stateRows = constraintStateRows(build, baseResult.outputs, result.outputs, result.weights, constraintRequest, objectives)
+				constraintReasons = aggregateConstraintReasons(stateRows, constraintAggregation, averageReasons)
 				constraintSatisfied = #constraintReasons == 0
 			end
 			analysis = analyzePackage(build, selected, baseResult.output, result.output)
@@ -3095,6 +3177,8 @@ function Analysis.Search(build, request)
 			withinBudget = costFields.withinBudget,
 			constraintReasons = jsonArray(constraintReasons),
 			constraintSatisfied = constraintSatisfied,
+			constraintAggregation = constraintRequest and constraintAggregation or nil,
+			stateConstraints = stateRows,
 			legality = analysis.legality,
 			requirements = analysis.requirements,
 			lostStats = analysis.lostStats,
@@ -3294,6 +3378,8 @@ function Analysis.Search(build, request)
 		examined = examined,
 		truncated = truncated or resultsTruncated or stopReason ~= nil,
 		metricMetadata = metricMetadata,
+		constraintAggregation = constraintRequest and constraintAggregation or nil,
+		stateConstraints = baseStateConstraints,
 		notes = jsonArray({
 			"Packages are complete evaluated combinations from the supplied pools, bounded by maxEvaluations/maxExamined/maxOperations.",
 			"Truncated results do not establish that an unsampled package is worse.",
@@ -3470,10 +3556,9 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Data/Skills/other.lua: Liberator's Chariot builds Glory by Attacking and causes significant Stun buildup.",
 		},
 		missingEvidence = {
-			"Buildup decay, poise recovery and multi-enemy buildup tracking are not modeled; caller-supplied heavyStun events remain assumptions.",
-			"Multiple simultaneous enemy targets, stun/poise modifiers applied after the hit and exact hit-by-hit poise along action paths are not simulated beyond the supplied action windows.",
+			"Poise modifiers applied after the hit and exact hit-by-hit poise along action paths are not simulated beyond the supplied action windows.",
 		},
-		notes = "Per-hit PoB HeavyStunBuildupAvg accumulates to 100%, opens a heavy-stun window using EnemyStunDuration (or a caller override), and resets buildup; caller triggers and decay limits stay explicit.",
+		notes = "Per-hit PoB HeavyStunBuildupAvg accumulates per target to 100%, opens a heavy-stun window using EnemyStunDuration (or a caller override), resets buildup, and decays after src/Data/Misc.lua monsterConstants poise_decay_delay_ms at poise_decay_%_per_second; caller triggers stay explicit.",
 	},
 	anchor_drop = {
 		id = "anchor_drop",
@@ -3489,9 +3574,8 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 		},
 		missingEvidence = {
 			"Crush application duration/effect and slam targeting are not simulated.",
-			"Trigger ordering when several rare/unique heavy stuns occur simultaneously is limited to supplied action order.",
 		},
-		notes = "Cooldown 2s, storedUses 1, 1500ms fall delay, skill trigger after Heavy Stun Rare/Unique and caller enemy rarity checks are validated from generated data; the heavy-stun event itself is caller-supplied or accumulated from PoB buildup.",
+		notes = "Cooldown 2s, storedUses 1, 1500ms fall delay, skill trigger after Heavy Stun Rare/Unique and caller enemy rarity checks are validated from generated data; simultaneous triggers use caller triggerPriority then supplied action order, and the heavy-stun event itself is caller-supplied or accumulated from PoB buildup.",
 	},
 	glory = {
 		id = "glory",
@@ -3508,10 +3592,10 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Modules/ConfigOptions.lua: monsterPower defaultPlaceholderState = 20; src/Modules/CalcSetup.lua: Base MonsterPower = 20 for a Unique enemy.",
 		},
 		missingEvidence = {
-			"Full Game Glory pool/cap, retention, and generation from other hits/events (ignite/freeze/chaos/armour break/shock) are not established by the evaluated PoB output; initialGlory/maxGlory and explicit gloryGained stay caller-supplied assumptions.",
+			"Full Game Glory pool/cap and retain/not-consume chances are not established by evaluated PoB output; initialGlory/maxGlory and explicit gloryGained stay caller-supplied assumptions.",
 			"Monster rarity-to-Power rules beyond the config tooltip and the unique -50% constant are not inferred.",
 		},
-		notes = "Glory requirements from skill data, per-hit/per-heavy-stun generation from cited constants, cited Monster Power default/override, and insufficient-Glory action failures are validated; unlisted accrual and cap rules stay unsupported.",
+		notes = "Glory requirements, all skill-data generation constants (per-hit/per-heavy-stun/per-ailment/per-resource/flat events) with caller-supplied event counts, cited Monster Power default/override, and insufficient-Glory action failures are validated; cap and retain chance stay caller-supplied.",
 	},
 	hammer_of_the_gods = {
 		id = "hammer_of_the_gods",
@@ -3542,10 +3626,10 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Data/Skills/other.lua: MountedChargePlayer levels have attackTime = 500 and cost ManaPerMinute = 432; skillTypes include Channel, Travel, Banner and CanGainGlory.",
 		},
 		missingEvidence = {
-			"Charge distance/collision, obstacle explosion, banner aura placement and travel time from movement speed are not simulated; callers supply action timings and PoB output speed is used as the action rate.",
+			"Obstacle geometry/damage path and banner aura effect recalculation are not simulated; collision and banner placement are emitted as timeline events from caller collision flags and cited duration/radius.",
 			"Automatic Monster Power-to-Glory accrual from rarity is not inferred beyond the cited MonsterPower default/override and per-attack-hit constant.",
 		},
-		notes = "Minimum channel time, start animation, mana-per-minute channel cost, attackTime, per-attack-hit Glory constant and Glory requirement are cited; caller occupancy below the minimum channel time is rejected and channel mana drains over the action window.",
+		notes = "Minimum channel time, start animation, mana-per-minute channel cost, attackTime, movement-speed charge travel time from base_speed and PoB movement speed, collision/banner events, per-attack-hit Glory constant and Glory requirement are cited; occupancy below the minimum channel or computed travel time is rejected.",
 	},
 	squire = {
 		id = "squire",
@@ -3561,9 +3645,9 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Ext/Engine/Knowledge.lua reports the Squire companion as supported via fork fixes and dependent on character API importing companion items separately.",
 		},
 		missingEvidence = {
-			"Companion AI action timing, revive events, companion equipment stat derivation and automatic scheduling of socketed Squire skills are not simulated in the encounter timeline.",
+			"Companion AI decision timing, revive events and companion equipment stat derivation are not derived; callers supply a squireSchedule interval/template for periodic scheduling.",
 		},
-		notes = "When a Squire skill/group is present its PoB minion output can be referenced like any skill group, but companion actions are not invented automatically.",
+		notes = "When a Squire skill/group is present its PoB minion output can be referenced like any skill group; request.squireSchedule/autoSquire auto-expands a caller-supplied interval/template into encounter actions.",
 	},
 }
 
@@ -3586,6 +3670,14 @@ local function groupMechanicInfo(build, groupIndex)
 		gloryPercentHeavyStun = 0,
 		gloryPercentAttackHit = 0,
 		gloryUniqueMonsterFinal = 0,
+		gloryPercentEvents = { },
+		gloryHundredTimesEvents = { },
+		gloryFlatEvents = { },
+		gloryResourcePercent = { },
+		chargeSpeedPercent = 0,
+		chargeExtraDistance = nil,
+		bannerDurationSeconds = nil,
+		bannerRadius = nil,
 		evidence = { },
 	}
 	if not group then
@@ -3690,16 +3782,55 @@ local function groupMechanicInfo(build, groupIndex)
 								addEvidence("statSet constant active_skill_requires_X_glory=" .. tostring(value))
 							elseif key == "active_skill_generates_mp_%_glory_per_heavy_stun" and value then
 								info.gloryPercentHeavyStun = m_max(info.gloryPercentHeavyStun or 0, value)
+								info.gloryPercentEvents.heavy_stun = m_max(info.gloryPercentEvents.heavy_stun or 0, value)
 								addMechanic("glory")
 								addEvidence("statSet constant active_skill_generates_mp_%_glory_per_heavy_stun=" .. tostring(value))
 							elseif key == "active_skill_generates_mp_%_glory_per_attack_hit" and value then
 								info.gloryPercentAttackHit = m_max(info.gloryPercentAttackHit or 0, value)
+								info.gloryPercentEvents.attack_hit = m_max(info.gloryPercentEvents.attack_hit or 0, value)
 								addMechanic("glory")
 								addEvidence("statSet constant active_skill_generates_mp_%_glory_per_attack_hit=" .. tostring(value))
 							elseif key == "glory_generated_from_unique_monsters_+%_final" and value then
 								info.gloryUniqueMonsterFinal = value
 								addMechanic("glory")
 								addEvidence("statSet constant glory_generated_from_unique_monsters_+%_final=" .. tostring(value))
+							elseif key:match("^active_skill_generates_mp_%%_glory_per_(.+)$") and value then
+								local event = key:match("^active_skill_generates_mp_%%_glory_per_(.+)$")
+								info.gloryPercentEvents[event] = m_max(info.gloryPercentEvents[event] or 0, value)
+								addMechanic("glory")
+								addEvidence("statSet constant " .. key .. "=" .. tostring(value))
+							elseif key:match("^active_skill_hundred_times_generates_glory_per_(.+)$") and value then
+								local event = key:match("^active_skill_hundred_times_generates_glory_per_(.+)$")
+								info.gloryHundredTimesEvents[event] = m_max(info.gloryHundredTimesEvents[event] or 0, value)
+								addMechanic("glory")
+								addEvidence("statSet constant " .. key .. "=" .. tostring(value))
+							elseif key:match("^active_skill_generates_%%_of_(.+)_as_glory$") and value then
+								local resource = key:match("^active_skill_generates_%%_of_(.+)_as_glory$")
+								info.gloryResourcePercent[resource] = m_max(info.gloryResourcePercent[resource] or 0, value)
+								addMechanic("glory")
+								addEvidence("statSet constant " .. key .. "=" .. tostring(value))
+							elseif (key:match("^gain_X_glory_when_(.+)$") or key:match("^active_skill_generates_X_glory_per_(.+)$")) and value then
+								local rawEvent = key:match("^gain_X_glory_when_(.+)$") or key:match("^active_skill_generates_X_glory_per_(.+)$")
+								local event = rawEvent == "an_enemy_is_killed" and "kill"
+									or rawEvent == "a_shade_is_created" and "shade"
+									or rawEvent == "boosted_skill_use" and "boosted_skill"
+									or rawEvent
+								info.gloryFlatEvents[event] = m_max(info.gloryFlatEvents[event] or 0, value)
+								info.gloryFlatSources = info.gloryFlatSources or { }
+								info.gloryFlatSources[event] = key
+								addMechanic("glory")
+								addEvidence("statSet constant " .. key .. "=" .. tostring(value))
+							elseif key == "mounted_charge_movement_speed_+%" and value then
+								info.chargeSpeedPercent = value
+								addEvidence("statSet constant mounted_charge_movement_speed_+%=" .. tostring(value))
+							elseif key == "shield_charge_extra_distance" and value then
+								info.chargeExtraDistance = value
+								addEvidence("statSet constant shield_charge_extra_distance=" .. tostring(value))
+							elseif key == "base_skill_effect_duration" and value and info.mechanics and info.mechanics.chariot then
+								info.bannerDurationSeconds = value / 1000
+								addEvidence("statSet constant base_skill_effect_duration=" .. tostring(value))
+							elseif key == "active_skill_base_area_of_effect_radius" and value and info.mechanics and info.mechanics.chariot then
+								info.bannerRadius = value
 							end
 						end
 					end
@@ -3783,6 +3914,43 @@ function Analysis.Encounter(build, request)
 	if type(rawActions) ~= "table" then
 		error("encounter needs 'actions', a list of { skill?, at?, duration?, ... }", 0)
 	end
+	local squireScheduleUsed = false
+	local squireScheduleSpec = type(request.squireSchedule) == "table" and request.squireSchedule
+		or (type(request.autoSquire) == "table" and request.autoSquire or nil)
+	if squireScheduleSpec then
+		local interval = tonumber(squireScheduleSpec.interval or squireScheduleSpec.every)
+		if not interval or interval <= 0 then
+			error("encounter squireSchedule.interval must be a positive number of seconds", 0)
+		end
+		local startAt = tonumber(squireScheduleSpec.start or squireScheduleSpec.at) or 0
+		local actionDuration = tonumber(squireScheduleSpec.duration) or interval
+		local occupancy = tonumber(squireScheduleSpec.occupancy) or 0
+		local countLimit = tonumber(squireScheduleSpec.count)
+		local copy = { }
+		for index, raw in ipairs(rawActions) do copy[index] = raw end
+		local skillRef = squireScheduleSpec.skill or squireScheduleSpec.group or "Summon Squire"
+		local index = 0
+		local at = startAt
+		while at < duration - 1e-9 and (not countLimit or index < countLimit) and index < 1000 do
+			index = index + 1
+			local entry = {
+				skill = skillRef,
+				at = at,
+				duration = actionDuration,
+				occupancy = occupancy,
+				name = squireScheduleSpec.name and (tostring(squireScheduleSpec.name) .. " " .. tostring(index))
+					or ("Squire action " .. tostring(index)),
+				source = "autoSquire",
+			}
+			for key, value in pairs(type(squireScheduleSpec.action) == "table" and squireScheduleSpec.action or { }) do
+				if entry[key] == nil then entry[key] = value end
+			end
+			t_insert(copy, entry)
+			at = at + interval
+		end
+		rawActions = copy
+		squireScheduleUsed = true
+	end
 	local settings = resolveSettings(build, request.settings)
 	local warnings = { }
 	local enemy = request.enemy
@@ -3811,8 +3979,8 @@ function Analysis.Encounter(build, request)
 	end
 	local unsupported = {
 		"enemy AI, movement and distance are not simulated; action timings are caller-supplied",
-		"stun, crowd control, damage-over-time ramp on enemies, buff/debuff stacking across actions and boss phase changes are not simulated",
-		"incoming hit mitigation is not derived from PoB defences; supplied hit amounts are deducted as approximations",
+		"general stuns/crowd control, damage-over-time ramp on enemies, buff/debuff stacking across actions and boss phase changes are not simulated",
+		"incoming hits without a damage type (or with mitigation disabled) are deducted unmitigated; evasion/block rolls are not sampled",
 	}
 	local assumptions = {
 		"Timeline is an approximation assembled from PoB's per-skill sustained outputs and caller-supplied action timings; action occupancy, cooldowns, resources and dependent mechanics are validated separately from these approximate totals.",
@@ -3831,6 +3999,60 @@ function Analysis.Encounter(build, request)
 		scenario = effectiveScenario
 		local outputCache = { }
 		local resourceOutput = averageCalcOutput(build, profile, { })
+		local movementSpeedMod = tonumber(resourceOutput.EffectiveMovementSpeedMod)
+			or tonumber(resourceOutput.MovementSpeedMod) or 1
+		local baseMovementSpeed = tonumber(data and data.characterConstants and data.characterConstants.base_speed) or 37
+		local function normalizeDamageType(value)
+			if value == nil then return nil end
+			local text = tostring(value):lower()
+			if text == "phys" or text == "physical" then return "Physical" end
+			if text == "fire" then return "Fire" end
+			if text == "cold" then return "Cold" end
+			if text == "lightning" or text == "light" then return "Lightning" end
+			if text == "chaos" then return "Chaos" end
+			return nil
+		end
+		local resolvedHits = { }
+		if type(hitList) == "table" then
+			local calcs = build.calcsTab and build.calcsTab.calcs
+			local actor = build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player
+			for _, hit in ipairs(hitList) do
+				if type(hit) == "table" and isFinite(tonumber(hit.amount)) then
+					local rawAmount = tonumber(hit.amount)
+					local at = tonumber(hit.at) or 0
+					local damageType = normalizeDamageType(hit.type or hit.damageType or hit.element)
+					local mitigated = false
+					local effective = rawAmount
+					local damages = nil
+					if rawAmount > 0 and damageType and hit.mitigate ~= false then
+						if calcs and type(calcs.takenHitFromDamage) == "function" and actor and actor.output then
+							local ok, total, parts = pcall(calcs.takenHitFromDamage, rawAmount, damageType, actor)
+							if ok and tonumber(total) then
+								effective = tonumber(total)
+								mitigated = true
+								damages = parts
+							else
+								warnings[#warnings + 1] = "incoming hit at " .. tostring(at) .. " could not use PoB mitigation; kept unmitigated"
+							end
+						else
+							warnings[#warnings + 1] = "incoming hit at " .. tostring(at) .. " has no PoB defence actor; kept unmitigated"
+						end
+					elseif rawAmount > 0 and (hit.type or hit.damageType or hit.element) ~= nil and damageType == nil then
+						warnings[#warnings + 1] = "incoming hit at " .. tostring(at) .. " has an unknown damage type; kept unmitigated"
+					end
+					t_insert(resolvedHits, {
+						at = at,
+						amount = effective,
+						rawAmount = rawAmount,
+						damageType = damageType,
+						mitigated = mitigated,
+						mitigationSource = mitigated and "PoB CalcDefence.takenHitFromDamage" or "caller-supplied unmitigated amount",
+						damages = damages,
+					})
+				end
+			end
+			t_sort(resolvedHits, function(a, b) return a.at < b.at end)
+		end
 		local callerResources = type(request.resources) == "table" and request.resources or { }
 		local resourceOverride = { }
 		local function overriddenResource(key, fallback)
@@ -3894,6 +4116,61 @@ function Analysis.Encounter(build, request)
 		end
 		local enemyStunOverride = tonumber(request.enemyStunDuration or request.stunDuration
 			or (type(request.assumptions) == "table" and request.assumptions.enemyStunDuration))
+		local targetList, targetById = { }, { }
+		local function addTarget(id, entry)
+			id = tostring(id)
+			local rarity = entry and entry.rarity ~= nil and tostring(entry.rarity):lower() or enemyRarity
+			local stun = entry and tonumber(entry.enemyStunDuration or entry.stunDuration) or nil
+			local target = { id = id, rarity = rarity, enemyStunDuration = stun }
+			targetList[#targetList + 1] = target
+			targetById[id] = target
+		end
+		local rawTargets = request.enemies or request.targets
+		if type(rawTargets) == "table" then
+			if #rawTargets > 0 then
+				for targetIndex, entry in ipairs(rawTargets) do
+					if type(entry) == "table" then
+						addTarget(entry.id or entry.name or ("enemy" .. tostring(targetIndex)), entry)
+					else
+						addTarget("enemy" .. tostring(targetIndex), { rarity = entry })
+					end
+				end
+			else
+				for id, entry in pairs(rawTargets) do
+					if type(entry) == "table" then
+						addTarget(entry.id or id, entry)
+					else
+						addTarget(id, { rarity = entry })
+					end
+				end
+				t_sort(targetList, function(a, b) return a.id < b.id end)
+			end
+		end
+		if #targetList == 0 then
+			addTarget("enemy1", { rarity = enemyRarity, enemyStunDuration = enemyStunOverride })
+		end
+		local defaultTarget = targetList[1].id
+		local function resolveTargetId(raw)
+			local value = raw.target or raw.targetId
+			if value == nil and type(raw.enemy) == "string" then value = raw.enemy end
+			if value == nil or value == "" then return defaultTarget end
+			value = tostring(value)
+			if not targetById[value] then
+				error(("unknown encounter target '%s'"):format(value), 0)
+			end
+			return value
+		end
+		local directGloryEventKeys = {
+			freeze = "freeze", ignite = "ignite", shock = "shock",
+			elementalHit = "elemental_hit", elemental_hit = "elemental_hit",
+			chaosHit = "chaos_hit", chaos_hit = "chaos_hit",
+			armourBreak = "armour_break", armour_break = "armour_break",
+			bleed = "bleed", hit = "hit", kill = "kill", kills = "kill",
+			shade = "shade", shades = "shade",
+			boostedSkill = "boosted_skill", boostedSkills = "boosted_skill",
+			wardSpent = "ward_spent", lifeSpent = "life_spent",
+			darknessGained = "darkness_gained", excessRage = "excess_rage_gained",
+		}
 		for index, raw in ipairs(rawActions) do
 			stopReason = Work.Poll()
 			if stopReason then break end
@@ -3959,6 +4236,21 @@ function Analysis.Encounter(build, request)
 					occupancySource = "unknown (no caller timing or PoB speed)"
 				end
 			end
+			local chargeDistance, chargeSpeed, travelSeconds
+			if mechanics.mechanics and mechanics.mechanics.chariot then
+				chargeDistance = tonumber(raw.distance or raw.chargeDistance) or mechanics.chargeExtraDistance
+				if chargeDistance and chargeDistance > 0 then
+					chargeSpeed = baseMovementSpeed * movementSpeedMod * (1 + (mechanics.chargeSpeedPercent or 0) / 100)
+					if chargeSpeed > 0 then
+						travelSeconds = chargeDistance / chargeSpeed
+					end
+				end
+				if travelSeconds and travelSeconds > 0 and raw.occupancy == nil and raw.occupancySeconds == nil
+					and raw.castTime == nil and raw.actionTime == nil then
+					occupancy = m_max(occupancy or 0, travelSeconds)
+					occupancySource = "skill data base_minimum_channel_time_ms and computed movement-speed charge travel time"
+				end
+			end
 			local actionCooldown
 			local cooldownSource
 			if tonumber(raw.cooldown) then
@@ -4022,6 +4314,23 @@ function Analysis.Encounter(build, request)
 				or (triggerSpec and triggerSpec.enemyRarity and tostring(triggerSpec.enemyRarity):lower())
 				or enemyRarity
 			local storedUsesOverride = tonumber(raw.storedUses or raw.charges)
+			local gloryEvents = { }
+			if type(raw.gloryEvents) == "table" then
+				for key, value in pairs(raw.gloryEvents) do
+					local count = tonumber(value)
+					if count and count > 0 then
+						local name = directGloryEventKeys[key] or tostring(key):lower()
+						gloryEvents[name] = (gloryEvents[name] or 0) + count
+					end
+				end
+			end
+			for key, name in pairs(directGloryEventKeys) do
+				local value = raw[key]
+				if value == true then value = 1 elseif value == false or value == nil then value = nil else value = tonumber(value) end
+				if value and value > 0 then
+					gloryEvents[name] = (gloryEvents[name] or 0) + value
+				end
+			end
 			local action = {
 				index = index,
 				group = groupIndex,
@@ -4060,6 +4369,16 @@ function Analysis.Encounter(build, request)
 				autoTrigger = autoTrigger,
 				enemyRarity = actionEnemyRarity,
 				enemyStunDuration = tonumber(raw.enemyStunDuration),
+				chargeDistance = chargeDistance,
+				chargeSpeed = chargeSpeed,
+				travelSeconds = travelSeconds,
+				bannerDurationSeconds = mechanics.bannerDurationSeconds,
+				bannerRadius = mechanics.bannerRadius,
+				collision = raw.collision == true or (tonumber(raw.collisions) or 0) > 0,
+				target = resolveTargetId(raw),
+				explicitTarget = raw.target ~= nil or raw.targetId ~= nil or type(raw.enemy) == "string",
+				priority = tonumber(raw.triggerPriority or raw.priority) or 0,
+				gloryEvents = gloryEvents,
 				storedUses = storedUsesOverride or mechanics.storedUses,
 				storedUsesSource = storedUsesOverride and "caller-supplied storedUses/charges"
 					or (mechanics.storedUses and "skill data level storedUses" or nil),
@@ -4170,9 +4489,8 @@ function Analysis.Encounter(build, request)
 			local cooldownFactor = rateFactorFor(action, info)
 			local manaRate, lifeRate
 			if action.hits then
-				local window = m_max(1e-9, stop - activeStart)
-				manaRate = action.hits * info.manaCost * action.hitMultiplier / window
-				lifeRate = action.hits * info.lifeCost * action.hitMultiplier / window
+				-- Discrete hit/cast costs are charged and checked upfront in startRecord, not spread over the window.
+				manaRate, lifeRate = 0, 0
 			else
 				manaRate = info.manaPerSecond
 				if action.mechanics and action.mechanics.manaPerMinute and action.mechanics.manaPerMinute > 0
@@ -4192,14 +4510,16 @@ function Analysis.Encounter(build, request)
 			local activeStart = action.damageStart or action.at
 			return costRateAt(action.info, action, activeStart, action.stop, t)
 		end
-		-- Merge incoming hits at their times (sorted)
+		-- Incoming hits, resolved through PoB mitigation when a damage type was supplied.
 		local hits = { }
-		if type(hitList) == "table" then
-			for _, hit in ipairs(hitList) do
-				if type(hit) == "table" and isFinite(tonumber(hit.amount)) then
-					t_insert(hits, { at = tonumber(hit.at) or 0, amount = tonumber(hit.amount) })
-				end
-			end
+		for _, hit in ipairs(resolvedHits) do
+			t_insert(hits, {
+				at = hit.at,
+				amount = hit.amount,
+				rawAmount = hit.rawAmount,
+				damageType = hit.damageType,
+				mitigated = hit.mitigated,
+			})
 		end
 		t_sort(hits, function(a, b)
 			return a.at < b.at
@@ -4340,7 +4660,8 @@ function Analysis.Encounter(build, request)
 				if actionValidation[action.index].failure == nil then
 					actionValidation[action.index].failure = kind
 				end
-				if kind == "occupancy_overlap" or kind == "occupancy_below_minimum_channel" then
+				if kind == "occupancy_overlap" or kind == "occupancy_below_minimum_channel"
+					or kind == "occupancy_below_travel_time" or kind == "action_overlap" then
 					actionValidation[action.index].occupancy = "violation"
 				elseif kind == "cooldown_spacing" or kind == "cooldown_uses" or kind == "cooldown_charges" then
 					actionValidation[action.index].cooldown = "violation"
@@ -4384,6 +4705,12 @@ function Analysis.Encounter(build, request)
 							{ occupancy = a.occupancy, minimumChannelSeconds = a.mechanics.minChannelSeconds })
 					end
 				end
+				if a.travelSeconds and a.occupancy and a.occupancy + 1e-9 < a.travelSeconds then
+					addViolation(a, "occupancy_below_travel_time",
+						("action %d occupancy %.3fs is below the computed charge travel time %.3fs"):format(
+							a.index, a.occupancy, a.travelSeconds),
+						{ occupancy = a.occupancy, travelSeconds = a.travelSeconds, distance = a.chargeDistance, speed = a.chargeSpeed })
+				end
 				if (a.occupancy or 0) > 1e-9 then
 					for second = first + 1, #orderedActions do
 						local b = orderedActions[second]
@@ -4399,6 +4726,29 @@ function Analysis.Encounter(build, request)
 								("action %d occupancy overlaps action %d"):format(b.index, a.index),
 								{ otherAction = a.index })
 						end
+					end
+				end
+			end
+		end
+		-- Active-window overlap validation: sustained/action windows cannot overlap unless explicitly allowed.
+		for first = 1, #orderedActions do
+			local a = orderedActions[first]
+			local aStop = m_min(duration, a.stop or duration)
+			if not a.autoTrigger and not a.allowOverlap and aStop > a.at + 1e-9 then
+				for second = first + 1, #orderedActions do
+					local b = orderedActions[second]
+					if b.at >= aStop - 1e-9 then break end
+					local bStop = m_min(duration, b.stop or duration)
+					if not b.autoTrigger and not b.allowOverlap and bStop > b.at + 1e-9
+						and b.at < aStop - 1e-9 and a.at < bStop - 1e-9 then
+						addViolation(a, "action_overlap",
+							("action %d active window [%.3f, %.3f] overlaps action %d active window [%.3f, %.3f]"):format(
+								a.index, a.at, aStop, b.index, b.at, bStop),
+							{ otherAction = b.index, start = b.at, stop = bStop })
+						addViolation(b, "action_overlap",
+							("action %d active window [%.3f, %.3f] overlaps action %d active window [%.3f, %.3f]"):format(
+								b.index, b.at, bStop, a.index, a.at, aStop),
+							{ otherAction = a.index, start = a.at, stop = aStop })
 					end
 				end
 			end
@@ -4545,13 +4895,33 @@ function Analysis.Encounter(build, request)
 		if enemyStunOverride ~= nil and (not isFinite(enemyStunOverride) or enemyStunOverride < 0) then
 			error("encounter enemyStunDuration must be a non-negative number", 0)
 		end
+		local monsterConstants = data and data.monsterConstants or { }
+		local poiseDecayDelayOverride = request.poiseDecayDelay or request.poiseDecayDelaySeconds
+			or (request.poiseDecayDelayMs and tonumber(request.poiseDecayDelayMs) / 1000)
+		local poiseDecayRateOverride = request.poiseDecayRate or request.poiseDecayRatePerSecond
+			or request.poiseDecayPercentPerSecond
+		local poiseDecayDelay = tonumber(poiseDecayDelayOverride)
+			or (tonumber(monsterConstants.poise_decay_delay_ms) or 8000) / 1000
+		local poiseDecayRate = tonumber(poiseDecayRateOverride)
+			or tonumber(monsterConstants["poise_decay_%_per_second"]) or 5
+		if not isFinite(poiseDecayDelay) or poiseDecayDelay < 0 then
+			error("encounter poiseDecayDelay must be a non-negative number", 0)
+		end
+		if not isFinite(poiseDecayRate) or poiseDecayRate < 0 then
+			error("encounter poiseDecayRate must be a non-negative number", 0)
+		end
+		local poiseDecaySource = (poiseDecayDelayOverride ~= nil or poiseDecayRateOverride ~= nil)
+			and "caller-supplied poise decay override"
+			or "src/Data/Misc.lua monsterConstants (poise_decay_delay_ms, poise_decay_%_per_second)"
 		local simInputHits = { }
-		if type(hitList) == "table" then
-			for _, hit in ipairs(hitList) do
-				if type(hit) == "table" and isFinite(tonumber(hit.amount)) then
-					t_insert(simInputHits, { at = tonumber(hit.at) or 0, amount = tonumber(hit.amount) })
-				end
-			end
+		for _, hit in ipairs(resolvedHits) do
+			t_insert(simInputHits, {
+				at = hit.at,
+				amount = hit.amount,
+				rawAmount = hit.rawAmount,
+				damageType = hit.damageType,
+				mitigated = hit.mitigated,
+			})
 		end
 		t_sort(simInputHits, function(a, b) return a.at < b.at end)
 		local recordsSorted = { }
@@ -4583,8 +4953,6 @@ function Analysis.Encounter(build, request)
 			local glorySpent, gloryGained = 0, 0
 			local glorySources = { }
 			local gloryEvents = { }
-			local initiativeBuildup = 0
-			local heavyUntil = nil
 			local localHeavyEvents = { }
 			local localHeavyWindows = { }
 			local localTriggerEvents = { }
@@ -4592,6 +4960,20 @@ function Analysis.Encounter(build, request)
 			local active = { }
 			local records = { }
 			local groupStates = { }
+			local targetStates = { }
+			for _, target in ipairs(targetList) do
+				targetStates[target.id] = {
+					id = target.id,
+					rarity = target.rarity,
+					enemyStunDuration = target.enemyStunDuration,
+					buildup = 0,
+					lastBuildupAt = -math.huge,
+					heavyUntil = nil,
+					events = { },
+					windows = { },
+				}
+			end
+			local primaryTargetState = targetStates[defaultTarget]
 			local hitIndex = 1
 			local overloadedTimelinePoints = 0
 			local execStep = tonumber(request.executionStep or request.step)
@@ -4600,7 +4982,10 @@ function Analysis.Encounter(build, request)
 			if execMaxSegments < 1 then execMaxSegments = 1 end
 			if duration / execStep > execMaxSegments then execStep = duration / execMaxSegments end
 			local nextGrid = execStep
-			local continuousBuildupCause = nil
+			local continuousBuildupCauseByTarget = { }
+			local function targetStateFor(rec)
+				return targetStates[rec.target or rec.action.target or defaultTarget] or primaryTargetState
+			end
 			local function failRecord(rec, at, kind, message, details, silent)
 				if rec.status == "failed" then return end
 				rec.status = "failed"
@@ -4637,8 +5022,10 @@ function Analysis.Encounter(build, request)
 					end
 				end
 			end
-			local function rarityFilter(rec)
-				local rarity = rec.action.enemyRarity or enemyRarity
+			local function rarityFilter(rec, targetState)
+				local rarity = rec.action.enemyRarity
+					or (targetState and targetState.rarity)
+					or enemyRarity
 				if rarity == nil then return nil end
 				return tostring(rarity):lower()
 			end
@@ -4646,7 +5033,7 @@ function Analysis.Encounter(build, request)
 				local mult = 1
 				local uniqueFinal = rec.action.gloryUniqueMonsterFinal or 0
 				if uniqueFinal ~= 0 then
-					local rarity = rarityFilter(rec)
+					local rarity = rarityFilter(rec, targetStateFor(rec))
 					if rarity == "unique" then
 						mult = mult * (1 + uniqueFinal / 100)
 					elseif rarity == nil then
@@ -4684,14 +5071,52 @@ function Analysis.Encounter(build, request)
 				end
 				return gained
 			end
+			local function applyGloryEvent(rec, eventName, at, count)
+				if not rec or not eventName then return end
+				count = tonumber(count) or 1
+				if count <= 0 then return end
+				local mechanics = rec.action.mechanics or { }
+				local mult = gloryGenerationMultiplier(rec)
+				local percent = (mechanics.gloryPercentEvents or { })[eventName]
+				if not percent and eventName == "heavy_stun" then percent = rec.action.gloryPercentHeavyStun end
+				if not percent and eventName == "attack_hit" then percent = rec.action.gloryPercentAttackHit end
+				if percent and percent > 0 then
+					local amount = (percent / 100) * monsterPower * mult * count
+					addGlory(rec, amount, at, "active_skill_generates_mp_%_glory_per_" .. eventName, percent,
+						"generates " .. tostring(percent) .. "% of Monster Power per " .. eventName)
+				end
+				local hundred = (mechanics.gloryHundredTimesEvents or { })[eventName]
+				if hundred and hundred > 0 then
+					local amount = (hundred / 100) * count
+					addGlory(rec, amount, at, "active_skill_hundred_times_generates_glory_per_" .. eventName, nil,
+						"generates " .. tostring(hundred / 100) .. " Glory per " .. eventName)
+				end
+				local flat = (mechanics.gloryFlatEvents or { })[eventName]
+				if flat and flat > 0 then
+					local sourceName = (mechanics.gloryFlatSources and mechanics.gloryFlatSources[eventName])
+						or ("flat_glory_" .. eventName)
+					addGlory(rec, flat * count, at, sourceName, nil, "generates " .. tostring(flat) .. " Glory per " .. eventName)
+				end
+				local resourcePercent = (mechanics.gloryResourcePercent or { })[eventName]
+				if resourcePercent and resourcePercent > 0 then
+					local amount = (resourcePercent / 100) * count
+					addGlory(rec, amount, at, "active_skill_generates_%_of_" .. eventName .. "_as_glory", resourcePercent,
+						"generates " .. tostring(resourcePercent) .. "% of " .. eventName .. " as Glory")
+				end
+			end
 			local schedulePendingHeavyTriggers
-			local function triggerHeavyStun(at, rec, source, buildupValue)
-				initiativeBuildup = 0
+			local function triggerHeavyStun(at, rec, source, buildupValue, targetState)
+				targetState = targetState or (rec and targetStateFor(rec)) or primaryTargetState
+				targetState.buildup = 0
+				targetState.lastBuildupAt = at
 				ensureHeavyOutputs()
 				local durationValue, durationSource
 				if enemyStunOverride ~= nil then
 					durationValue = enemyStunOverride
 					durationSource = "caller-supplied enemyStunDuration override"
+				elseif targetState.enemyStunDuration ~= nil and targetState.enemyStunDuration >= 0 then
+					durationValue = targetState.enemyStunDuration
+					durationSource = "caller-supplied target.enemyStunDuration override"
 				elseif rec and rec.action.enemyStunDuration ~= nil and rec.action.enemyStunDuration >= 0 then
 					durationValue = rec.action.enemyStunDuration
 					durationSource = "caller-supplied action.enemyStunDuration override"
@@ -4711,40 +5136,44 @@ function Analysis.Encounter(build, request)
 					kind = "heavy_stun",
 					action = rec and rec.index or nil,
 					actionName = rec and rec.action.name or nil,
+					target = targetState.id,
 					source = source,
 					buildup = buildupValue or 100,
 					duration = durationValue,
 					durationSource = durationSource,
 					stop = at + durationValue,
-					enemyRarity = rec and (rec.action.enemyRarity or enemyRarity) or enemyRarity,
+					enemyRarity = rarityFilter(rec or { action = { }, index = nil }, targetState),
 				}
 				t_insert(localHeavyEvents, event)
+				t_insert(targetState.events, event)
 				t_insert(localTriggerEvents, event)
 				if durationValue > 0 then
 					local untilAt = at + durationValue
-					if not heavyUntil or untilAt > heavyUntil then heavyUntil = untilAt end
-					t_insert(localHeavyWindows, { start = at, stop = heavyUntil, action = event.action })
+					if not targetState.heavyUntil or untilAt > targetState.heavyUntil then targetState.heavyUntil = untilAt end
+					local window = { start = at, stop = targetState.heavyUntil, action = event.action, target = targetState.id }
+					t_insert(localHeavyWindows, window)
+					t_insert(targetState.windows, window)
 				end
 				if rec then
 					rec.heavyStunEvents = (rec.heavyStunEvents or 0) + 1
-					local pct = rec.action.gloryPercentHeavyStun or 0
-					if pct > 0 then
-						local amount = (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
-						addGlory(rec, amount, at, "active_skill_generates_mp_%_glory_per_heavy_stun", pct,
-							"generates " .. tostring(pct) .. "% of Monster Power per Heavy Stun")
-					end
+					applyGloryEvent(rec, "heavy_stun", at, 1)
 				end
-				schedulePendingHeavyTriggers(at)
+				schedulePendingHeavyTriggers(at, targetState)
 			end
-			schedulePendingHeavyTriggers = function(eventAt)
+			schedulePendingHeavyTriggers = function(eventAt, eventTargetState)
+				eventTargetState = eventTargetState or primaryTargetState
 				for _, rec in ipairs(records) do
 					if rec.status == "pending" and rec.action.autoTrigger and not rec.triggerConsumed
-						and rec.action.triggerKind == "heavy_stun" then
+						and rec.action.triggerKind == "heavy_stun"
+						and not (rec.action.explicitTarget and rec.target ~= eventTargetState.id) then
 						rec.triggerConsumed = true
+						if not rec.action.explicitTarget then
+							rec.target = eventTargetState.id
+						end
 						local a = rec.action
 						local requiresRareUnique = (a.mechanics and a.mechanics.mechanics and a.mechanics.mechanics.anchor_drop)
 							or (a.triggerSpec and (a.triggerSpec.requiresRareOrUnique or a.triggerSpec.enemyRarity ~= nil)) or false
-						local rarity = rarityFilter(rec)
+						local rarity = rarityFilter(rec, eventTargetState)
 						local failedTrigger = false
 						if requiresRareUnique then
 							if rarity == nil then
@@ -4771,7 +5200,7 @@ function Analysis.Encounter(build, request)
 								rec.triggerEventAt = eventAt
 								t_insert(localTriggerEvents, {
 									at = eventAt, kind = "action_trigger", action = rec.index, actionName = a.name,
-									triggeredBy = "heavy_stun", scheduledStart = scheduledStart, enemyRarity = rarity,
+									triggeredBy = "heavy_stun", target = eventTargetState.id, scheduledStart = scheduledStart, enemyRarity = rarity,
 									source = "request-supplied trigger scheduled on qualifying heavy-stun event",
 								})
 							end
@@ -4797,22 +5226,6 @@ function Analysis.Encounter(build, request)
 				end
 				local uses = action.uses or 1
 				local multiplier = m_abs(action.multiplier or 1)
-				local upfrontMana = (action.info.manaCost or 0) * uses * multiplier
-				local upfrontLife = (action.info.lifeCost or 0) * uses * multiplier
-				if upfrontMana > 0 and upfrontMana > resources.mana + 1e-6 then
-					failRecord(rec, start, "insufficient_mana",
-						("action %d needs %.2f mana at t=%.3f but only %.2f is available"):format(
-							rec.index, upfrontMana, start, resources.mana),
-						{ required = upfrontMana, available = resources.mana })
-					return
-				end
-				if upfrontLife > 0 and upfrontLife > resources.life + 1e-6 then
-					failRecord(rec, start, "insufficient_life",
-						("action %d needs %.2f life at t=%.3f but only %.2f is available"):format(
-							rec.index, upfrontLife, start, resources.life),
-						{ required = upfrontLife, available = resources.life })
-					return
-				end
 				local overlap = false
 				if not action.autoTrigger then
 					for _, other in ipairs(active) do
@@ -4828,6 +5241,40 @@ function Analysis.Encounter(build, request)
 						("action %d occupancy [%.3f, %.3f] overlaps action %d occupancy [%.3f, %.3f]"):format(
 							rec.index, start, start + (action.occupancy or 0), overlap.index, overlap.start, overlap.start + (overlap.action.occupancy or 0)),
 						{ otherAction = overlap.index, start = start, occupancy = action.occupancy or 0 })
+					return
+				end
+				if not action.autoTrigger and not action.allowOverlap and stop > start + 1e-9 then
+					for _, other in ipairs(active) do
+						if not other.action.autoTrigger and not other.action.allowOverlap
+							and other.stop and other.stop > start + 1e-9 and other.start < stop - 1e-9 then
+							failRecord(rec, start, "action_overlap",
+								("action %d active window [%.3f, %.3f] overlaps action %d active window [%.3f, %.3f]"):format(
+									rec.index, start, stop, other.index, other.start, other.stop),
+								{ otherAction = other.index, start = other.start, stop = other.stop })
+							return
+						end
+					end
+				end
+				local upfrontMana, upfrontLife
+				if action.hits then
+					upfrontMana = (action.info.manaCost or 0) * action.hits * (action.hitMultiplier or 1) * multiplier
+					upfrontLife = (action.info.lifeCost or 0) * action.hits * (action.hitMultiplier or 1) * multiplier
+				else
+					upfrontMana = (action.info.manaCost or 0) * uses * multiplier
+					upfrontLife = (action.info.lifeCost or 0) * uses * multiplier
+				end
+				if upfrontMana > 0 and upfrontMana > resources.mana + 1e-6 then
+					failRecord(rec, start, "insufficient_mana",
+						("action %d needs %.2f mana at t=%.3f but only %.2f is available"):format(
+							rec.index, upfrontMana, start, resources.mana),
+						{ required = upfrontMana, available = resources.mana })
+					return
+				end
+				if upfrontLife > 0 and upfrontLife > resources.life + 1e-6 then
+					failRecord(rec, start, "insufficient_life",
+						("action %d needs %.2f life at t=%.3f but only %.2f is available"):format(
+							rec.index, upfrontLife, start, resources.life),
+						{ required = upfrontLife, available = resources.life })
 					return
 				end
 				local cooldown = action.explicitCooldown or action.cooldownSeconds
@@ -4873,6 +5320,13 @@ function Analysis.Encounter(build, request)
 						{ occupancy = action.occupancy or 0, minimumChannelSeconds = action.mechanics.minChannelSeconds })
 					return
 				end
+				if action.travelSeconds and (action.occupancy or 0) + 1e-9 < action.travelSeconds then
+					failRecord(rec, start, "occupancy_below_travel_time",
+						("action %d occupancy %.3fs is below the computed charge travel time %.3fs"):format(
+							rec.index, action.occupancy or 0, action.travelSeconds),
+						{ occupancy = action.occupancy or 0, travelSeconds = action.travelSeconds, distance = action.chargeDistance, speed = action.chargeSpeed })
+					return
+				end
 				if action.autoTrigger then
 					addLocalAssumption(("triggered action %d starts on its trigger event; manual occupancy overlap is not blocking the triggered skill"):format(rec.index))
 				end
@@ -4903,6 +5357,18 @@ function Analysis.Encounter(build, request)
 					addLocalAssumption(("action %d gloryGained=%.2f is caller-supplied"):format(rec.index, action.gloryGained))
 					addGlory(rec, action.gloryGained, start, "caller-supplied gloryGained", nil)
 				end
+				if action.gloryEvents then
+					local eventNames = { }
+					for eventName, count in pairs(action.gloryEvents) do
+						if count and count > 0 then t_insert(eventNames, eventName) end
+					end
+					t_sort(eventNames)
+					for _, eventName in ipairs(eventNames) do
+						addLocalAssumption(("action %d gloryEvents.%s=%s is caller-supplied event timing at action start"):format(
+							rec.index, eventName, tostring(action.gloryEvents[eventName])))
+						applyGloryEvent(rec, eventName, start, action.gloryEvents[eventName])
+					end
+				end
 				rec.status = "active"
 				rec.start = start
 				rec.stop = stop
@@ -4911,6 +5377,18 @@ function Analysis.Encounter(build, request)
 				rec.damage = 0
 				rec.manaSpent = 0
 				rec.lifeSpent = 0
+				if action.hits then
+					if upfrontMana > 0 then
+						resources.mana = m_max(0, resources.mana - upfrontMana)
+						rec.manaSpent = upfrontMana
+						totalManaSpent = totalManaSpent + upfrontMana
+					end
+					if upfrontLife > 0 then
+						resources.life = m_max(0, resources.life - upfrontLife)
+						rec.lifeSpent = upfrontLife
+						totalLifeSpent = totalLifeSpent + upfrontLife
+					end
+				end
 				rec.generatedGlory = rec.generatedGlory or 0
 				rec.discreteHits = nil
 				rec.nextHit = 1
@@ -4946,29 +5424,62 @@ function Analysis.Encounter(build, request)
 						rec.index, tostring(action.triggeredBy), start))
 				end
 				t_insert(active, rec)
+				if action.travelSeconds and action.travelSeconds > 0 then
+					t_insert(localTriggerEvents, {
+						at = start + action.travelSeconds,
+						kind = "charge_travel_end",
+						action = rec.index,
+						actionName = action.name,
+						distance = action.chargeDistance,
+						speed = action.chargeSpeed,
+						travelSeconds = action.travelSeconds,
+						source = "movement speed and charge distance computed from skill constants and PoB movement speed",
+					})
+				end
+				if action.collision then
+					t_insert(localTriggerEvents, {
+						at = start + (action.travelSeconds or action.occupancy or 0),
+						kind = "charge_collision",
+						action = rec.index,
+						actionName = action.name,
+						source = "caller-supplied collision flag; obstacle damage geometry is not derived",
+					})
+				end
+				if action.bannerDurationSeconds and action.bannerDurationSeconds > 0 then
+					t_insert(localTriggerEvents, {
+						at = stop,
+						kind = "banner_placed",
+						action = rec.index,
+						actionName = action.name,
+						radius = action.bannerRadius,
+						durationSeconds = action.bannerDurationSeconds,
+						stop = stop + action.bannerDurationSeconds,
+						source = "MountedChargePlayer base_skill_effect_duration and active_skill_base_area_of_effect_radius",
+					})
+				end
 				if action.heavyStun then
-					triggerHeavyStun(start, rec, "caller-supplied heavyStun=true", 100)
+					triggerHeavyStun(start, rec, "caller-supplied heavyStun=true", 100, targetStateFor(rec))
 				end
 			end
 			local function processDiscreteHit(rec, hitTime, eventTime)
 				local action = rec.action
+				local targetState = targetStateFor(rec)
 				local buildupPerHit = action.info.heavyStunBuildupAvg or 0
 				if buildupPerHit > 0 then
-					initiativeBuildup = initiativeBuildup + buildupPerHit * (action.hitMultiplier or 1)
-					if initiativeBuildup >= 100 - 1e-6 then
-						triggerHeavyStun(hitTime, rec, "PoB HeavyStunBuildupAvg per hit", initiativeBuildup)
+					targetState.buildup = targetState.buildup + buildupPerHit * (action.hitMultiplier or 1)
+					targetState.lastBuildupAt = hitTime
+					if targetState.buildup >= 100 - 1e-6 then
+						triggerHeavyStun(hitTime, rec, "PoB HeavyStunBuildupAvg per hit", targetState.buildup, targetState)
 					end
 				end
-				local pct = action.gloryPercentAttackHit or 0
-				if pct > 0 then
-					local amount = (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
-					addGlory(rec, amount, hitTime, "active_skill_generates_mp_%_glory_per_attack_hit", pct,
-						"generates " .. tostring(pct) .. "% of Monster Power per Attack Hit")
+				if (action.mechanics and action.mechanics.gloryPercentEvents and action.mechanics.gloryPercentEvents.attack_hit)
+					or (action.gloryPercentAttackHit or 0) > 0 then
+					applyGloryEvent(rec, "attack_hit", hitTime, 1)
 				end
 			end
 			-- initialize records
 			for _, action in ipairs(actions) do
-				local rec = { action = action, index = action.index, status = "pending", generatedGlory = 0 }
+				local rec = { action = action, index = action.index, status = "pending", generatedGlory = 0, target = action.target }
 				if failed[action.index] then
 					rec.status = "failed"
 					rec.failure = failureReasons[action.index] or failed[action.index]
@@ -4982,8 +5493,22 @@ function Analysis.Encounter(build, request)
 				end
 				records[action.index] = rec
 			end
+			local function enemySnapshot(atTime)
+				local rows = { }
+				for _, target in ipairs(targetList) do
+					local ts = targetStates[target.id]
+					t_insert(rows, {
+						id = ts.id,
+						rarity = ts.rarity,
+						heavyStunned = ts.heavyUntil ~= nil and ts.heavyUntil > atTime + 1e-9,
+						heavyStunUntil = ts.heavyUntil,
+						heavyStunBuildup = ts.buildup,
+					})
+				end
+				return jsonArray(rows)
+			end
 			local function pushPoint(t, intervalDps, activeRows)
-				local heavyActive = heavyUntil ~= nil and heavyUntil > t + 1e-9
+				local heavyActive = primaryTargetState.heavyUntil ~= nil and primaryTargetState.heavyUntil > t + 1e-9
 				t_insert(localTimeline, {
 					time = t,
 					dps = intervalDps,
@@ -4994,7 +5519,8 @@ function Analysis.Encounter(build, request)
 					damage = totalDamage,
 					glory = glory,
 					heavyStunned = heavyActive,
-					heavyStunBuildup = initiativeBuildup,
+					heavyStunBuildup = primaryTargetState.buildup,
+					enemies = enemySnapshot(t),
 				})
 			end
 			local function finalizePending(at)
@@ -5026,9 +5552,22 @@ function Analysis.Encounter(build, request)
 					guard = guard + 1
 					changed = false
 					updateCharges(at)
+					local due = { }
 					for _, index in ipairs(recordsSorted) do
 						local rec = records[index]
 						if rec.status == "pending" and rec.queuedStart and rec.queuedStart <= at + 1e-9 then
+							t_insert(due, rec)
+						end
+					end
+					t_sort(due, function(a, b)
+						local aq, bq = a.queuedStart or 0, b.queuedStart or 0
+						if math.abs(aq - bq) > 1e-9 then return aq < bq end
+						local ap, bp = a.action.priority or 0, b.action.priority or 0
+						if ap ~= bp then return ap > bp end
+						return a.index < b.index
+					end)
+					for _, rec in ipairs(due) do
+						if rec.status == "pending" then
 							startRecord(rec, at)
 							changed = true
 						end
@@ -5043,21 +5582,25 @@ function Analysis.Encounter(build, request)
 							end
 						end
 					end
-					if initiativeBuildup >= 100 - 1e-6 then
-						local cause = continuousBuildupCause
-						if not cause and #active > 0 then
-							for _, rec in ipairs(active) do
-								if rec.action.info.heavyStunBuildupAvg and rec.action.info.heavyStunBuildupAvg > 0 then
-									cause = rec
-									break
+					for _, target in ipairs(targetList) do
+						local ts = targetStates[target.id]
+						if ts.buildup >= 100 - 1e-6 then
+							local cause = continuousBuildupCauseByTarget[target.id]
+							if not cause and #active > 0 then
+								for _, rec in ipairs(active) do
+									if (rec.target or defaultTarget) == target.id
+										and rec.action.info.heavyStunBuildupAvg and rec.action.info.heavyStunBuildupAvg > 0 then
+										cause = rec
+										break
+									end
 								end
 							end
-						end
-						if cause then
-							triggerHeavyStun(at, cause, "PoB HeavyStunBuildupAvg accumulation", initiativeBuildup)
-							changed = true
-						else
-							initiativeBuildup = 0
+							if cause then
+								triggerHeavyStun(at, cause, "PoB HeavyStunBuildupAvg accumulation", ts.buildup, ts)
+								changed = true
+							else
+								ts.buildup = 0
+							end
 						end
 					end
 					for index = #active, 1, -1 do
@@ -5068,10 +5611,16 @@ function Analysis.Encounter(build, request)
 							changed = true
 						end
 					end
-					if heavyUntil and heavyUntil <= at + 1e-9 then
-						heavyUntil = nil
-						t_insert(localTriggerEvents, { at = at, kind = "heavy_stun_end", source = "heavy-stun window expiry" })
-						changed = true
+					for _, target in ipairs(targetList) do
+						local ts = targetStates[target.id]
+						if ts.heavyUntil and ts.heavyUntil <= at + 1e-9 then
+							ts.heavyUntil = nil
+							t_insert(localTriggerEvents, {
+								at = at, kind = "heavy_stun_end", target = ts.id,
+								source = "heavy-stun window expiry",
+							})
+							changed = true
+						end
 					end
 				end
 			end
@@ -5112,15 +5661,14 @@ function Analysis.Encounter(build, request)
 					local rec = records[index]
 					if rec.status == "pending" and rec.queuedStart then consider(rec.queuedStart) end
 				end
-				if heavyUntil then consider(heavyUntil) end
 				if hitIndex <= #simInputHits then consider(simInputHits[hitIndex].at) end
 				for _, gs in pairs(groupStates) do
 					if gs.charges and gs.charges < gs.maxCharges and gs.nextRechargeAt then consider(gs.nextRechargeAt) end
 				end
 				consider(nextGrid)
 				consider(duration)
-				local continuousRate = 0
-				local continuousCause = nil
+				local continuousRates = { }
+				continuousBuildupCauseByTarget = { }
 				for _, rec in ipairs(active) do
 					local action = rec.action
 					if not action.hits and rec.damageStart <= t + 1e-9 and rec.stop > t + 1e-9 then
@@ -5129,37 +5677,60 @@ function Analysis.Encounter(build, request)
 						local buildAvg = info.heavyStunBuildupAvg or 0
 						local rate = hitRate * buildAvg
 						if rate > 0 then
-							continuousRate = continuousRate + rate
-							if not continuousCause or rate > (continuousCause.buildRate or 0) then
-								continuousCause = rec
-								continuousCause.buildRate = rate
+							local targetId = rec.target or defaultTarget
+							continuousRates[targetId] = (continuousRates[targetId] or 0) + rate
+							local cause = continuousBuildupCauseByTarget[targetId]
+							if not cause or rate > (cause.buildRate or 0) then
+								cause = rec
+								cause.buildRate = rate
+								continuousBuildupCauseByTarget[targetId] = cause
 							end
 						end
 					end
 				end
-				continuousBuildupCause = continuousCause
-				if continuousRate > 0 and initiativeBuildup < 100 - 1e-6 then
-					consider(t + (100 - initiativeBuildup) / continuousRate)
+				for _, target in ipairs(targetList) do
+					local ts = targetStates[target.id]
+					if ts.heavyUntil then consider(ts.heavyUntil) end
+					local rate = continuousRates[ts.id] or 0
+					if rate > 0 and ts.buildup < 100 - 1e-6 then
+						consider(t + (100 - ts.buildup) / rate)
+					end
+					if rate <= 0 and ts.buildup > 0 then
+						if ts.lastBuildupAt > -1e100 then
+							consider(ts.lastBuildupAt + poiseDecayDelay)
+							if poiseDecayRate > 0 then
+								local decayStart = m_max(t, ts.lastBuildupAt + poiseDecayDelay)
+								consider(decayStart + ts.buildup / poiseDecayRate)
+							end
+						end
+					end
 				end
 				if nextT <= t + 1e-9 then nextT = duration end
 				local dt = nextT - t
 				if dt <= 1e-9 then break end
 				local mid = (t + nextT) / 2
-				local heavyActive = heavyUntil ~= nil and heavyUntil > mid + 1e-9
-				if heavyActive then ensureHeavyOutputs() end
+				local anyHeavyActive = false
+				for _, target in ipairs(targetList) do
+					local ts = targetStates[target.id]
+					if ts.heavyUntil and ts.heavyUntil > mid + 1e-9 then anyHeavyActive = true break end
+				end
+				if anyHeavyActive then ensureHeavyOutputs() end
 				local intervalDps = 0
 				local totalManaRate, totalLifeRate = 0, 0
 				local rateRows = { }
 				for _, rec in ipairs(active) do
 					local action = rec.action
 					local info = action.info
+					local targetState = targetStates[rec.target or defaultTarget] or primaryTargetState
+					local heavyActive = targetState.heavyUntil ~= nil and targetState.heavyUntil > mid + 1e-9
 					if heavyActive then
 						info = heavyCache[action.group] or info
 					end
 					local recDps = dpsRateAt(info, action, rec.damageStart, rec.stop, mid)
 					local manaRate, lifeRate = costRateAt(info, action, rec.damageStart, rec.stop, mid)
 					local gloryRate = 0
-					local pct = action.gloryPercentAttackHit or 0
+					local pct = (action.mechanics and action.mechanics.gloryPercentEvents
+						and action.mechanics.gloryPercentEvents.attack_hit) or action.gloryPercentAttackHit or 0
 					if pct > 0 and rec.damageStart <= mid and mid <= rec.stop then
 						local hitRate = info.hitSpeed or info.speed or 0
 						gloryRate = hitRate * (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
@@ -5245,9 +5816,21 @@ function Analysis.Encounter(build, request)
 							rec.action.gloryPercentAttackHit)
 					end
 				end
-				if continuousRate > 0 then
-					initiativeBuildup = initiativeBuildup + continuousRate * dt
-					if initiativeBuildup > 100 then initiativeBuildup = 100 end
+				for _, target in ipairs(targetList) do
+					local ts = targetStates[target.id]
+					local rate = continuousRates[ts.id] or 0
+					if rate > 0 then
+						ts.buildup = m_min(100, ts.buildup + rate * dt)
+						ts.lastBuildupAt = nextT
+					elseif ts.buildup > 0 then
+						local decayStart = ts.lastBuildupAt + poiseDecayDelay
+						local from = m_max(t, decayStart)
+						local elapsed = m_max(0, nextT - from)
+						if elapsed > 0 and poiseDecayRate > 0 then
+							ts.buildup = m_max(0, ts.buildup - poiseDecayRate * elapsed)
+							if ts.buildup <= 1e-9 then ts.buildup = 0 end
+						end
+					end
 				end
 				while nextGrid <= t + 1e-9 do nextGrid = nextGrid + execStep end
 				t = nextT
@@ -5255,7 +5838,7 @@ function Analysis.Encounter(build, request)
 			end
 			finalizePending(duration)
 			-- Ensure a final timeline point at duration.
-			local heavyActiveEnd = heavyUntil ~= nil and heavyUntil > duration + 1e-9
+			local heavyActiveEnd = primaryTargetState.heavyUntil ~= nil and primaryTargetState.heavyUntil > duration + 1e-9
 			t_insert(localTimeline, {
 				time = duration,
 				dps = 0,
@@ -5266,7 +5849,8 @@ function Analysis.Encounter(build, request)
 				damage = totalDamage,
 				glory = glory,
 				heavyStunned = heavyActiveEnd,
-				heavyStunBuildup = initiativeBuildup,
+				heavyStunBuildup = primaryTargetState.buildup,
+				enemies = enemySnapshot(duration),
 			})
 			return {
 				records = records,
@@ -5290,6 +5874,7 @@ function Analysis.Encounter(build, request)
 				gloryEvents = gloryEvents,
 				heavyEvents = localHeavyEvents,
 				heavyWindows = localHeavyWindows,
+				targetStates = targetStates,
 				triggerEvents = localTriggerEvents,
 				midFailure = nil,
 			}
@@ -5338,6 +5923,9 @@ function Analysis.Encounter(build, request)
 			t_sort(parts)
 			addAssumed("Caller-supplied starting resources override (" .. table.concat(parts, ", ") .. ") were used at the start of both approximation and executable timelines.")
 		end
+		if squireScheduleUsed then
+			addAssumed("Squire actions were auto-scheduled from caller-supplied squireSchedule.interval/template; companion AI decisions, revive events and positioning remain caller-supplied timing.")
+		end
 		if monsterPowerAssumed then
 			addAssumed("Caller-selected Monster Power " .. tostring(monsterPower) .. " (" .. monsterPowerSource .. ") was used for Glory generation.")
 		end
@@ -5358,7 +5946,8 @@ function Analysis.Encounter(build, request)
 			end
 		end
 		if anyHeavyBuildup then
-			addAssumed("Heavy-stun buildup accumulates from PoB HeavyStunBuildupAvg per hit until 100%, then resets; poise decay/decay timing is not modeled and caller-supplied heavyStun=true events are assumptions.")
+			addAssumed(("Heavy-stun buildup accumulates per target from PoB HeavyStunBuildupAvg per hit until 100%%, then resets; poise decays after %.3fs at %s%%/s (%s); caller-supplied heavyStun=true events remain assumptions."):format(
+				poiseDecayDelay, tostring(poiseDecayRate), poiseDecaySource))
 		end
 		local unsupportedExecution = { }
 		local executableActions = { }
@@ -5433,9 +6022,16 @@ function Analysis.Encounter(build, request)
 				damage = rec.damage or 0,
 				manaSpent = rec.manaSpent or 0,
 				lifeSpent = rec.lifeSpent or 0,
+				target = action.target,
 				requiresGlory = action.requiresGlory,
 				gloryGained = rec.generatedGlory or 0,
 				heavyStunEvents = rec.heavyStunEvents or 0,
+				chargeDistance = action.chargeDistance,
+				chargeSpeed = action.chargeSpeed,
+				travelSeconds = action.travelSeconds,
+				bannerDurationSeconds = action.bannerDurationSeconds,
+				bannerRadius = action.bannerRadius,
+				collision = action.collision,
 				triggeredBy = action.triggeredBy,
 				triggerKind = action.triggerKind,
 				enemyRarity = action.enemyRarity,
@@ -5470,6 +6066,29 @@ function Analysis.Encounter(build, request)
 			if a.action ~= b.action then return (a.action or 0) < (b.action or 0) end
 			return tostring(a.source) < tostring(b.source)
 		end)
+		local generationConstantsSet, generationConstants = { }, { }
+		local function addGenerationConstant(text)
+			if not generationConstantsSet[text] then
+				generationConstantsSet[text] = true
+				t_insert(generationConstants, text)
+			end
+		end
+		for _, action in ipairs(actions) do
+			local mechanics = action.mechanics or { }
+			for event in pairs(mechanics.gloryPercentEvents or { }) do
+				addGenerationConstant("active_skill_generates_mp_%_glory_per_" .. tostring(event) .. " (skill data)")
+			end
+			for event in pairs(mechanics.gloryHundredTimesEvents or { }) do
+				addGenerationConstant("active_skill_hundred_times_generates_glory_per_" .. tostring(event) .. " (skill data)")
+			end
+			for event, sourceName in pairs(mechanics.gloryFlatSources or { }) do
+				addGenerationConstant(tostring(sourceName) .. " (skill data, event " .. tostring(event) .. ")")
+			end
+			for resource in pairs(mechanics.gloryResourcePercent or { }) do
+				addGenerationConstant("active_skill_generates_%_of_" .. tostring(resource) .. "_as_glory (skill data)")
+			end
+		end
+		t_sort(generationConstants)
 		local glorySummary = {
 			start = startingGlory,
 			ending = execResult.glory,
@@ -5478,23 +6097,37 @@ function Analysis.Encounter(build, request)
 			max = maxGlory,
 			monsterPower = monsterPower,
 			monsterPowerSource = monsterPowerSource,
-			generationConstants = {
-				"active_skill_generates_mp_%_glory_per_heavy_stun (skill data)",
-				"active_skill_generates_mp_%_glory_per_attack_hit (skill data)",
-			},
+			generationConstants = jsonArray(generationConstants),
 			sources = jsonArray(glorySourceRows),
 			events = jsonArray(execResult.gloryEvents or { }),
 		}
+		local targetSummary = { }
+		for _, target in ipairs(targetList) do
+			local ts = execResult.targetStates and execResult.targetStates[target.id] or { }
+			t_insert(targetSummary, {
+				id = target.id,
+				rarity = target.rarity,
+				enemyStunDuration = target.enemyStunDuration,
+				endingBuildup = ts.buildup or 0,
+				endingHeavyStunUntil = ts.heavyUntil,
+				events = jsonArray(copyPlain(ts.events or { })),
+				windows = jsonArray(copyPlain(ts.windows or { })),
+			})
+		end
 		local heavyStunSummary = {
 			thresholdPercent = 100,
 			buildupSource = "PoB output HeavyStunBuildupAvg per hit",
 			durationSource = enemyStunOverride ~= nil and "caller-supplied enemyStunDuration override" or "PoB output EnemyStunDuration",
-			decayModeled = false,
+			decayModeled = true,
+			decayDelaySeconds = poiseDecayDelay,
+			decayRatePerSecond = poiseDecayRate,
+			decaySource = poiseDecaySource,
+			targets = jsonArray(targetSummary),
 			events = jsonArray(execResult.heavyEvents or { }),
 			windows = jsonArray(execResult.heavyWindows or { }),
 			assumptions = jsonArray({
-				"Buildup accumulates across supplied actions per hit and resets at 100%; decay/poise recovery is not modeled.",
-				"Conditional heavy-stunned damage/speed outputs are recalculated by PoB with conditionEnemyHeavyStunned=true; only states toggled by heavy-stun windows are modeled.",
+				("Buildup accumulates per target across supplied actions per hit and resets at 100%%; after %.3fs without buildup it decays at %s%%/s (%s)."):format(poiseDecayDelay, tostring(poiseDecayRate), poiseDecaySource),
+				"Conditional heavy-stunned damage/speed outputs are recalculated by PoB with conditionEnemyHeavyStunned=true; each action's state depends on its target's heavy-stun window.",
 			}),
 		}
 		local executionValidated = (#violations == 0) and (#unsupportedExecution == 0)
@@ -5529,8 +6162,8 @@ function Analysis.Encounter(build, request)
 		}
 		local approximationLimits = {
 			"Top-level timeline and totals are approximate sustained-output sums over supplied intervals; they include actions that fail occupancy, cooldown, resource, Glory or trigger checks.",
-			"Executable timeline/totals exclude failed or unavailable actions, apply heavy-stun conditional PoB outputs during heavy-stun windows, and track resources/Glory/buildup on event boundaries.",
-			"Enemy AI, movement, positioning, multi-target poise, buff/debuff stacking, phase changes and defensive incoming-hit mitigation remain unmodeled.",
+			"Executable timeline/totals exclude failed or unavailable actions, apply heavy-stun conditional PoB outputs during heavy-stun windows, and track per-target resources/Glory/buildup/decay on event boundaries.",
+			"Enemy AI, movement, positioning, buff/debuff stacking, phase changes and general stuns/CC remain unmodeled; incoming hits use PoB mitigation only when the hit supplies a damage type.",
 			"Caller multipliers/hitMultipliers/ramps affect computed values but are listed in assumed/unsupported and never make execution validated.",
 		}
 		for _, text in ipairs(unsupportedExecution) do
@@ -5714,6 +6347,13 @@ function Analysis.Encounter(build, request)
 				triggerKind = action.triggerKind,
 				autoTrigger = action.autoTrigger,
 				enemyRarity = action.enemyRarity,
+				target = action.target,
+				chargeDistance = action.chargeDistance,
+				chargeSpeed = action.chargeSpeed,
+				travelSeconds = action.travelSeconds,
+				bannerDurationSeconds = action.bannerDurationSeconds,
+				bannerRadius = action.bannerRadius,
+				collision = action.collision,
 				heavyStunBuildupAvg = action.info.heavyStunBuildupAvg,
 				enemyStunDuration = action.info.enemyStunDuration,
 				gloryPercentHeavyStun = action.gloryPercentHeavyStun,
@@ -5725,7 +6365,7 @@ function Analysis.Encounter(build, request)
 			"per-skill DPS, hit damage, speed, cooldown, mana/life cost from PoB outputs",
 			"action occupancy, cooldown, resource, Glory and trigger constraints checked against cited skill data, PoB outputs and caller timing inputs; per-action sources distinguish them",
 			"resource spend and net life/mana regeneration from PoB outputs, clamped to maximum unreserved pools",
-			"caller-supplied incoming hit deduction from energy shield then life (unmitigated approximation)",
+			"caller-supplied incoming hits mitigated through PoB CalcDefence.takenHitFromDamage when a damage type is supplied, then deducted from energy shield and life (untyped hits remain unmitigated approximations)",
 		}
 		if esRechargeEnabled then
 			t_insert(supported, "linear energy shield recharge after PoB's EnergyShieldRechargeDelay using EnergyShieldRecharge output")
@@ -5758,7 +6398,12 @@ function Analysis.Encounter(build, request)
 			end
 		end
 		if #hits > 0 then
-			assumptions[#assumptions + 1] = "Incoming hit amounts are treated as unmitigated drops against energy shield then life; PoB defensive mitigation is not applied."
+			local mitigatedCount, unmitigatedCount = 0, 0
+			for _, hit in ipairs(resolvedHits) do
+				if hit.mitigated then mitigatedCount = mitigatedCount + 1 else unmitigatedCount = unmitigatedCount + 1 end
+			end
+			assumptions[#assumptions + 1] = ("Incoming hits: %d mitigated with PoB CalcDefence.takenHitFromDamage (damage type supplied) and %d deducted unmitigated against energy shield then life."):format(
+				mitigatedCount, unmitigatedCount)
 		end
 		for _, message in ipairs(extraUnsupported) do
 			t_insert(unsupported, message)
@@ -5799,6 +6444,7 @@ function Analysis.Encounter(build, request)
 			failedActions = jsonArray(failedActions),
 			triggerEvents = jsonArray(execResult.triggerEvents),
 			heavyStun = heavyStunSummary,
+			targets = jsonArray(targetSummary),
 			glory = glorySummary,
 			execution = executionSummary,
 			metricMetadata = metricSemantics(build, "TotalDPS", { group = build.mainSocketGroup }),
@@ -6514,8 +7160,12 @@ function Analysis.Replay(build, request)
 		local constraints = source.constraints or request.constraints
 		local constraintReasons = { }
 		local constraintSatisfied = nil
+		local stateRows = nil
+		local aggregation = constraintAggregationOf({ constraintAggregation = request.constraintAggregation, constraints = constraints })
 		if not evaluationError and constraints then
-			constraintReasons = constraintCheckOutput(build, baseResult.output, result.output, constraints)
+			local averageReasons = constraintCheckOutput(build, baseResult.output, result.output, constraints)
+			stateRows = constraintStateRows(build, baseResult.outputs, result.outputs, result.weights, constraints, objectives)
+			constraintReasons = aggregateConstraintReasons(stateRows, aggregation, averageReasons)
 			constraintSatisfied = #constraintReasons == 0
 		end
 		local analysis
@@ -6563,6 +7213,8 @@ function Analysis.Replay(build, request)
 			evaluationError = evaluationError,
 			constraintReasons = jsonArray(constraintReasons),
 			constraintSatisfied = constraintSatisfied,
+			constraintAggregation = constraints and aggregation or nil,
+			stateConstraints = stateRows,
 			legality = analysis.legality,
 			requirements = analysis.requirements,
 			lostStats = analysis.lostStats,

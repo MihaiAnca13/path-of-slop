@@ -961,3 +961,21 @@ fn with_cmd(cmd: &str, args: Value) -> Result<Value> {
     request.insert("cmd".into(), Value::String(cmd.into()));
     Ok(Value::Object(request))
 }
+
+impl pob_tools::MarketHost for Shared {
+    fn documents_dir(&self) -> Option<PathBuf> {
+        Shared::documents_dir(self)
+    }
+
+    fn pob_root(&self) -> Option<PathBuf> {
+        Shared::pob_root(self)
+    }
+
+    fn ask_engine(&self, request: &Value) -> std::result::Result<Value, String> {
+        Shared::ask_engine(self, request).map_err(|error| error.to_string())
+    }
+
+    fn build_request(&self, request: &Value) -> std::result::Result<Value, String> {
+        Shared::build_request(self, request).map_err(|error| error.to_string())
+    }
+}

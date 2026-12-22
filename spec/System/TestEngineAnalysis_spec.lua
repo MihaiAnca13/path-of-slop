@@ -1050,7 +1050,10 @@ describe("Engine analysis", function()
 		assert.is_true(close(event.stop, 0.575))
 		assert.is_truthy(event.source:find("HeavyStunBuildupAvg", 1, true))
 		assert.is_truthy(event.durationSource:find("EnemyStunDuration", 1, true))
-		assert.is_false(result.heavyStun.decayModeled)
+		assert.is_true(result.heavyStun.decayModeled)
+		assert.is_true(result.heavyStun.decayDelaySeconds > 0)
+		assert.is_true(result.heavyStun.decayRatePerSecond > 0)
+		assert.is_truthy(result.heavyStun.decaySource:find("Misc.lua", 1, true))
 		local byName = { }
 		for _, row in ipairs(result.executableActions) do byName[row.name] = row end
 		local builder, payoff = byName.builder, byName.payoff
@@ -1227,7 +1230,7 @@ describe("Engine analysis", function()
 	it("fails an underfunded action and allows later recovery of resources", function()
 		local result = Analysis.Encounter(build, {
 			duration = 8,
-			resources = { mana = 100 },
+			resources = { mana = 164 },
 			actions = {
 				{ skill = 1, at = 0, duration = 2, occupancy = 0.2, hits = 2, name = "a1" },
 				{ skill = 1, at = 2, duration = 1, occupancy = 0.2, name = "a2" },
@@ -1260,7 +1263,7 @@ describe("Engine analysis", function()
 			if math.abs(point.time - 6) < 1e-6 then atSix = point end
 		end
 		assert.is_truthy(atTwo and atSix)
-		assert.is_true(atTwo.resources.mana < 20)
+		assert.is_true(atTwo.resources.mana < 82)
 		assert.is_true(atSix.resources.mana > atTwo.resources.mana + 100)
 		assert.is_truthy(table.concat(result.assumed, " "):find("starting resources override", 1, true))
 	end)
@@ -1762,4 +1765,184 @@ describe("Engine analysis", function()
 		assert.is_true(replayCmds["items.equip"] and replayCmds["config.set"] and replayCmds["tree.alloc"] and replayCmds["skills.setGem"])
 	end)
 
+
+	it("models poise decay after the delay and tracks multiple enemy targets independently", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nConditional Ring\nGold Ring\nImplicits: 0\n40% more Damage against Heavy Stunned Enemies", slot = "Ring 1" })
+		local decay = Analysis.Encounter(build, {
+			duration = 2,
+			settings = { config = { enemyLevel = 1 } },
+			poiseDecayDelay = 0.2,
+			poiseDecayRate = 100,
+			actions = {
+				{ skill = 1, at = 0, duration = 0.05, occupancy = 0.1, hits = 1, name = "partial1" },
+				{ skill = 1, at = 1, duration = 0.05, occupancy = 0.1, hits = 1, name = "partial2" },
+			},
+		})
+		assert.is_true(decay.timelineValidation.executable)
+		assert.are.equal(0, #decay.heavyStun.events)
+		assert.are.equal(0.2, decay.heavyStun.decayDelaySeconds)
+		assert.are.equal(100, decay.heavyStun.decayRatePerSecond)
+		local byName = { }
+		for _, row in ipairs(decay.executableActions) do byName[row.name] = row end
+		local perHit = byName.partial1.states.normal.heavyStunBuildupAvg
+		local last = decay.executableTimeline[#decay.executableTimeline]
+		assert.is_true(perHit > 0)
+		assert.is_true(last.heavyStunBuildup < perHit * 1.5,
+			"buildup decayed before the second hit instead of accumulating both hits")
+
+		local multi = Analysis.Encounter(build, {
+			duration = 2,
+			enemies = {
+				{ id = "rare", rarity = "rare", enemyStunDuration = 0.4 },
+				{ id = "normal", rarity = "normal", enemyStunDuration = 0.2 },
+			},
+			actions = {
+				{ skill = 1, at = 0, duration = 0.1, occupancy = 0.1, heavyStun = true, target = "rare", name = "hitRare" },
+				{ skill = 1, at = 0.5, duration = 0.1, occupancy = 0.1, heavyStun = true, target = "normal", name = "hitNormal" },
+			},
+		})
+		assert.is_true(multi.timelineValidation.executable)
+		assert.are.equal(2, #multi.heavyStun.targets)
+		assert.are.equal(2, #multi.heavyStun.events)
+		local eventTargets = { }
+		for _, event in ipairs(multi.heavyStun.events) do
+			eventTargets[event.target] = event
+		end
+		assert.is_true(eventTargets.rare ~= nil and eventTargets.normal ~= nil)
+		assert.are.equal(0.4, eventTargets.rare.duration)
+		assert.are.equal(0.2, eventTargets.normal.duration)
+		local rows = { }
+		for _, row in ipairs(multi.executableActions) do rows[row.name] = row end
+		assert.are.equal("rare", rows.hitRare.target)
+		assert.are.equal("normal", rows.hitNormal.target)
+		assert.is_true(rows.hitRare.heavyStunEvents == 1)
+	end)
+
+	it("mitigates typed incoming hits through PoB defences and leaves untyped hits unmitigated", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nArmour Test\nFur Plate\nImplicits: 0\n500% increased Armour\n+100 to maximum Life", slot = "Body Armour" })
+		local unmitigated = Analysis.Encounter(build, {
+			duration = 2,
+			incomingHits = { { at = 0.5, amount = 1000 } },
+			actions = { { skill = 1, at = 0, duration = 0.1, occupancy = 0.1 } },
+		})
+		local mitigated = Analysis.Encounter(build, {
+			duration = 2,
+			incomingHits = { { at = 0.5, amount = 1000, type = "physical" } },
+			actions = { { skill = 1, at = 0, duration = 0.1, occupancy = 0.1 } },
+		})
+		local function minLife(result)
+			local min = math.huge
+			for _, point in ipairs(result.executableTimeline) do
+				if point.resources.life < min then min = point.resources.life end
+			end
+			return min
+		end
+		assert.is_true(minLife(mitigated) > minLife(unmitigated),
+			"PoB physical mitigation should reduce life lost compared with an untyped hit")
+		assert.is_truthy(table.concat(mitigated.assumptions, " "):find("CalcDefence.takenHitFromDamage", 1, true))
+		assert.is_truthy(table.concat(mitigated.assumptions, " "):find("1 mitigated", 1, true))
+		assert.is_truthy(table.concat(unmitigated.assumptions, " "):find("1 deducted unmitigated", 1, true))
+	end)
+
+	it("rejects overlapping sustained action windows and charges discrete single-cast costs upfront", function()
+		local overlapping = Analysis.Encounter(build, {
+			duration = 4,
+			actions = {
+				{ skill = 1, at = 0, duration = 2, occupancy = 0.2, name = "first" },
+				{ skill = 1, at = 0.5, duration = 2, occupancy = 0.2, name = "second" },
+			},
+		})
+		assert.is_false(overlapping.timelineValidation.executable)
+		local sawOverlap = false
+		for _, violation in ipairs(overlapping.violations) do
+			if violation.kind == "action_overlap" then sawOverlap = true end
+		end
+		assert.is_true(sawOverlap)
+		local overlapRows = { }
+		for _, row in ipairs(overlapping.executableActions) do overlapRows[row.name] = row end
+		assert.are.equal("executed", overlapRows.first.status)
+		assert.are.equal("failed", overlapRows.second.status)
+		assert.are.equal("action_overlap", overlapRows.second.failure)
+		assert.is_true(overlapping.totals.damage > overlapping.executableTotals.damage,
+			"approximate totals include the overlapping window while executable totals exclude it")
+
+		local probe = Analysis.Encounter(build, {
+			duration = 1,
+			actions = { { skill = 1, at = 0, duration = 0.1, occupancy = 0.1, hits = 1 } },
+		})
+		local cost = probe.executableActions[1].states.normal.manaCost
+		assert.is_true(cost > 0, "fixture skill should have a mana cost")
+		local mana = Analysis.Encounter(build, {
+			duration = 6,
+			resources = { mana = cost * 1.5 },
+			actions = {
+				{ skill = 1, at = 0, duration = 5, occupancy = 0.1, hits = 1, name = "cast1", allowOverlap = true },
+				{ skill = 1, at = 1, duration = 1, occupancy = 0.1, hits = 1, name = "cast2", allowOverlap = true },
+			},
+		})
+		local manaRows = { }
+		for _, row in ipairs(mana.executableActions) do manaRows[row.name] = row end
+		assert.are.equal("executed", manaRows.cast1.status)
+		assert.are.equal("failed", manaRows.cast2.status)
+		assert.are.equal("insufficient_mana", manaRows.cast2.failure)
+		assert.is_true(mana.executableTotals.manaSpent >= cost)
+		assert.is_true(mana.executableTotals.manaSpent < cost * 2)
+	end)
+
+	it("enforces all/average/any per-state constraints in analysis search and replay", function()
+		ok({ cmd = "uptime.set", uptimes = { { var = "conditionFullLife", percent = 50 } } })
+		local raw = "Rarity: RARE\nState Upgrade\nGold Ring\nImplicits: 0\n+1000 to maximum Life while on Full Life"
+		local function search(aggregation)
+			return Analysis.Search(build, {
+				candidates = { items = { { raw = raw, slot = "Ring 1", cost = 5, key = "stateUpgrade" } } },
+				objectives = { "Life" },
+				constraints = { minLife = 1500 },
+				constraintAggregation = aggregation,
+				maxEvaluations = 5,
+				maxOperations = 1,
+			})
+		end
+		local function candidatePackage(result)
+			for _, entry in ipairs(result.packages) do
+				if #entry.operations > 0 then return entry end
+			end
+		end
+		local all = search("all")
+		assert.are.equal("all", all.constraintAggregation)
+		assert.is_table(all.stateConstraints)
+		local pkg = candidatePackage(all)
+		assert.is_truthy(pkg)
+		assert.is_false(pkg.constraintSatisfied)
+		assert.are.equal("all", pkg.constraintAggregation)
+		assert.are.equal(2, #pkg.stateConstraints)
+		local lives = { }
+		for _, state in ipairs(pkg.stateConstraints) do
+			lives[state.index] = state.values.Life
+		end
+		assert.is_true(math.max(lives[1], lives[2]) > 2000)
+		assert.is_true(math.min(lives[1], lives[2]) < 1500)
+		assert.is_true(table.concat(pkg.constraintReasons, " "):find("state ", 1, true) ~= nil)
+		assert.is_true(table.concat(pkg.constraintReasons, " "):find("life falls below 1500", 1, true) ~= nil)
+		local replay = Analysis.Replay(build, pkg.replay)
+		assert.is_false(replay.constraintSatisfied)
+		assert.are.equal("all", replay.constraintAggregation)
+		assert.are.equal(2, #replay.stateConstraints)
+		local average = search("average")
+		assert.are.equal("average", average.constraintAggregation)
+		local averagePackage = candidatePackage(average)
+		assert.is_true(averagePackage.constraintSatisfied)
+		assert.is_true(averagePackage.stateConstraints[2].pass == false)
+		local any = search("any")
+		assert.are.equal("any", any.constraintAggregation)
+		assert.is_true(candidatePackage(any).constraintSatisfied)
+		local bogus = request({
+			cmd = "analysis.search",
+			candidates = { items = { { raw = raw, slot = "Ring 1", key = "stateUpgrade" } } },
+			objectives = { "Life" },
+			constraints = { minLife = 1500 },
+			constraintAggregation = "sometimes",
+		})
+		assert.is_false(bogus.ok)
+		assert.is_truthy(tostring(bogus.error):find("constraintAggregation", 1, true))
+	end)
 end)

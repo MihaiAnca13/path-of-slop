@@ -2585,6 +2585,7 @@ dependencies = [
  "minisign-verify",
  "pob-engine",
  "pob-gameart",
+ "pob-tools",
  "reqwest",
  "ruzstd",
  "semver",
@@ -2712,6 +2713,7 @@ name = "pob-engine"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "pob-tools",
  "serde",
  "serde_json",
 ]
@@ -2726,6 +2728,16 @@ dependencies = [
  "serde",
  "serde_json",
  "winreg",
+]
+
+[[package]]
+name = "pob-tools"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

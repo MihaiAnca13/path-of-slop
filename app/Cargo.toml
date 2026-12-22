@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["engine", "gameart", "src-tauri"]
+members = ["engine", "gameart", "pob-tools", "src-tauri"]
 
 [profile.release]
 opt-level = 3

@@ -889,8 +889,12 @@ handlers["item.observe"] = function(request)
 end
 
 -- Core inspection, discovery, metrics and candidate ranking (Ext/Engine/Inspect)
-handlers["capabilities"] = function()
-	return Inspect.Capabilities(build)
+handlers["capabilities"] = function(request)
+	return Inspect.Capabilities(build, request)
+end
+
+handlers["schema.get"] = function(request)
+	return Inspect.CommandSchema(request)
 end
 
 handlers["build.inspect"] = function(request)

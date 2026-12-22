@@ -1498,7 +1498,8 @@ local COMMAND_DEFS = {
 	{ "character.apply", "Character", false, "{ character, preserve?, meta? }" },
 
 	-- Inspection (Ext/Engine/Inspect.lua)
-	{ "capabilities", "Inspect", true, "{}" },
+	{ "capabilities", "Inspect", true, "{ includeSchemas? }" },
+	{ "schema.get", "Inspect", true, "{ name? | names? | all?, includeResponse? }" },
 	{ "build.inspect", "Inspect", true, "{ sections?, detail? }" },
 	{ "data.search", "Inspect", true, "{ query, categories?, limit? }" },
 	{ "metrics.list", "Inspect", true, "{ skill?, scope? }" },
@@ -3062,6 +3063,26 @@ local REQUEST_SPECS = {
 	}, { "character" }, {
 		{ cmd = "character.apply", character = { name = "Imported" }, preserve = true },
 	}),
+	["capabilities"] = spec({
+		includeSchemas = sBool("Include full commandSchemas and commandSchemaDefinitions (large); default false, use schema.get for individual schemas."),
+	}, {}, {
+		{ cmd = "capabilities" },
+		{ cmd = "capabilities", includeSchemas = true },
+	}, {
+		unsupported("full schemas on every capabilities call", "default capabilities is compact; request individual command schemas with schema.get or pass includeSchemas=true explicitly."),
+	}),
+	["schema.get"] = spec({
+		name = sStr("Single engine command name."),
+		names = sArr(sStr("Engine command name."), "Command names to retrieve."),
+		all = sBool("Return every command schema (large)."),
+		includeResponse = sBool("Include response contracts; default true."),
+	}, {}, {
+		{ cmd = "schema.get", name = "craft.simulate" },
+		{ cmd = "schema.get", names = { "capabilities", "analysis.search" }, includeResponse = false },
+	}, {
+		unsupported("missing name/names/all", "schema.get needs a command name, names list or all=true."),
+		unsupported("unknown command", "schema.get errors for unknown command names."),
+	}),
 	["build.inspect"] = spec({
 		sections = sArr(sEnum({ "summary", "equipment", "skills", "trees", "sets", "configuration", "selectedSkill", "companion", "character", "stats", "parts" }, "Section name."), "Sections to include.",
 			{ uniqueItems = true }),
@@ -4181,7 +4202,7 @@ Inspect.SCHEMA_DEFS = {
 	uncertaintyCandidate = S_UNCERTAINTY_CANDIDATE,
 }
 Inspect.INSPECT_COMMANDS = {
-	"capabilities", "build.inspect", "data.search", "metrics.list", "metrics.values", "stat.explain", "checks.inspect", "rank.candidates",
+	"capabilities", "schema.get", "build.inspect", "data.search", "metrics.list", "metrics.values", "stat.explain", "checks.inspect", "rank.candidates",
 }
 
 local function makeCommandInfo(name, module, readOnly, requestText)
@@ -4315,7 +4336,8 @@ local DATA_SOURCES = {
 	{ id = "modifiers", label = "Item modifiers", categories = { "modifiers" }, source = "data.itemMods.*" },
 }
 
-function Inspect.Capabilities(build)
+function Inspect.Capabilities(build, options)
+	options = type(options) == "table" and options or { }
 	local current = build or getBuild()
 	local checkout = luaCheckout()
 	local revision = dataRevision(checkout)
@@ -4354,7 +4376,21 @@ function Inspect.Capabilities(build)
 			available = available and true or false,
 		}
 	end
-	return {
+	local commandSummaries = { }
+	for _, name in ipairs(Inspect.COMMANDS) do
+		local info = Inspect.COMMAND_INFO[name]
+		commandSummaries[name] = {
+			name = name,
+			module = info.module,
+			readOnly = info.readOnly,
+			mutates = info.mutates,
+			request = info.request,
+			description = info.description,
+			hasSchema = true,
+			hasResponseSchema = true,
+		}
+	end
+	local result = {
 		engineVersion = tostring(launch and launch.versionNumber or "unknown"),
 		engineBranch = launch and launch.versionBranch or nil,
 		gameVersion = gameVersion(),
@@ -4382,8 +4418,12 @@ function Inspect.Capabilities(build)
 		buildTreeVersion = current and current.spec and current.spec.treeVersion or nil,
 		buildTargetVersion = current and current.targetVersion or nil,
 		commands = jsonArray({ unpack(Inspect.COMMANDS) }),
-		commandSchemas = Inspect.COMMAND_INFO,
-		commandSchemaDefinitions = Inspect.SCHEMA_DEFS,
+		commandSummaries = commandSummaries,
+		schemaAccess = {
+			command = "schema.get",
+			request = "{ cmd = \"schema.get\", name? | names? | all?, includeResponse? }",
+			note = "Full command schemas are omitted from capabilities by default; call schema.get for individual command schemas or pass capabilities includeSchemas=true explicitly.",
+		},
 		inspectCommands = jsonArray({ unpack(Inspect.INSPECT_COMMANDS) }),
 		metrics = jsonArray(metricIds),
 		metricLabels = metricLabels,
@@ -4395,6 +4435,56 @@ function Inspect.Capabilities(build)
 			conditionsLimit = 100,
 			summaryDetail = "summary omits item/gem tooltips, full tree nodes/links/art and full parts snapshots",
 		},
+	}
+	if options.includeSchemas == true then
+		result.commandSchemas = Inspect.COMMAND_INFO
+		result.commandSchemaDefinitions = Inspect.SCHEMA_DEFS
+	end
+	return result
+end
+
+function Inspect.CommandSchema(request)
+	request = type(request) == "table" and request or { }
+	local names = { }
+	local function add(value)
+		if type(value) == "string" and value ~= "" then
+			names[#names + 1] = value
+		elseif type(value) == "table" then
+			for _, item in ipairs(value) do add(item) end
+		end
+	end
+	if request.all == true then
+		for _, name in ipairs(Inspect.COMMANDS) do names[#names + 1] = name end
+	else
+		add(request.name or request.command)
+		add(request.names or request.commands)
+	end
+	if #names == 0 then
+		error("schema.get needs name, names or all=true", 0)
+	end
+	local includeResponse = request.includeResponse ~= false
+	local schemas = { }
+	local returned = { }
+	for _, name in ipairs(names) do
+		local info = Inspect.COMMAND_INFO[name]
+		if not info then
+			error("unknown engine command '" .. tostring(name) .. "'; use capabilities.commands or schema.get all=true", 0)
+		end
+		if not schemas[name] then
+			local copy = { }
+			for key, value in pairs(info) do
+				if key ~= "response" or includeResponse then copy[key] = value end
+			end
+			schemas[name] = copy
+			returned[#returned + 1] = name
+		end
+	end
+	return {
+		schemas = schemas,
+		names = jsonArray(returned),
+		commandCount = #Inspect.COMMANDS,
+		includeResponse = includeResponse and true or false,
+		note = "Individual engine command schema metadata; capabilities omits full schemas by default.",
 	}
 end
 
