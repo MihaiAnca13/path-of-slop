@@ -27,6 +27,19 @@ local function isFinite(value)
 	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
+local function pushUnique(list, value)
+	if value == nil then
+		return
+	end
+	local text = tostring(value)
+	for _, existing in ipairs(list) do
+		if existing == text then
+			return
+		end
+	end
+	t_insert(list, text)
+end
+
 local function copyPlain(value)
 	if type(value) ~= "table" then
 		return value
@@ -443,6 +456,10 @@ local function metricSemantics(build, stat, opts)
 		LifeUnreserved = { label = "Unreserved Life", unit = "life", kind = "pool", scope = "defense" },
 		Mana = { label = "Total Mana", unit = "mana", kind = "pool", scope = "defense" },
 		ManaUnreserved = { label = "Unreserved Mana", unit = "mana", kind = "pool", scope = "defense" },
+		ManaReserved = { label = "Reserved Mana", unit = "mana", kind = "pool", scope = "defense" },
+		Spirit = { label = "Spirit", unit = "spirit", kind = "pool", scope = "defense" },
+		SpiritUnreserved = { label = "Unreserved Spirit", unit = "spirit", kind = "pool", scope = "defense" },
+		SpiritReserved = { label = "Reserved Spirit", unit = "spirit", kind = "pool", scope = "defense" },
 		EnergyShield = { label = "Energy Shield", unit = "energy shield", kind = "pool", scope = "defense" },
 		TotalEHP = { label = "Effective Hit Pool", unit = "life", kind = "pool", scope = "defense" },
 		Armour = { label = "Armour", unit = "armour", kind = "other", scope = "defense" },
@@ -563,6 +580,57 @@ local function parseItemRaw(raw)
 	return item
 end
 
+local function loadOptionalModule(name)
+	local ok, module = pcall(LoadModule, name)
+	if ok and type(module) == "table" then
+		return module
+	end
+	return nil
+end
+
+-- Finds item text in the input shapes produced by listings, owned-resource rows and crafting outcomes.
+local function extractItemRaw(ref, seen)
+	seen = seen or { }
+	if type(ref) == "string" then
+		return ref
+	end
+	if type(ref) ~= "table" or seen[ref] then
+		return nil
+	end
+	seen[ref] = true
+	if type(ref.BuildRaw) == "function" and ref.base then
+		local ok, raw = pcall(ref.BuildRaw, ref)
+		if ok and type(raw) == "string" then
+			return raw
+		end
+	end
+	for _, key in ipairs({ "raw", "text", "itemRaw", "itemText", "modText" }) do
+		if type(ref[key]) == "string" and ref[key] ~= "" then
+			return ref[key]
+		end
+	end
+	if type(ref.properties) == "table" and type(ref.properties.raw) == "string" and ref.properties.raw ~= "" then
+		return ref.properties.raw
+	end
+	for _, key in ipairs({ "item", "result", "outcome", "state", "observed", "observation", "updated" }) do
+		local raw = extractItemRaw(ref[key], seen)
+		if raw then
+			return raw
+		end
+	end
+	-- A trade API item object without item text is converted through the same importer as listings.
+	if type(ref.typeLine) == "string" or type(ref.baseType) == "string" then
+		local Trade = loadOptionalModule("Ext/Engine/Trade")
+		if Trade and type(Trade.ListingItem) == "function" then
+			local ok, conversion = pcall(Trade.ListingItem, ref)
+			if ok and type(conversion) == "table" and type(conversion.text) == "string" then
+				return conversion.text
+			end
+		end
+	end
+	return nil
+end
+
 local function resolveItemRef(build, ref)
 	if type(ref) == "string" then
 		return parseItemRaw(ref)
@@ -570,11 +638,23 @@ local function resolveItemRef(build, ref)
 	if type(ref) ~= "table" then
 		return nil, "item reference is missing"
 	end
+	if type(ref.BuildRaw) == "function" and ref.base then
+		return ref
+	end
 	if type(ref.raw) == "string" then
 		return parseItemRaw(ref.raw)
 	end
-	if ref.id ~= nil then
-		local item = build.itemsTab.items[tonumber(ref.id)]
+	for _, key in ipairs({ "text", "itemRaw", "itemText", "modText" }) do
+		if type(ref[key]) == "string" and ref[key] ~= "" then
+			return parseItemRaw(ref[key])
+		end
+	end
+	if type(ref.properties) == "table" and type(ref.properties.raw) == "string" and ref.properties.raw ~= "" then
+		return parseItemRaw(ref.properties.raw)
+	end
+	-- Listing rows carry a build/listing id alongside item text; only treat id as a build item when no text exists.
+	if ref.id ~= nil and extractItemRaw(ref) == nil then
+		local item = build.itemsTab and build.itemsTab.items[tonumber(ref.id)]
 		if not item then
 			return nil, "the build has no item " .. tostring(ref.id)
 		end
@@ -594,7 +674,11 @@ local function resolveItemRef(build, ref)
 	if ref.item ~= nil then
 		return resolveItemRef(build, ref.item)
 	end
-	return nil, "name an item with raw, id or db/name"
+	local raw = extractItemRaw(ref)
+	if raw then
+		return parseItemRaw(raw)
+	end
+	return nil, "name an item with raw, text, id, db/name, a listing row or an item/state object"
 end
 
 local function defaultSlotName(build, requested, item)
@@ -1348,10 +1432,94 @@ end
 
 -- --- bounded search --------------------------------------------------------------------------------
 
-local function priceInfo(request, keys)
-	local prices = request and request.prices
+local function cleanCurrency(value)
+	if type(value) == "string" then
+		local text = value:gsub("^%s+", ""):gsub("%s+$", "")
+		if text ~= "" then
+			return text
+		end
+	end
+	return nil
+end
+
+local function normalizeAmountInfo(value, fallbackCurrency, label)
+	fallbackCurrency = cleanCurrency(fallbackCurrency)
+	if type(value) == "table" then
+		local inner = type(value.price) == "table" and value.price or nil
+		local knownFlag = value.known
+		if inner and inner.known ~= nil then
+			knownFlag = inner.known
+		end
+		local unpriced = value.unpriced == true or value.priceKnown == false
+			or (inner and (inner.unpriced == true or inner.priceKnown == false))
+		local currency = cleanCurrency(inner and (inner.currency or inner.currencyName or inner.option))
+			or cleanCurrency(value.currency or value.currencyName or value.option) or fallbackCurrency
+		if knownFlag == false or unpriced then
+			return {
+				amount = nil,
+				currency = currency,
+				known = false,
+				reason = value.reason or (inner and inner.reason) or "marked unknown",
+			}
+		end
+		local raw
+		if inner then
+			raw = inner.amount
+			if raw == nil then raw = inner.value end
+			if raw == nil then raw = inner.price end
+		else
+			raw = value.amount
+			if raw == nil then raw = value.value end
+			if raw == nil then raw = value.cost end
+			if raw == nil and type(value.price) == "number" then raw = value.price end
+		end
+		if raw == nil then
+			return {
+				amount = nil,
+				currency = currency and tostring(currency) or nil,
+				known = false,
+				reason = value.reason or "missing amount",
+			}
+		end
+		value = { amount = raw, currency = currency, known = true }
+	elseif type(value) == "string" and not tonumber(value) then
+		local amountText, currencyText = value:match("^%s*([%d]+%.?[%d]*)%s+([%a][%w_]*).*$")
+		if not amountText then
+			return { amount = nil, currency = fallbackCurrency, known = false, reason = "price text isn't numeric" }
+		end
+		value = { amount = tonumber(amountText), currency = currencyText or fallbackCurrency, known = true }
+	end
+	local Planner = loadOptionalModule("Ext/Engine/Planner")
+	if Planner and type(Planner.NormalizeAmount) == "function" then
+		local ok, info = pcall(Planner.NormalizeAmount, value, fallbackCurrency, label or "amount")
+		if not ok then
+			error(info, 0)
+		end
+		return info
+	end
+	local amount
+	local currency = fallbackCurrency
+	if type(value) == "table" then
+		amount = tonumber(value.amount ~= nil and value.amount or value.value)
+		currency = value.currency or value.currencyName or fallbackCurrency
+		if value.known == false then
+			return { amount = nil, currency = currency, known = false }
+		end
+	else
+		amount = tonumber(value)
+	end
+	if amount == nil then
+		return { amount = nil, currency = currency, known = false }
+	end
+	if not isFinite(amount) or amount < 0 then
+		error(((label or "amount") .. " must be a finite non-negative number, not '" .. tostring(amount) .. "'"), 0)
+	end
+	return { amount = amount, currency = currency, known = true }
+end
+
+local function lookupPrice(prices, keys)
 	if type(prices) ~= "table" then
-		return nil, nil
+		return { amount = nil, currency = nil, known = false }
 	end
 	for _, key in ipairs(keys or { }) do
 		if key ~= nil then
@@ -1359,17 +1527,380 @@ local function priceInfo(request, keys)
 			if value == nil then
 				value = prices[tostring(key)]
 			end
-			if type(value) == "table" then
-				local amount = tonumber(value.amount or value.price or value.value)
-				if amount then
-					return amount, value.currency
+			if value ~= nil then
+				local info = normalizeAmountInfo(value, nil, "price for " .. tostring(key))
+				if info.known then
+					return info
 				end
-			elseif tonumber(value) then
-				return tonumber(value), nil
 			end
 		end
 	end
+	return { amount = nil, currency = nil, known = false }
+end
+
+local function priceInfo(request, keys)
+	local prices = request and request.prices
+	local info = lookupPrice(prices, keys)
+	if info.known then
+		return info.amount, info.currency
+	end
 	return nil, nil
+end
+
+local function itemEntrySource(entry)
+	local source = entry.source or entry.provenanceSource
+	if type(entry.provenance) == "table" and entry.provenance.source then
+		source = source or entry.provenance.source
+	end
+	if source ~= nil then
+		return tostring(source)
+	end
+	if entry.location ~= nil or entry.equipped ~= nil or entry.spare ~= nil then
+		return "owned"
+	end
+	if entry.listingLink ~= nil or entry.availability ~= nil or entry.priceKnown ~= nil
+		or entry.unpriced ~= nil or entry.queryId ~= nil or entry.itemId ~= nil
+		or entry.priceType ~= nil or type(entry.listing) == "table" then
+		return "listing"
+	end
+	if entry.probability ~= nil or entry.action ~= nil or entry.method ~= nil
+		or (type(entry.properties) == "table" and type(entry.properties.raw) == "string") then
+		return "crafting"
+	end
+	for _, key in ipairs({ "item", "outcome", "result", "state" }) do
+		local nested = entry[key]
+		if type(nested) == "table" and (nested.probability ~= nil or nested.action ~= nil
+			or nested.method ~= nil or (type(nested.properties) == "table" and type(nested.properties.raw) == "string")) then
+			return "crafting"
+		end
+	end
+	if type(entry.item) == "table" and (type(entry.item.typeLine) == "string" or type(entry.item.baseType) == "string") then
+		return "listing"
+	end
+	return "supplied"
+end
+
+local function itemEntryMeta(entry, item, key, slot, pricesRequest)
+	local source = itemEntrySource(entry)
+	local inputKind
+	if source == "build" or source == "import" or source == "shared" or source == "owned" then
+		inputKind = "owned"
+	elseif source == "listing" then
+		inputKind = "listing"
+	elseif source == "crafting" then
+		inputKind = "crafting"
+	else
+		inputKind = "supplied"
+	end
+	local listing = type(entry.listing) == "table" and entry.listing or nil
+	local currencyHint = cleanCurrency(entry.currency) or cleanCurrency(entry.currencyName)
+		or cleanCurrency(entry.costCurrency) or cleanCurrency(entry.priceCurrency)
+	if listing then
+		if type(listing.price) == "table" then
+			currencyHint = currencyHint or cleanCurrency(listing.price.currency) or cleanCurrency(listing.price.currencyName)
+		elseif type(listing.price) == "string" then
+			local _, parsedCurrency = tostring(listing.price):match("^%s*([%d%.]+)%s+([%a][%w_]*)")
+			currencyHint = currencyHint or cleanCurrency(parsedCurrency)
+		end
+		if type(entry.price) == "table" then
+			currencyHint = currencyHint or cleanCurrency(entry.price.currency) or cleanCurrency(entry.price.currencyName)
+		end
+	end
+	local explicitUnknown = entry.priceKnown == false or entry.unpriced == true
+		or entry.costKnown == false
+	local explicitPrice = nil
+	local explicitPresent = false
+	if entry.cost ~= nil then
+		explicitPrice = entry.cost
+		explicitPresent = true
+		if type(entry.cost) == "table" then
+			currencyHint = currencyHint or entry.cost.currency or entry.cost.currencyName
+		end
+	elseif entry.price ~= nil then
+		explicitPrice = entry.price
+		explicitPresent = true
+	elseif listing and listing.price ~= nil then
+		explicitPrice = listing.price
+		explicitPresent = true
+	elseif entry.amount ~= nil or currencyHint ~= nil or entry.priceKnown ~= nil or entry.unpriced ~= nil then
+		explicitPresent = true
+		if explicitUnknown then
+			explicitPrice = { amount = nil, currency = currencyHint, known = false }
+		elseif entry.amount ~= nil then
+			explicitPrice = { amount = entry.amount, currency = currencyHint, known = true }
+		else
+			explicitPrice = { amount = nil, currency = currencyHint, known = false }
+		end
+	end
+	local info
+	if explicitUnknown then
+		local currency = currencyHint
+		if type(explicitPrice) == "table" then
+			local inner = type(explicitPrice.price) == "table" and explicitPrice.price or explicitPrice
+			currency = currency or cleanCurrency(inner.currency) or cleanCurrency(inner.currencyName)
+		end
+		info = { amount = nil, currency = cleanCurrency(currency), known = false, reason = entry.priceReason or entry.reason or "price is marked unknown" }
+	elseif explicitPresent then
+		info = normalizeAmountInfo(explicitPrice, currencyHint, "item price")
+	else
+		info = lookupPrice(pricesRequest and pricesRequest.prices, {
+			key, entry.key, entry.name, item and item.name, item and item.baseName,
+			type(entry.properties) == "table" and entry.properties.name or nil,
+			type(entry.item) == "table" and entry.item.name or nil,
+			type(entry.item) == "table" and entry.item.base or nil,
+			entry.id and ("id:" .. tostring(entry.id)) or nil, slot,
+		})
+	end
+	local priceOut = nil
+	if info.known then
+		if type(entry.price) == "table" and entry.price.known ~= false then
+			priceOut = copyPlain(entry.price)
+			priceOut.amount = info.amount
+			priceOut.currency = info.currency
+			priceOut.known = true
+		elseif type(listing) == "table" and type(listing.price) == "table" and listing.price.known ~= false then
+			priceOut = copyPlain(listing.price)
+			priceOut.amount = info.amount
+			priceOut.currency = info.currency
+			priceOut.known = true
+		else
+			priceOut = { amount = info.amount, currency = info.currency, known = true }
+			if entry.priceType then
+				priceOut.type = entry.priceType
+			end
+		end
+	end
+	local availability = nil
+	if type(entry.availability) == "table" then
+		availability = copyPlain(entry.availability)
+	elseif listing and (listing.account ~= nil or listing.indexed ~= nil or listing.stash ~= nil or listing.whisper ~= nil) then
+		local account = type(listing.account) == "table" and listing.account or nil
+		local stash = type(listing.stash) == "table" and listing.stash or nil
+		availability = {
+			account = (account and account.name) or listing.trader,
+			indexed = listing.indexed,
+			stash = stash and stash.name or nil,
+			stashX = stash and stash.x or nil,
+			stashY = stash and stash.y or nil,
+			whisper = listing.whisper,
+			online = account and account.online or nil,
+		}
+	end
+	if availability == nil and inputKind == "owned" then
+		availability = {
+			owned = true,
+			source = source,
+			location = entry.location,
+			equipped = entry.equipped,
+			spare = entry.spare,
+			id = entry.id,
+		}
+	end
+	local provenance = type(entry.provenance) == "table" and copyPlain(entry.provenance) or { }
+	local function put(name, value)
+		if value ~= nil then provenance[name] = value end
+	end
+	put("source", source)
+	put("inputKind", inputKind)
+	put("id", entry.id)
+	put("itemId", entry.itemId)
+	put("queryId", entry.queryId)
+	put("listingLink", entry.listingLink)
+	put("account", entry.account or (availability and availability.account))
+	put("indexed", entry.indexed or (availability and availability.indexed))
+	put("location", entry.location)
+	put("equipped", entry.equipped)
+	put("spare", entry.spare)
+	put("action", entry.action)
+	put("method", entry.method)
+	put("ruleStatus", entry.ruleStatus)
+	put("ruleVerified", entry.ruleVerified)
+	put("hypothetical", entry.hypothetical)
+	put("probability", entry.probability)
+	if type(entry.path) == "table" then put("path", copyPlain(entry.path)) end
+	if type(entry.warnings) == "table" then put("warnings", copyPlain(entry.warnings)) end
+	if type(entry.missing) == "table" then put("missing", copyPlain(entry.missing)) end
+	return {
+		cost = info.known and info.amount or nil,
+		currency = info.currency,
+		costKnown = info.known and true or false,
+		price = priceOut,
+		priceReason = info.known and nil or (info.reason or "price is unknown"),
+		source = source,
+		inputKind = inputKind,
+		availability = availability,
+		provenance = provenance,
+		listingLink = entry.listingLink,
+		queryId = entry.queryId,
+		account = entry.account or (availability and availability.account),
+		indexed = entry.indexed or (availability and availability.indexed),
+	}
+end
+
+local function expandItemEntries(list, out, depth)
+	depth = depth or 0
+	if type(list) ~= "table" or depth > 4 then
+		return
+	end
+	for _, entry in ipairs(list) do
+		if type(entry) == "table" and entry.raw == nil and entry.text == nil then
+			if type(entry.rows) == "table" and type(entry.typeLine) ~= "string" and type(entry.baseType) ~= "string" then
+				expandItemEntries(entry.rows, out, depth + 1)
+			elseif type(entry.result) == "table" and type(entry.typeLine) ~= "string" and type(entry.baseType) ~= "string" then
+				expandItemEntries(entry.result, out, depth + 1)
+			elseif type(entry.listings) == "table" then
+				expandItemEntries(entry.listings, out, depth + 1)
+			elseif type(entry.outcomes) == "table" then
+				local parent = shallowCopy(entry)
+				parent.outcomes = nil
+				parent.partialOutcomes = nil
+				local wrapped = { }
+				for _, outcome in ipairs(entry.outcomes) do
+					if type(outcome) == "table" then
+						local merged = shallowCopy(outcome)
+						for name, value in pairs(parent) do
+							if merged[name] == nil then merged[name] = value end
+						end
+						t_insert(wrapped, merged)
+					end
+				end
+				expandItemEntries(wrapped, out, depth + 1)
+			elseif type(entry.partialOutcomes) == "table" then
+				local parent = shallowCopy(entry)
+				parent.outcomes = nil
+				parent.partialOutcomes = nil
+				local wrapped = { }
+				for _, outcome in ipairs(entry.partialOutcomes) do
+					if type(outcome) == "table" then
+						local merged = shallowCopy(outcome)
+						for name, value in pairs(parent) do
+							if merged[name] == nil then merged[name] = value end
+						end
+						t_insert(wrapped, merged)
+					end
+				end
+				expandItemEntries(wrapped, out, depth + 1)
+			else
+				t_insert(out, entry)
+			end
+		else
+			t_insert(out, entry)
+		end
+	end
+end
+
+local function entryList(value)
+	if type(value) ~= "table" then
+		return { }
+	end
+	if #value > 0 then
+		return value
+	end
+	if value.raw ~= nil or value.text ~= nil or value.item ~= nil or value.typeLine ~= nil
+		or value.baseType ~= nil or value.rows ~= nil or value.result ~= nil
+		or value.listings ~= nil or value.outcomes ~= nil or value.partialOutcomes ~= nil then
+		return { value }
+	end
+	return { }
+end
+
+local function normalizeItemCandidate(build, rawEntry, index, pricesRequest, category)
+	local entry = rawEntry
+	if type(entry) == "string" then
+		entry = { raw = entry }
+	end
+	if type(entry) ~= "table" then
+		return nil, "item candidate is not text or a table"
+	end
+	local item, why = resolveItemRef(build, entry)
+	if not item then
+		return nil, why
+	end
+	if entry.source == nil and item and build and build.itemsTab and item.id ~= nil
+		and build.itemsTab.items[item.id] == item then
+		entry = shallowCopy(entry)
+		entry.source = "build"
+		if entry.location == nil then
+			local okSlot, slotObj = pcall(function()
+				return build.itemsTab:GetEquippedSlotForItem(item)
+			end)
+			if okSlot and slotObj and slotObj.slotName then
+				entry.location = slotObj.slotName
+				entry.equipped = true
+				entry.spare = false
+			else
+				entry.location = "Items tab"
+				entry.equipped = false
+				entry.spare = true
+			end
+		end
+	end
+	local nestedMeta = nil
+	for _, key in ipairs({ "item", "outcome", "result", "state" }) do
+		local nested = entry[key]
+		if type(nested) == "table" and (nested.probability ~= nil or nested.action ~= nil
+			or nested.method ~= nil or (type(nested.properties) == "table" and type(nested.properties.raw) == "string")) then
+			nestedMeta = nested
+			break
+		end
+	end
+	if nestedMeta then
+		local merged = shallowCopy(entry)
+		for _, key in ipairs({
+			"cost", "currency", "costCurrency", "costKnown", "priceKnown", "price",
+			"probability", "action", "method", "ruleStatus", "ruleVerified",
+			"hypothetical", "conditional", "notes",
+		}) do
+			if merged[key] == nil and nestedMeta[key] ~= nil then
+				merged[key] = nestedMeta[key]
+			end
+		end
+		entry = merged
+	end
+	local raw = extractItemRaw(entry)
+	if type(raw) ~= "string" or raw == "" then
+		raw = item:BuildRaw()
+	end
+	local slot = entry.slot
+	if not slot then
+		local ok, primary = pcall(function()
+			return item:GetPrimarySlot()
+		end)
+		slot = (ok and primary and build.itemsTab and build.itemsTab.slots[primary]) and primary or defaultSlotName(build, nil, item)
+	end
+	local key = entry.key or entry.id or entry.name or item.name or ((category or "item") .. " " .. index)
+	local meta = itemEntryMeta(entry, item, key, slot, pricesRequest)
+	local crafting = category == "crafting"
+	return {
+		kind = crafting and "crafting" or "items",
+		id = tostring(key),
+		name = entry.name or item.name or ((category or "item") .. " " .. index),
+		slot = slot,
+		raw = raw,
+		item = item,
+		cost = meta.cost,
+		currency = meta.currency,
+		costKnown = meta.costKnown,
+		priceKnown = meta.costKnown,
+		price = meta.price,
+		priceReason = meta.priceReason,
+		source = meta.source,
+		inputKind = meta.inputKind,
+		availability = meta.availability,
+		provenance = meta.provenance,
+		listingLink = meta.listingLink,
+		queryId = meta.queryId,
+		account = meta.account,
+		indexed = meta.indexed,
+		conditional = entry.conditional or (crafting and true or nil),
+		notes = entry.notes,
+		probability = entry.probability,
+		action = entry.action,
+		method = entry.method,
+		ruleStatus = entry.ruleStatus,
+		ruleVerified = entry.ruleVerified,
+		hypothetical = entry.hypothetical,
+	}
 end
 
 local function lockedCategories(request)
@@ -1433,45 +1964,29 @@ local function prepareSearchCandidates(build, request, warnings)
 		t_insert(all, op)
 	end
 
-	-- items
-	if type(candidates.items) == "table" then
-		for index, rawEntry in ipairs(candidates.items) do
-			local entry = rawEntry
-			if type(entry) == "string" then
-				entry = { raw = entry }
-			end
-			if type(entry) == "table" then
-				local item, why = resolveItemRef(build, entry.item and entry.item or entry)
-				if item then
-					local slot = entry.slot
-					if not slot then
-						local ok, primary = pcall(function()
-							return item:GetPrimarySlot()
-						end)
-						slot = (ok and primary and build.itemsTab.slots[primary]) and primary or defaultSlotName(build, nil, item)
-					end
-					local raw = entry.raw or item:BuildRaw()
-					local key = entry.key or entry.id or entry.name or item.name or ("item " .. index)
-					local cost, currency = tonumber(entry.cost), entry.currency
-					if cost == nil then
-						cost, currency = priceInfo(pricesRequest, { key, entry.name, item.name, item.baseName, entry.id and ("id:" .. tostring(entry.id)) or nil, slot })
-					end
-					add("items", {
-						kind = "items",
-						id = tostring(key),
-						name = item.name or entry.name or ("item " .. index),
-						slot = slot,
-						raw = raw,
-						item = item,
-						cost = cost,
-						currency = currency,
-						conditional = entry.conditional,
-						notes = entry.notes,
-					})
-				else
-					warnings[#warnings + 1] = "items candidate " .. tostring(index) .. " skipped: " .. tostring(why)
-				end
-			end
+	-- items (supplied items, listing rows/wrappers, owned rows and crafting outcomes share this path)
+	local itemInputs = { }
+	if candidates.items ~= nil then
+		expandItemEntries(entryList(candidates.items), itemInputs)
+	end
+	if candidates.listings ~= nil then
+		expandItemEntries(entryList(candidates.listings), itemInputs)
+	end
+	if candidates.owned ~= nil then
+		expandItemEntries(entryList(candidates.owned), itemInputs)
+	end
+	if request.listings ~= nil then
+		expandItemEntries(entryList(request.listings), itemInputs)
+	end
+	if request.owned ~= nil then
+		expandItemEntries(entryList(request.owned), itemInputs)
+	end
+	for index, rawEntry in ipairs(itemInputs) do
+		local op, why = normalizeItemCandidate(build, rawEntry, index, pricesRequest, "items")
+		if op then
+			add("items", op)
+		else
+			warnings[#warnings + 1] = "items candidate " .. tostring(index) .. " skipped: " .. tostring(why)
 		end
 	end
 
@@ -1670,44 +2185,20 @@ local function prepareSearchCandidates(build, request, warnings)
 	end
 
 	-- crafting outcomes are candidate items with a conditional route note
-	if type(candidates.crafting) == "table" then
-		local list = type(candidates.crafting.outcomes) == "table" and candidates.crafting.outcomes or candidates.crafting
-		for index, rawEntry in ipairs(list) do
-			local entry = rawEntry
-			if type(entry) == "string" then
-				entry = { raw = entry }
-			end
-			if type(entry) == "table" then
-				local item, why = resolveItemRef(build, entry.item or entry.result or entry.outcome or entry)
-				if item then
-					local slot = entry.slot
-					if not slot then
-						local ok, primary = pcall(function()
-							return item:GetPrimarySlot()
-						end)
-						slot = (ok and primary and build.itemsTab.slots[primary]) and primary or defaultSlotName(build, nil, item)
-					end
-					local key = entry.key or entry.id or entry.name or ("crafting " .. index)
-					local cost, currency = tonumber(entry.cost), entry.currency
-					if cost == nil then
-						cost, currency = priceInfo(pricesRequest, { key, entry.name, item.name, slot })
-					end
-					add("crafting", {
-						kind = "crafting",
-						id = tostring(key),
-						name = entry.name or item.name or ("crafting outcome " .. index),
-						slot = slot,
-						raw = entry.raw or item:BuildRaw(),
-						item = item,
-						cost = cost,
-						currency = currency,
-						conditional = true,
-						probability = entry.probability,
-						notes = entry.notes,
-					})
-				else
-					warnings[#warnings + 1] = "crafting candidate " .. tostring(index) .. " skipped: " .. tostring(why)
-				end
+	local craftingSource = candidates.crafting
+	if craftingSource == nil then
+		craftingSource = request.crafting
+	end
+	if craftingSource ~= nil then
+		local craftingInputs = { }
+		expandItemEntries(entryList(craftingSource), craftingInputs)
+		for index, rawEntry in ipairs(craftingInputs) do
+			local op, why = normalizeItemCandidate(build, rawEntry, index, pricesRequest, "crafting")
+			if op then
+				op.name = op.name or ("crafting outcome " .. index)
+				add("crafting", op)
+			else
+				warnings[#warnings + 1] = "crafting candidate " .. tostring(index) .. " skipped: " .. tostring(why)
 			end
 		end
 	end
@@ -1737,6 +2228,23 @@ local function operationSummary(op, build)
 		enabled = op.enabled,
 		notes = op.notes,
 		probability = op.probability,
+		source = op.source,
+		inputKind = op.inputKind,
+		costKnown = op.costKnown,
+		priceKnown = op.priceKnown,
+		price = op.price and copyPlain(op.price) or nil,
+		priceReason = op.priceReason,
+		availability = op.availability and copyPlain(op.availability) or nil,
+		provenance = op.provenance and copyPlain(op.provenance) or nil,
+		listingLink = op.listingLink,
+		queryId = op.queryId,
+		account = op.account,
+		indexed = op.indexed,
+		action = op.action,
+		method = op.method,
+		ruleStatus = op.ruleStatus,
+		ruleVerified = op.ruleVerified,
+		hypothetical = op.hypothetical,
 	}
 	if op.kind == "node" or op.kind == "removeNode" then
 		local node = op.nodeId and build and build.spec and build.spec.nodes[op.nodeId]
@@ -1800,57 +2308,150 @@ local function buildPackageChanges(selected)
 end
 
 local function normalizeBudget(request)
+	request = type(request) == "table" and request or { }
 	local raw = request.budget
 	local amount, currency
 	if raw ~= nil then
 		if type(raw) == "table" then
 			amount = tonumber(raw.amount ~= nil and raw.amount or raw.value)
-			currency = raw.currency or request.currency
+			currency = raw.currency or raw.currencyName or request.currency or request.budgetCurrency
 		else
 			amount = tonumber(raw)
-			currency = request.currency
+			currency = request.currency or request.budgetCurrency
 		end
 		if not isFinite(amount) or amount < 0 then
 			error("search 'budget' must be a non-negative number (or { amount, currency })", 0)
 		end
 	else
-		currency = request.currency
+		currency = request.currency or request.budgetCurrency
 	end
+	currency = currency and tostring(currency) or nil
+	if currency == "" then
+		currency = nil
+	end
+	local Planner = loadOptionalModule("Ext/Engine/Planner")
 	local rates = { }
-	local source = request.currencyRates or request.conversionRates
-	if type(source) == "table" then
-		for from, entry in pairs(source) do
-			if type(entry) == "table" then
-				rates[tostring(from)] = {
-					rate = tonumber(entry.rate or entry.value),
-					to = entry.currency or entry.to or currency,
-				}
-			elseif tonumber(entry) then
-				rates[tostring(from)] = { rate = tonumber(entry), to = currency }
+	local rateSource = {
+		base = request.baseCurrency or request.base or currency,
+		baseCurrency = request.baseCurrency or request.base or currency,
+		priceSource = request.priceSource or request.marketSource or request.source,
+		source = request.priceSource or request.marketSource or request.source,
+		observedAt = request.observedAt or request.timestamp or request.updatedAt,
+		depth = request.depth,
+	}
+	if request.currencyRates ~= nil then
+		rateSource.currencyRates = request.currencyRates
+	end
+	if request.conversionRates ~= nil then
+		if rateSource.currencyRates == nil then
+			rateSource.currencyRates = request.conversionRates
+		else
+			rateSource.conversions = request.conversionRates
+		end
+	end
+	if request.rates ~= nil then
+		rateSource.rates = request.rates
+	end
+	if request.observedRates ~= nil then
+		rateSource.observedRates = request.observedRates
+	end
+	if request.conversions ~= nil then
+		rateSource.conversions = request.conversions
+	end
+	if Planner and type(Planner.NormalizeRates) == "function" then
+		local ok, normalized = pcall(Planner.NormalizeRates, rateSource, currency)
+		if not ok then
+			error(normalized, 0)
+		end
+		rates = normalized or { }
+	else
+		local source = request.currencyRates or request.conversionRates or request.rates
+		if type(source) == "table" then
+			for from, entry in pairs(source) do
+				local fromKey, toKey = tostring(from):match("^([^:]+):(.+)$")
+				if fromKey then
+					local rateValue = type(entry) == "table" and tonumber(entry.rate or entry.value) or tonumber(entry)
+					if rateValue then
+						t_insert(rates, { from = fromKey, to = toKey, rate = rateValue })
+					end
+				elseif type(entry) == "table" then
+					local rateValue = tonumber(entry.rate or entry.value)
+					if rateValue then
+						t_insert(rates, { from = tostring(from), to = entry.to or entry.currency or currency, rate = rateValue })
+					end
+				elseif tonumber(entry) then
+					t_insert(rates, { from = tostring(from), to = currency, rate = tonumber(entry) })
+				end
 			end
 		end
 	end
-	-- Allow explicit pair keys like ["chaos:exalted"] = 0.5 as well.
-	if type(source) == "table" then
-		for key, entry in pairs(source) do
-			local from, to = tostring(key):match("^([^:]+):(.+)$")
-			if from and to and tonumber(entry) then
-				rates[from] = rates[from] or { rate = tonumber(entry), to = to }
-			end
+	return amount, currency, rates
+end
+
+local function sameCurrencyName(a, b)
+	if a == nil or b == nil then
+		return false
+	end
+	return tostring(a):lower() == tostring(b):lower()
+end
+
+local function convertWithRates(amount, fromCurrency, toCurrency, rates)
+	local Planner = loadOptionalModule("Ext/Engine/Planner")
+	if Planner and type(Planner.ConvertAmount) == "function" then
+		local ok, converted, conversion, reason = pcall(Planner.ConvertAmount, amount, fromCurrency, toCurrency, rates)
+		if not ok then
+			return nil, nil, tostring(converted)
+		end
+		return converted, conversion, reason
+	end
+	for _, rate in ipairs(rates or { }) do
+		if sameCurrencyName(rate.from, fromCurrency) and sameCurrencyName(rate.to, toCurrency) then
+			local converted = amount * rate.rate
+			return converted, {
+				from = fromCurrency, to = toCurrency, amount = converted,
+				rate = rate.rate, inverted = false, observedRate = copyPlain(rate),
+			}, nil
+		elseif sameCurrencyName(rate.from, toCurrency) and sameCurrencyName(rate.to, fromCurrency) then
+			local effectiveRate = 1 / rate.rate
+			local converted = amount * effectiveRate
+			return converted, {
+				from = fromCurrency, to = toCurrency, amount = converted,
+				rate = effectiveRate, inverted = true, observedRate = copyPlain(rate),
+			}, nil
 		end
 	end
-	return amount, currency and tostring(currency) or nil, rates
+	return nil, nil, ("no observed conversion rate from %s to %s"):format(tostring(fromCurrency), tostring(toCurrency))
 end
 
 local function packageCostInfo(selected, budgetCurrency, rates)
 	local byCurrency = { }
 	local priced = true
+	local unknownReasons = { }
+	local unknownOperations = { }
 	for _, op in ipairs(selected) do
+		local free = op.kind == "node" or op.kind == "removeNode" or op.kind == "setting" or op.kind == "config"
+		local knownFlag = op.costKnown
+		if knownFlag == nil then
+			knownFlag = op.priceKnown
+		end
 		if isFinite(op.cost) then
-			local key = op.currency ~= nil and tostring(op.currency) or "unspecified"
-			byCurrency[key] = (byCurrency[key] or 0) + op.cost
-		elseif op.kind ~= "node" and op.kind ~= "removeNode" and op.kind ~= "setting" then
+			if op.cost < 0 then
+				error("package cost must be a finite non-negative number", 0)
+			end
+			if knownFlag == false then
+				priced = false
+				local reason = op.priceReason or "price is marked unknown"
+				t_insert(unknownOperations, { id = op.id, kind = op.kind, reason = reason })
+				pushUnique(unknownReasons, reason)
+			else
+				local key = op.currency ~= nil and tostring(op.currency) or "unspecified"
+				byCurrency[key] = (byCurrency[key] or 0) + op.cost
+			end
+		elseif knownFlag == false or not free then
 			priced = false
+			local reason = op.priceReason or ("no known price for " .. tostring(op.name or op.id or op.kind or "operation"))
+			t_insert(unknownOperations, { id = op.id, kind = op.kind, reason = reason })
+			pushUnique(unknownReasons, reason)
 		end
 	end
 	local keys = { }
@@ -1859,46 +2460,107 @@ local function packageCostInfo(selected, budgetCurrency, rates)
 	end
 	t_sort(keys)
 	local comparable = false
-	local total
+	local total = nil
+	local reason = nil
+	local conversions = { }
 	if priced then
 		if #keys == 0 then
 			comparable = true
 			total = 0
-		elseif #keys == 1 and (keys[1] == "unspecified" or budgetCurrency == nil or keys[1] == budgetCurrency) then
-			comparable = true
-			total = byCurrency[keys[1]]
-		elseif budgetCurrency then
+		elseif budgetCurrency == nil then
+			if #keys == 1 then
+				comparable = true
+				total = byCurrency[keys[1]]
+			else
+				comparable = false
+				reason = "costs use multiple currencies without a budget currency"
+			end
+		else
 			comparable = true
 			total = 0
 			for _, key in ipairs(keys) do
 				local amount = byCurrency[key]
-				if key == "unspecified" or key == budgetCurrency then
+				if key == "unspecified" or sameCurrencyName(key, budgetCurrency) then
 					total = total + amount
 				else
-					local rate = rates[key]
-					if rate and isFinite(rate.rate) and (rate.to == nil or rate.to == budgetCurrency) then
-						total = total + amount * rate.rate
-					else
+					local converted, conversion, why = convertWithRates(amount, key, budgetCurrency, rates)
+					if converted == nil then
 						comparable = false
+						reason = why or ("no observed conversion rate from " .. tostring(key) .. " to " .. tostring(budgetCurrency))
+						total = nil
 						break
+					end
+					total = total + converted
+					if conversion then
+						local entry = copyPlain(conversion)
+						entry.sourceCurrency = key
+						t_insert(conversions, entry)
 					end
 				end
 			end
-		elseif #keys == 1 then
-			local rate = rates[keys[1]]
-			if rate and isFinite(rate.rate) and rate.to == nil then
-				comparable = true
-				total = byCurrency[keys[1]] * rate.rate
-			end
 		end
+	else
+		reason = unknownReasons[1] or "cost is unknown"
 	end
 	return {
 		priced = priced,
 		comparable = comparable,
-		total = comparable and priced and total or nil,
+		total = (priced and comparable) and total or nil,
 		byCurrency = byCurrency,
 		currencies = keys,
+		conversions = conversions,
+		reason = reason,
+		unknownReasons = unknownReasons,
+		unknownOperations = unknownOperations,
 	}
+end
+
+local function affordabilityFields(costInfo, budget, budgetCurrency)
+	local fields = {
+		cost = costInfo.total,
+		costKnown = costInfo.priced and true or false,
+		costByCurrency = costInfo.byCurrency,
+		currencies = jsonArray(copyPlain(costInfo.currencies or { })),
+		budgetComparable = costInfo.comparable and true or false,
+		costUnknown = (not costInfo.priced) and true or false,
+		conversions = jsonArray(copyPlain(costInfo.conversions or { })),
+		costUnknownReasons = jsonArray(copyPlain(costInfo.unknownReasons or { })),
+		unknownCostOperations = jsonArray(copyPlain(costInfo.unknownOperations or { })),
+	}
+	if costInfo.reason then
+		fields.costReason = costInfo.reason
+	end
+	local withinBudget = nil
+	local affordability = nil
+	local affordabilityKnown = nil
+	local comparison = {
+		status = "unknown",
+		known = false,
+		budget = { amount = budget, currency = budgetCurrency },
+	}
+	if budget ~= nil then
+		if costInfo.priced and costInfo.comparable then
+			withinBudget = costInfo.total <= budget
+			affordability = withinBudget and "within" or "over"
+			affordabilityKnown = true
+			comparison.status = affordability
+			comparison.known = true
+			comparison.cost = { amount = costInfo.total, currency = budgetCurrency }
+		else
+			affordability = "unknown"
+			affordabilityKnown = false
+			comparison.reason = costInfo.reason
+				or (costInfo.priced and "cost currency can't be compared with the budget currency" or "cost is unknown")
+		end
+	end
+	fields.withinBudget = withinBudget
+	fields.affordability = affordability
+	fields.affordabilityKnown = affordabilityKnown
+	fields.budgetComparison = comparison
+	if costInfo.reason then
+		fields.affordabilityReason = costInfo.reason
+	end
+	return fields
 end
 
 local function constraintCheckOutput(build, baseOutput, output, constraints)
@@ -1932,8 +2594,9 @@ local function constraintCheckOutput(build, baseOutput, output, constraints)
 		end
 	end
 	local handledMinKeys = {
-		minStr = true, minDex = true, minInt = true, minLife = true, minBlock = true,
+		minStr = true, minDex = true, minInt = true, minLife = true, minLifeUnreserved = true, minBlock = true,
 		minMana = true, minManaUnreserved = true, minEnergyShield = true, minTotalEHP = true,
+		minSpirit = true, minSpiritUnreserved = true, minArmour = true, minEvasion = true, minWard = true,
 		minFireResist = true, minColdResist = true, minLightningResist = true, minChaosResist = true,
 	}
 	for key, value in pairs(constraints) do
@@ -1949,10 +2612,16 @@ local function constraintCheckOutput(build, baseOutput, output, constraints)
 		end
 	end
 	local extraStats = {
+		{ key = "minLifeUnreserved", stats = { "LifeUnreserved", "Life" } },
 		{ key = "minMana", stats = { "Mana" } },
 		{ key = "minManaUnreserved", stats = { "ManaUnreserved", "Mana" } },
 		{ key = "minEnergyShield", stats = { "EnergyShield" } },
 		{ key = "minTotalEHP", stats = { "TotalEHP" } },
+		{ key = "minSpirit", stats = { "Spirit" } },
+		{ key = "minSpiritUnreserved", stats = { "SpiritUnreserved", "Spirit" } },
+		{ key = "minArmour", stats = { "Armour" } },
+		{ key = "minEvasion", stats = { "Evasion" } },
+		{ key = "minWard", stats = { "Ward" } },
 		{ key = "minFireResist", stats = { "FireResist" } },
 		{ key = "minColdResist", stats = { "ColdResist" } },
 		{ key = "minLightningResist", stats = { "LightningResist" } },
@@ -1973,7 +2642,339 @@ local function constraintCheckOutput(build, baseOutput, output, constraints)
 			end
 		end
 	end
+	for _, entry in ipairs({
+		{ flag = "keepMana", stat = "Mana" },
+		{ flag = "keepSpirit", stat = "Spirit" },
+		{ flag = "keepEnergyShield", stat = "EnergyShield" },
+	}) do
+		if constraints[entry.flag] then
+			local base = tonumber((baseOutput or { })[entry.stat]) or 0
+			local now = tonumber(outputTable[entry.stat]) or 0
+			if now + 0.5 < base then
+				t_insert(reasons, ("loses %d %s"):format(m_floor(base - now + 0.5), entry.stat))
+			end
+		end
+	end
 	return reasons
+end
+
+local function explicitRequirementLines(raw)
+	local req = { }
+	if type(raw) ~= "string" then
+		return req
+	end
+	for line in raw:gmatch("[^\n]+") do
+		local levelReq = line:match("^Requires:? Level (%d+)")
+		if levelReq then
+			req.level = tonumber(levelReq)
+			for value, attribute in line:gmatch("(%d+) ?%(?%a*%)? (%a%a%a)") do
+				local key = attribute:lower()
+				if key == "str" or key == "dex" or key == "int" then
+					req[key] = tonumber(value)
+				end
+			end
+		end
+	end
+	return req
+end
+
+local function analyzeLegalityRequirements(build, ops, resultOutput)
+	local legalityIssues, legalityMissing = { }, { }
+	local requirementIssues, requirementMissing = { }, { }
+	local buildLevel = tonumber(build and build.characterLevel)
+	local resultTable = type(resultOutput) == "table" and resultOutput or { }
+	for _, op in ipairs(ops or { }) do
+		local kind = op.kind or op.category
+		local isItem = kind == "items" or kind == "item" or kind == "crafting"
+			or (kind == nil and (op.raw ~= nil or op.item ~= nil))
+		if isItem then
+			local item = op.item
+			if not (type(item) == "table" and type(item.BuildRaw) == "function" and item.base) then
+				item = resolveItemRef(build, op.raw or op.item or op)
+			end
+			if item then
+				local inspected = nil
+				local Crafting = loadOptionalModule("Ext/Engine/Crafting")
+				if Crafting and type(Crafting.InspectItem) == "function" then
+					local ok, result = pcall(Crafting.InspectItem, item, { startingState = "owned" })
+					if ok and type(result) == "table" then
+						inspected = result
+					end
+				end
+				if inspected then
+					local status = inspected.status or { }
+					local itemOut = inspected.item or { }
+					local reasons = status.reasons or { }
+					if status.pobCalculable == false then
+						pushUnique(legalityIssues, "base type is not recognized by PoB")
+					end
+					if status.provenInvalid or status.validity == "invalid" then
+						local any = false
+						for _, message in ipairs(reasons.structurallyValid or { }) do
+							pushUnique(legalityIssues, message)
+							any = true
+						end
+						if not any then
+							pushUnique(legalityIssues, "item is structurally invalid")
+						end
+					end
+					if status.uncertain or status.validity == "uncertain" then
+						local any = false
+						for _, message in ipairs(reasons.uncertain or { }) do
+							pushUnique(legalityMissing, message)
+							any = true
+						end
+						if not any then
+							pushUnique(legalityMissing, "item legality is uncertain")
+						end
+					end
+					for _, issue in ipairs(itemOut.validationIssues or { }) do
+						pushUnique(legalityIssues, issue)
+					end
+					local ilvl = tonumber(itemOut.itemLevel)
+					local affixes = itemOut.affixes or { }
+					if ilvl then
+						for _, affix in ipairs(affixes) do
+							local level = tonumber(affix.level)
+							if level and level > ilvl then
+								pushUnique(legalityIssues, ("affix %s requires item level %d, above item level %d"):format(
+									tostring(affix.modId or affix.affix or "?"), level, ilvl))
+							end
+						end
+					elseif #affixes > 0 then
+						pushUnique(legalityMissing, "item level is missing; affix spawn-level eligibility cannot be confirmed")
+					end
+					local slot = op.slot
+					if slot and build and build.itemsTab then
+						local tab = build.itemsTab
+						if type(tab.IsItemValidForSlot) == "function" then
+							local okFit, fits = pcall(tab.IsItemValidForSlot, tab, item, slot)
+							if not okFit then
+								pushUnique(legalityMissing, "slot compatibility couldn't be checked for slot " .. tostring(slot))
+							elseif fits ~= true then
+								pushUnique(legalityIssues, ("base %s can't go in slot %s"):format(
+									tostring(itemOut.base or item.baseName or "?"), tostring(slot)))
+							end
+						else
+							pushUnique(legalityMissing, "slot compatibility check is unavailable")
+						end
+					elseif not slot then
+						pushUnique(legalityMissing, "item slot is missing; slot compatibility cannot be confirmed")
+					end
+				else
+					pushUnique(legalityMissing, "item structure couldn't be inspected; affix capacity and slot legality are unverified")
+				end
+				local req = type(item.requirements) == "table" and item.requirements or { }
+				local baseReq = type(item.base) == "table" and type(item.base.req) == "table" and item.base.req or { }
+				local explicitReq = explicitRequirementLines(op.raw or item.raw)
+				local reqLevel = tonumber(req.level) or tonumber(req.naturalLevel) or tonumber(baseReq.level)
+				if explicitReq.level and (not reqLevel or explicitReq.level > reqLevel) then
+					reqLevel = explicitReq.level
+				end
+				if reqLevel and reqLevel > 0 then
+					if buildLevel then
+						if reqLevel > buildLevel then
+							pushUnique(requirementIssues, ("requires character level %d, build is level %d"):format(reqLevel, buildLevel))
+						end
+					else
+						pushUnique(requirementMissing, "character level is unavailable; item level requirement cannot be checked")
+					end
+				end
+				for _, attr in ipairs({
+					{ key = "str", stat = "Str", label = "Strength" },
+					{ key = "dex", stat = "Dex", label = "Dexterity" },
+					{ key = "int", stat = "Int", label = "Intelligence" },
+				}) do
+					local need = math.max(tonumber(req[attr.key]) or 0, tonumber(baseReq[attr.key]) or 0, tonumber(explicitReq[attr.key]) or 0)
+					if need > 0 then
+						local have = tonumber(resultTable[attr.stat])
+						if have then
+							if have + 0.5 < need then
+								pushUnique(requirementIssues, ("requires %d %s, build has %d"):format(need, attr.label, m_floor(have + 0.5)))
+							end
+						else
+							pushUnique(requirementMissing, attr.label .. " requirement couldn't be checked; build attribute output is unavailable")
+						end
+					end
+				end
+			end
+		end
+	end
+	local manaUnreserved = tonumber(resultTable.ManaUnreserved)
+	if manaUnreserved and manaUnreserved < -0.5 then
+		pushUnique(requirementIssues, ("unreserved Mana is negative (%d)"):format(m_floor(manaUnreserved)))
+	end
+	local spiritUnreserved = tonumber(resultTable.SpiritUnreserved)
+	if spiritUnreserved and spiritUnreserved < -0.5 then
+		pushUnique(requirementIssues, ("unreserved Spirit is negative (%d)"):format(m_floor(spiritUnreserved)))
+	end
+	local function statusOf(issues, missing)
+		if #issues > 0 then
+			return "invalid"
+		end
+		if #missing > 0 then
+			return "uncertain"
+		end
+		return "valid"
+	end
+	local legalityStatus = statusOf(legalityIssues, legalityMissing)
+	local requirementStatus = statusOf(requirementIssues, requirementMissing)
+	return {
+		legality = {
+			status = legalityStatus,
+			valid = legalityStatus == "valid",
+			invalid = legalityStatus == "invalid",
+			uncertain = legalityStatus == "uncertain",
+			issues = jsonArray(legalityIssues),
+			missingEvidence = jsonArray(legalityMissing),
+		},
+		requirements = {
+			status = requirementStatus,
+			valid = requirementStatus == "valid",
+			invalid = requirementStatus == "invalid",
+			uncertain = requirementStatus == "uncertain",
+			met = requirementStatus == "valid" and true or (requirementStatus == "invalid" and false or nil),
+			issues = jsonArray(requirementIssues),
+			missingEvidence = jsonArray(requirementMissing),
+		},
+	}
+end
+
+local STAT_CHANGE_METRICS = {
+	"Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved", "ManaReserved",
+	"Spirit", "SpiritUnreserved", "SpiritReserved", "Str", "Dex", "Int",
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Armour", "Evasion", "Ward",
+	"BlockChance", "SpellBlockChance", "LifeRegen", "ManaRegen",
+	"LifeCost", "ManaCost", "SpiritCost",
+}
+
+local function outputStat(output, stat)
+	if type(output) ~= "table" then
+		return nil
+	end
+	local value = tonumber(output[stat])
+	if isFinite(value) then
+		return value
+	end
+	if (stat == "CombinedDPS" or stat == "TotalDPS" or stat == "FullDPS")
+		and type(output.Minion) == "table" then
+		value = tonumber(output.Minion[stat])
+		if isFinite(value) then
+			return value
+		end
+	end
+	return nil
+end
+
+local function statChangesBetween(before, after)
+	local lost, gained, all = { }, { }, { }
+	for _, stat in ipairs(STAT_CHANGE_METRICS) do
+		local beforeValue = outputStat(before, stat)
+		local afterValue = outputStat(after, stat)
+		if beforeValue ~= nil and afterValue ~= nil then
+			local delta = afterValue - beforeValue
+			local tolerance = 1e-9 * m_max(1, m_abs(beforeValue), m_abs(afterValue))
+			if m_abs(delta) > tolerance then
+				local entry = {
+					metric = stat,
+					before = beforeValue,
+					after = afterValue,
+					delta = delta,
+				}
+				t_insert(all, entry)
+				if delta < 0 then
+					t_insert(lost, entry)
+				else
+					t_insert(gained, entry)
+				end
+			end
+		end
+	end
+	return lost, gained, all
+end
+
+local function analyzePackage(build, ops, baseOutput, resultOutput)
+	local analysis = analyzeLegalityRequirements(build, ops, resultOutput)
+	local lost, gained, all = statChangesBetween(baseOutput, resultOutput)
+	analysis.lostStats = jsonArray(lost)
+	analysis.lostCurrentStats = jsonArray(copyPlain(lost))
+	analysis.gainedStats = jsonArray(gained)
+	analysis.statChanges = jsonArray(all)
+	return analysis
+end
+
+local function buildEngineOperations(ops)
+	local out = { }
+	local function decorate(command, op, includeCost)
+		if includeCost ~= false then
+			if op.cost ~= nil then command.cost = op.cost end
+			if op.currency ~= nil then command.currency = op.currency end
+		end
+		if op.source ~= nil then command.source = op.source end
+		local metadata = { }
+		if op.id ~= nil then metadata.id = op.id end
+		if op.inputKind ~= nil then metadata.inputKind = op.inputKind end
+		if op.costKnown ~= nil then metadata.costKnown = op.costKnown end
+		if op.priceKnown ~= nil then metadata.priceKnown = op.priceKnown end
+		if op.conditional ~= nil then metadata.conditional = op.conditional end
+		if op.availability ~= nil then metadata.availability = copyPlain(op.availability) end
+		if op.provenance ~= nil then metadata.provenance = copyPlain(op.provenance) end
+		if next(metadata) ~= nil then
+			command.metadata = metadata
+		end
+		return command
+	end
+	for _, op in ipairs(ops or { }) do
+		local kind = op.kind or op.category
+		if kind == "items" or kind == "item" or kind == "crafting" then
+			local raw = op.raw
+			if (type(raw) ~= "string" or raw == "") and type(op.item) == "table" and type(op.item.BuildRaw) == "function" then
+				local ok, built = pcall(op.item.BuildRaw, op.item)
+				if ok then raw = built end
+			end
+			t_insert(out, decorate({
+				cmd = "items.equip",
+				raw = raw,
+				slot = op.slot,
+			}, op, true))
+		elseif kind == "node" then
+			t_insert(out, decorate({
+				cmd = "tree.alloc",
+				id = op.nodeId,
+			}, op, true))
+		elseif kind == "removeNode" then
+			t_insert(out, decorate({
+				cmd = "tree.dealloc",
+				id = op.nodeId,
+			}, op, true))
+		elseif kind == "setting" or kind == "config" then
+			t_insert(out, decorate({
+				cmd = "config.set",
+				var = op.var,
+				value = op.value,
+			}, op, true))
+		elseif kind == "gem" or kind == "gems" then
+			t_insert(out, decorate({
+				cmd = "skills.setGem",
+				group = op.group,
+				slot = op.slot,
+				gemId = op.gemId,
+				level = op.level,
+			}, op, true))
+			if op.quality ~= nil or op.enabled ~= nil then
+				local sub = {
+					cmd = "skills.gem",
+					group = op.group,
+					slot = op.slot,
+				}
+				if op.quality ~= nil then sub.quality = op.quality end
+				if op.enabled ~= nil then sub.enabled = op.enabled end
+				t_insert(out, decorate(sub, op, false))
+			end
+		end
+	end
+	return out
 end
 
 function Analysis.Search(build, request)
@@ -2029,58 +3030,94 @@ function Analysis.Search(build, request)
 	local baseMetrics = baseResult.metrics
 	local packages = { }
 	local constraintRequest = type(request.constraints) == "table" and request.constraints or nil
-	local function packageFrom(selected, result, costInfo, conditional)
+	local function packageFrom(selected, result, costInfo, conditional, evaluationError)
 		local metrics = result.metrics
 		local deltas = { }
 		local tradeoffs = { }
-		for _, objective in ipairs(objectives) do
-			local delta = (metrics[objective] or 0) - (baseMetrics[objective] or 0)
-			deltas[objective] = delta
-			if delta < 0 and m_abs(delta) > 1e-9 * m_max(1, m_abs(baseMetrics[objective] or 0)) then
-				t_insert(tradeoffs, { objective = objective, delta = delta, loss = true, label = labels[objective] })
+		if not evaluationError then
+			for _, objective in ipairs(objectives) do
+				local delta = (metrics[objective] or 0) - (baseMetrics[objective] or 0)
+				deltas[objective] = delta
+				if delta < 0 and m_abs(delta) > 1e-9 * m_max(1, m_abs(baseMetrics[objective] or 0)) then
+					t_insert(tradeoffs, { objective = objective, delta = delta, loss = true, label = labels[objective] })
+				end
 			end
 		end
 		local operations = { }
 		for index, op in ipairs(selected) do
 			operations[index] = operationSummary(op, build)
 		end
-		local withinBudget = nil
-		if budget ~= nil and costInfo.priced and costInfo.comparable then
-			withinBudget = costInfo.total <= budget
-		end
+		local engineOperations = buildEngineOperations(selected)
+		local costFields = affordabilityFields(costInfo, budget, budgetCurrency)
 		local budgetConditional = budget ~= nil and not (costInfo.priced and costInfo.comparable)
-		local constraintReasons = constraintRequest and constraintCheckOutput(build, baseResult.output, result.output, constraintRequest) or { }
+		local constraintReasons = { }
 		local constraintSatisfied = nil
-		if constraintRequest then
-			constraintSatisfied = #constraintReasons == 0
+		local analysis
+		if evaluationError then
+			local checked = analyzeLegalityRequirements(build, selected, baseResult.output)
+			analysis = {
+				legality = checked.legality,
+				requirements = checked.requirements,
+				lostStats = jsonArray({ }),
+				lostCurrentStats = jsonArray({ }),
+				gainedStats = jsonArray({ }),
+				statChanges = jsonArray({ }),
+			}
+		else
+			constraintReasons = constraintRequest and constraintCheckOutput(build, baseResult.output, result.output, constraintRequest) or { }
+			if constraintRequest then
+				constraintSatisfied = #constraintReasons == 0
+			end
+			analysis = analyzePackage(build, selected, baseResult.output, result.output)
 		end
 		local package = {
 			id = nil,
 			operations = jsonArray(operations),
+			engineOperations = jsonArray(engineOperations),
 			metrics = metrics,
 			deltas = deltas,
-			cost = costInfo.total,
-			costKnown = costInfo.priced,
-			costByCurrency = costInfo.byCurrency,
-			currencies = jsonArray(costInfo.currencies),
-			budgetComparable = costInfo.comparable,
-			conditional = (conditional or budgetConditional) and true or nil,
+			cost = costFields.cost,
+			costKnown = costFields.costKnown,
+			costByCurrency = costFields.costByCurrency,
+			currencies = costFields.currencies,
+			budgetComparable = costFields.budgetComparable,
+			costUnknown = costFields.costUnknown,
+			costReason = costFields.costReason,
+			affordability = costFields.affordability,
+			affordabilityKnown = costFields.affordabilityKnown,
+			budgetComparison = costFields.budgetComparison,
+			conversions = costFields.conversions,
+			costUnknownReasons = costFields.costUnknownReasons,
+			unknownCostOperations = costFields.unknownCostOperations,
+			conditional = (conditional or budgetConditional or evaluationError ~= nil) and true or nil,
+			evaluationError = evaluationError,
 			tradeoffs = jsonArray(tradeoffs),
-			withinBudget = withinBudget,
+			withinBudget = costFields.withinBudget,
 			constraintReasons = jsonArray(constraintReasons),
 			constraintSatisfied = constraintSatisfied,
+			legality = analysis.legality,
+			requirements = analysis.requirements,
+			lostStats = analysis.lostStats,
+			lostCurrentStats = analysis.lostCurrentStats,
+			gainedStats = analysis.gainedStats,
+			statChanges = analysis.statChanges,
 			replay = {
 				operations = jsonArray(copyPlain(operations)),
+				engineOperations = jsonArray(copyPlain(engineOperations)),
 				objectives = jsonArray(copyPlain(objectives)),
 				budget = budget,
 				budgetCurrency = budgetCurrency,
-				currencyRates = copyPlain(currencyRates),
+				currencyRates = #currencyRates > 0 and jsonArray(copyPlain(currencyRates)) or { },
 				constraints = constraintRequest and copyPlain(constraintRequest) or nil,
+				settings = request.settings ~= nil and copyPlain(request.settings) or nil,
 			},
 		}
 		return package
 	end
-	local basePackage = packageFrom({ }, baseResult, { priced = true, comparable = true, total = 0, byCurrency = { }, currencies = { } }, false)
+	local basePackage = packageFrom({ }, baseResult, {
+		priced = true, comparable = true, total = 0, byCurrency = { }, currencies = { },
+		conversions = { }, unknownReasons = { }, unknownOperations = { },
+	}, false)
 	basePackage.id = "base"
 	basePackage.name = "No changes"
 	t_insert(packages, basePackage)
@@ -2139,7 +3176,15 @@ function Analysis.Search(build, request)
 				t_insert(packages, package)
 			end
 		else
-			warnings[#warnings + 1] = "a candidate package could not be calculated: " .. tostring(result)
+			local checked = analyzeLegalityRequirements(build, selected, baseResult.output)
+			if checked.legality.status == "invalid" or checked.requirements.status == "invalid" then
+				local package = packageFrom(selected, { metrics = { }, output = baseResult.output }, costInfo, conditional, tostring(result))
+				package.id = "p" .. tostring(#packages + 1)
+				t_insert(packages, package)
+				warnings[#warnings + 1] = "an illegal candidate package couldn't be calculated and is reported with legality/requirements issues: " .. tostring(result)
+			else
+				warnings[#warnings + 1] = "a candidate package could not be calculated: " .. tostring(result)
+			end
 		end
 	end
 
@@ -2382,6 +3427,8 @@ local function groupOutput(build, profile, groupIndex, cache)
 		lifeCost = tonumber(output.LifeCost) or 0,
 		manaPerSecond = tonumber(output.ManaPerSecondCost) or ((tonumber(output.ManaCost) or 0) * (tonumber(output.Speed) or tonumber(output.HitSpeed) or 0)),
 		lifePerSecond = tonumber(output.LifePerSecondCost) or ((tonumber(output.LifeCost) or 0) * (tonumber(output.Speed) or tonumber(output.HitSpeed) or 0)),
+		heavyStunBuildupAvg = tonumber(output.HeavyStunBuildupAvg) or 0,
+		enemyStunDuration = tonumber(output.EnemyStunDuration) or 0,
 	}
 	cache[groupIndex] = info
 	return info
@@ -2418,15 +3465,15 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			{ path = "src/Data/Skills/act_str.lua", role = "skills that consume or trigger on Heavy Stun" },
 		},
 		evidence = {
-			"src/Ext/Engine/Knowledge.lua records heavy stun as approximated: PoB calculates stun/ailment thresholds and EnemyStunDuration but does not simulate sustained heavy-stun frequency in an encounter.",
+			"src/Modules/CalcOffence.lua: calculates per-hit HeavyStunBuildupAvg as a percentage of the enemy poise threshold and outputs EnemyStunDuration (base stun duration modified by increased/reduced/more duration and double-duration chance).",
 			"src/Data/Skills/act_str.lua: Anchor Drop description triggers after Heavy Stunning a Rare or Unique enemy; Hammer of the Gods generates Glory by Heavy Stunning enemies and generates 100% of Monster Power as Glory per Heavy Stun.",
 			"src/Data/Skills/other.lua: Liberator's Chariot builds Glory by Attacking and causes significant Stun buildup.",
 		},
 		missingEvidence = {
-			"Heavy stun buildup accumulation/decay per enemy and the actual timing of heavy stun events are not simulated; caller-supplied heavyStun/trigger events are assumptions.",
-			"Monster Power to Glory conversion is not exposed in the evaluated PoB output, so automatic Glory generation from heavy stun is not validated.",
+			"Buildup decay, poise recovery and multi-enemy buildup tracking are not modeled; caller-supplied heavyStun events remain assumptions.",
+			"Multiple simultaneous enemy targets, stun/poise modifiers applied after the hit and exact hit-by-hit poise along action paths are not simulated beyond the supplied action windows.",
 		},
-		notes = "Caller-supplied heavyStun=true events can gate dependent mechanics, but they are marked assumed rather than proven from combat simulation.",
+		notes = "Per-hit PoB HeavyStunBuildupAvg accumulates to 100%, opens a heavy-stun window using EnemyStunDuration (or a caller override), and resets buildup; caller triggers and decay limits stay explicit.",
 	},
 	anchor_drop = {
 		id = "anchor_drop",
@@ -2441,10 +3488,10 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Data/Uniques/mace.lua: item lines include 'Grants Skill: Level (1-20) Anchor Drop' and 'Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies'.",
 		},
 		missingEvidence = {
-			"Presence of a Rare or Unique heavy-stun target and trigger ordering are not simulated; caller must supply the triggering heavy-stun event.",
 			"Crush application duration/effect and slam targeting are not simulated.",
+			"Trigger ordering when several rare/unique heavy stuns occur simultaneously is limited to supplied action order.",
 		},
-		notes = "Cooldown, fall delay and trigger dependency are validated from generated data; the triggering heavy stun is caller-supplied.",
+		notes = "Cooldown 2s, storedUses 1, 1500ms fall delay, skill trigger after Heavy Stun Rare/Unique and caller enemy rarity checks are validated from generated data; the heavy-stun event itself is caller-supplied or accumulated from PoB buildup.",
 	},
 	glory = {
 		id = "glory",
@@ -2456,13 +3503,15 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 		},
 		evidence = {
 			"src/Data/Skills/act_str.lua: HammerOfTheGodsPlayer statSet constant active_skill_requires_X_glory = 20 and active_skill_generates_mp_%_glory_per_heavy_stun = 100.",
-			"src/Data/Skills/other.lua: MountedChargePlayer (Liberator's Chariot) statSets have active_skill_requires_X_glory = 100 and active_skill_generates_mp_%_glory_per_attack_hit = 100.",
-			"src/Data/StatDescriptions/skill_stat_descriptions.lua includes 'Requires {0} Glory to use' and skill Glory generation descriptions.",
+			"src/Data/Skills/other.lua: MountedChargePlayer (Liberator's Chariot) statSets have active_skill_requires_X_glory = 100, active_skill_generates_mp_%_glory_per_attack_hit = 100 and glory_generated_from_unique_monsters_+%_final = -50.",
+			"src/Data/StatDescriptions/skill_stat_descriptions.lua: skill stat descriptions say the skill generates {0}% of Monster Power as Glory when you Hit with an Attack or Heavy Stun a target; active_skill_requires_X_glory says Requires {0} Glory to use.",
+			"src/Modules/ConfigOptions.lua: monsterPower defaultPlaceholderState = 20; src/Modules/CalcSetup.lua: Base MonsterPower = 20 for a Unique enemy.",
 		},
 		missingEvidence = {
-			"Monster Power-based Glory accrual and the full Game Glory pool/cap are not established by the evaluated PoB output; initial Glory and any explicit gloryGained values are caller-supplied assumptions.",
+			"Full Game Glory pool/cap, retention, and generation from other hits/events (ignite/freeze/chaos/armour break/shock) are not established by the evaluated PoB output; initialGlory/maxGlory and explicit gloryGained stay caller-supplied assumptions.",
+			"Monster rarity-to-Power rules beyond the config tooltip and the unique -50% constant are not inferred.",
 		},
-		notes = "Glory requirements from skill data are validated against caller-supplied starting Glory and explicit gains; automatic accrual is not invented.",
+		notes = "Glory requirements from skill data, per-hit/per-heavy-stun generation from cited constants, cited Monster Power default/override, and insufficient-Glory action failures are validated; unlisted accrual and cap rules stay unsupported.",
 	},
 	hammer_of_the_gods = {
 		id = "hammer_of_the_gods",
@@ -2474,12 +3523,12 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 		evidence = {
 			"src/Data/Skills/act_str.lua: HammerOfTheGodsPlayer description builds Glory by Heavy Stunning enemies and requires maximum Glory to manifest a hammer that falls after a short delay; statSet constant skill_unscalable_fall_time_ms = 2500, active_skill_requires_X_glory = 20 and active_skill_generates_mp_%_glory_per_heavy_stun = 100; stats include can_perform_skill_while_moving and global_always_hit.",
 			"src/Data/Skills/act_str.lua: HammerOfTheGodsPlayer levels have attackSpeedMultiplier = -50 and mana costs per level; shield/weapon restrictions are in src/Data/Gems.lua.",
+			"src/Data/Skills/act_str.lua: RollingSlamPlayer statSet 3 (Second Slam) has active_skill_damage_+%_final_against_heavy_stunned_enemies = 50; src/Modules/ModParser.lua maps 'against heavy stunned enemies' to ActorCondition enemy HeavyStunned; src/Modules/ConfigOptions.lua conditionEnemyHeavyStunned sets enemy HeavyStunned/Stunned/Immobilised.",
 		},
 		missingEvidence = {
-			"Monster Power-to-Glory accrual and a complete timed heavy-stun rotation are not simulated.",
 			"Moving-cast occupancy nuance and dual-wield/target positioning are not separately modeled beyond caller timing and PoB outputs.",
 		},
-		notes = "Fall delay and Glory requirement come from generated data; action start is caller-supplied and impact is delayed by the cited fall time.",
+		notes = "Fall delay, mana cost and Glory requirement/generation come from generated data; action start is caller-supplied, impact is delayed by the cited fall time, and conditional heavy-stun damage uses a separate PoB recalculation with conditionEnemyHeavyStunned=true.",
 	},
 	chariot = {
 		id = "chariot",
@@ -2493,10 +3542,10 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			"src/Data/Skills/other.lua: MountedChargePlayer levels have attackTime = 500 and cost ManaPerMinute = 432; skillTypes include Channel, Travel, Banner and CanGainGlory.",
 		},
 		missingEvidence = {
-			"Charge distance/collision, obstacle explosion, banner aura placement and travel time from movement speed are not simulated; callers supply action timings.",
-			"Monster Power-to-Glory accrual is not validated from PoB output; caller supplies starting Glory or explicit gains.",
+			"Charge distance/collision, obstacle explosion, banner aura placement and travel time from movement speed are not simulated; callers supply action timings and PoB output speed is used as the action rate.",
+			"Automatic Monster Power-to-Glory accrual from rarity is not inferred beyond the cited MonsterPower default/override and per-attack-hit constant.",
 		},
-		notes = "Minimum channel time, start animation, mana-per-minute cost and Glory requirement are cited; caller occupancy below the minimum channel time is rejected.",
+		notes = "Minimum channel time, start animation, mana-per-minute channel cost, attackTime, per-attack-hit Glory constant and Glory requirement are cited; caller occupancy below the minimum channel time is rejected and channel mana drains over the action window.",
 	},
 	squire = {
 		id = "squire",
@@ -2533,6 +3582,10 @@ local function groupMechanicInfo(build, groupIndex)
 		attackTimeSeconds = nil,
 		additionalAttackTimeSeconds = nil,
 		averageDamageMode = false,
+		storedUses = nil,
+		gloryPercentHeavyStun = 0,
+		gloryPercentAttackHit = 0,
+		gloryUniqueMonsterFinal = 0,
 		evidence = { },
 	}
 	if not group then
@@ -2607,8 +3660,11 @@ local function groupMechanicInfo(build, groupIndex)
 					if tonumber(levelTable.additionalAttackTime) then
 						info.additionalAttackTimeSeconds = tonumber(levelTable.additionalAttackTime)
 					end
-					if levelTable.cost and tonumber(levelTable.cost.ManaPerMinute) then
+					if tonumber(levelTable.cost and levelTable.cost.ManaPerMinute) then
 						info.manaPerMinute = tonumber(levelTable.cost.ManaPerMinute)
+					end
+					if tonumber(levelTable.storedUses) then
+						info.storedUses = m_max(info.storedUses or 0, tonumber(levelTable.storedUses))
 					end
 				end
 				if effect.castTime and tonumber(effect.castTime) then
@@ -2632,8 +3688,18 @@ local function groupMechanicInfo(build, groupIndex)
 								end
 								addMechanic("glory")
 								addEvidence("statSet constant active_skill_requires_X_glory=" .. tostring(value))
-							elseif (key == "active_skill_generates_mp_%_glory_per_heavy_stun" or key == "active_skill_generates_mp_%_glory_per_attack_hit") and value then
+							elseif key == "active_skill_generates_mp_%_glory_per_heavy_stun" and value then
+								info.gloryPercentHeavyStun = m_max(info.gloryPercentHeavyStun or 0, value)
 								addMechanic("glory")
+								addEvidence("statSet constant active_skill_generates_mp_%_glory_per_heavy_stun=" .. tostring(value))
+							elseif key == "active_skill_generates_mp_%_glory_per_attack_hit" and value then
+								info.gloryPercentAttackHit = m_max(info.gloryPercentAttackHit or 0, value)
+								addMechanic("glory")
+								addEvidence("statSet constant active_skill_generates_mp_%_glory_per_attack_hit=" .. tostring(value))
+							elseif key == "glory_generated_from_unique_monsters_+%_final" and value then
+								info.gloryUniqueMonsterFinal = value
+								addMechanic("glory")
+								addEvidence("statSet constant glory_generated_from_unique_monsters_+%_final=" .. tostring(value))
 							end
 						end
 					end
@@ -2765,16 +3831,31 @@ function Analysis.Encounter(build, request)
 		scenario = effectiveScenario
 		local outputCache = { }
 		local resourceOutput = averageCalcOutput(build, profile, { })
+		local callerResources = type(request.resources) == "table" and request.resources or { }
+		local resourceOverride = { }
+		local function overriddenResource(key, fallback)
+			local value = tonumber(callerResources[key])
+			if isFinite(value) and value >= 0 then
+				resourceOverride[key] = value
+				return value
+			end
+			return fallback
+		end
 		local resourcesStart = {
-			life = tonumber(resourceOutput.LifeUnreserved) or tonumber(resourceOutput.Life) or 0,
-			energyShield = tonumber(resourceOutput.EnergyShield) or 0,
-			mana = tonumber(resourceOutput.ManaUnreserved) or tonumber(resourceOutput.Mana) or 0,
+			life = overriddenResource("life", tonumber(resourceOutput.LifeUnreserved) or tonumber(resourceOutput.Life) or 0),
+			energyShield = overriddenResource("energyShield", tonumber(resourceOutput.EnergyShield) or 0),
+			mana = overriddenResource("mana", tonumber(resourceOutput.ManaUnreserved) or tonumber(resourceOutput.Mana) or 0),
 		}
 		local resourcesMax = {
-			life = resourcesStart.life,
-			energyShield = resourcesStart.energyShield,
-			mana = resourcesStart.mana,
+			life = tonumber(resourceOutput.Life) or resourcesStart.life,
+			energyShield = tonumber(resourceOutput.EnergyShield) or resourcesStart.energyShield,
+			mana = tonumber(resourceOutput.Mana) or resourcesStart.mana,
 		}
+		for key, maxValue in pairs({ life = "life", energyShield = "energyShield", mana = "mana" }) do
+			if resourcesStart[key] > resourcesMax[key] then
+				resourcesMax[key] = resourcesStart[key]
+			end
+		end
 		local resourceTotals = {
 			life = tonumber(resourceOutput.Life) or resourcesStart.life,
 			energyShield = tonumber(resourceOutput.EnergyShield) or resourcesStart.energyShield,
@@ -2792,9 +3873,27 @@ function Analysis.Encounter(build, request)
 		local averageGroups = { }
 		local boundaries = { 0, duration }
 		local groupMechanicCache = { }
-		local callerResources = type(request.resources) == "table" and request.resources or { }
 		local startingGlory = tonumber(request.initialGlory or request.glory or callerResources.glory) or 0
+		if not isFinite(startingGlory) or startingGlory < 0 then
+			error("encounter initialGlory must be a non-negative number", 0)
+		end
 		local maxGlory = tonumber(request.maxGlory or callerResources.maxGlory)
+		if maxGlory ~= nil and (not isFinite(maxGlory) or maxGlory < 0) then
+			error("encounter maxGlory must be a non-negative number", 0)
+		end
+		local explicitMonsterPower = tonumber(request.monsterPower or callerResources.monsterPower
+			or (type(enemy) == "table" and tonumber(enemy.monsterPower)))
+		if explicitMonsterPower ~= nil and (not isFinite(explicitMonsterPower) or explicitMonsterPower < 0) then
+			error("encounter monsterPower must be a non-negative number", 0)
+		end
+		local enemyRarity = nil
+		if type(enemy) == "table" and enemy.rarity ~= nil then
+			enemyRarity = tostring(enemy.rarity):lower()
+		elseif request.enemyRarity ~= nil then
+			enemyRarity = tostring(request.enemyRarity):lower()
+		end
+		local enemyStunOverride = tonumber(request.enemyStunDuration or request.stunDuration
+			or (type(request.assumptions) == "table" and request.assumptions.enemyStunDuration))
 		for index, raw in ipairs(rawActions) do
 			stopReason = Work.Poll()
 			if stopReason then break end
@@ -2876,6 +3975,53 @@ function Analysis.Encounter(build, request)
 			if raw.ignoreGloryRequirement == true then
 				requiresGlory = nil
 			end
+			local triggerEvent, triggerSpec, triggerDelay = nil, nil, 0
+			local rawTrigger = raw.trigger
+			if rawTrigger ~= nil then
+				if type(rawTrigger) == "table" then
+					triggerSpec = copyPlain(rawTrigger)
+					triggerEvent = rawTrigger.event or rawTrigger.kind or rawTrigger.on or rawTrigger.type or rawTrigger.triggeredBy
+					triggerDelay = tonumber(rawTrigger.delay or rawTrigger.after or rawTrigger.offset) or 0
+				elseif type(rawTrigger) == "string" then
+					triggerEvent = rawTrigger
+					triggerSpec = { event = rawTrigger }
+				end
+			end
+			if raw.triggeredBy ~= nil then
+				if triggerEvent == nil then
+					if type(raw.triggeredBy) == "table" then
+						triggerEvent = raw.triggeredBy.event or raw.triggeredBy.kind or raw.triggeredBy.on
+					else
+						triggerEvent = raw.triggeredBy
+					end
+				end
+				if triggerSpec == nil then
+					triggerSpec = type(raw.triggeredBy) == "table" and copyPlain(raw.triggeredBy) or { event = raw.triggeredBy }
+				end
+				if type(raw.triggeredBy) == "table" and triggerDelay == 0 then
+					triggerDelay = tonumber(raw.triggeredBy.delay or raw.triggeredBy.after or raw.triggeredBy.offset) or 0
+				end
+			end
+			local triggerKind
+			if triggerEvent ~= nil then
+				local text = tostring(type(triggerEvent) == "table" and (triggerEvent.event or triggerEvent.kind or triggerEvent.name)
+					or triggerEvent):lower()
+				if text:find("heavy", 1, true) or text:find("stun", 1, true) then
+					triggerKind = "heavy_stun"
+				end
+			end
+			local hasExplicitAt = raw.at ~= nil
+			local isAnchorDrop = mechanics.mechanics and mechanics.mechanics.anchor_drop
+			local autoTrigger = (not hasExplicitAt) and (triggerKind == "heavy_stun" or isAnchorDrop)
+			if autoTrigger and triggerKind == nil then
+				triggerKind = "heavy_stun"
+				triggerSpec = { event = "heavy_stun", inferredFrom = "Anchor Drop skill trigger" }
+			end
+			local triggerUnsupported = triggerEvent ~= nil and triggerKind == nil
+			local actionEnemyRarity = raw.enemyRarity ~= nil and tostring(raw.enemyRarity):lower()
+				or (triggerSpec and triggerSpec.enemyRarity and tostring(triggerSpec.enemyRarity):lower())
+				or enemyRarity
+			local storedUsesOverride = tonumber(raw.storedUses or raw.charges)
 			local action = {
 				index = index,
 				group = groupIndex,
@@ -2883,7 +4029,10 @@ function Analysis.Encounter(build, request)
 				mechanics = mechanics,
 				name = raw.name or raw.skill or ("skill " .. tostring(groupIndex)),
 				at = at,
+				hasExplicitAt = hasExplicitAt,
 				stop = stop,
+				rawDuration = raw.duration ~= nil and tonumber(raw.duration) or nil,
+				rawUntil = raw["until"] ~= nil and tonumber(raw["until"]) or nil,
 				damageStart = at + impactDelay,
 				impactDelay = impactDelay,
 				impactDelaySource = impactDelaySource,
@@ -2904,6 +4053,19 @@ function Analysis.Encounter(build, request)
 				gloryGained = tonumber(raw.gloryGained or raw.glory) or 0,
 				heavyStun = raw.heavyStun == true,
 				triggeredBy = raw.triggeredBy,
+				triggerSpec = triggerSpec,
+				triggerKind = triggerKind,
+				triggerUnsupported = triggerUnsupported,
+				triggerDelay = triggerDelay,
+				autoTrigger = autoTrigger,
+				enemyRarity = actionEnemyRarity,
+				enemyStunDuration = tonumber(raw.enemyStunDuration),
+				storedUses = storedUsesOverride or mechanics.storedUses,
+				storedUsesSource = storedUsesOverride and "caller-supplied storedUses/charges"
+					or (mechanics.storedUses and "skill data level storedUses" or nil),
+				gloryPercentHeavyStun = mechanics.gloryPercentHeavyStun or 0,
+				gloryPercentAttackHit = mechanics.gloryPercentAttackHit or 0,
+				gloryUniqueMonsterFinal = mechanics.gloryUniqueMonsterFinal or 0,
 				allowOverlap = raw.allowOverlap == true,
 			}
 			if action.hits and (stop - at) <= 0 then
@@ -2959,9 +4121,8 @@ function Analysis.Encounter(build, request)
 		if duration - times[#times] > 1e-9 then
 			t_insert(times, duration)
 		end
-		local function rampFactor(action, t)
-			local activeStart = action.damageStart or action.at
-			if t < activeStart or t > action.stop or action.stop <= activeStart then
+		local function rampFactorAt(action, activeStart, stop, t)
+			if t < activeStart or t > stop or stop <= activeStart then
 				return 0
 			end
 			if not action.rampSeconds or action.rampSeconds <= 0 then
@@ -2970,56 +4131,66 @@ function Analysis.Encounter(build, request)
 			local progress = m_min(1, m_max(0, (t - activeStart) / action.rampSeconds))
 			return action.rampFrom + (action.rampTo - action.rampFrom) * progress
 		end
-		local function rateFactor(action)
+		local function rateFactorFor(action, info)
 			local factor = 1
 			local cooldown = action.explicitCooldown or action.cooldownSeconds
 			if cooldown and cooldown > 0 then
-				local rate = action.info.hitSpeed
+				local rate = info and info.hitSpeed
 				if rate and rate > 0 then
 					factor = m_min(1, (1 / cooldown) / rate)
 				end
 			end
 			return factor
 		end
-		local function actionDpsAt(action, t)
-			local activeStart = action.damageStart or action.at
-			if action.ignored or t < activeStart or t > action.stop then
+		local function dpsRateAt(info, action, activeStart, stop, t)
+			if action.ignored or t < activeStart or t > stop then
 				return 0
 			end
-			local factor = rampFactor(action, t)
+			local factor = rampFactorAt(action, activeStart, stop, t)
 			if factor <= 0 then
 				return 0
 			end
 			local base
 			if action.hits then
-				local window = m_max(1e-9, action.stop - activeStart)
-				base = (action.hits * action.info.hitDamage * action.hitMultiplier) / window
+				local window = m_max(1e-9, stop - activeStart)
+				base = (action.hits * info.hitDamage * action.hitMultiplier) / window
 			else
-				base = action.info.dps
+				base = info.dps
 			end
-			return base * action.multiplier * factor * rateFactor(action)
+			return base * action.multiplier * factor * rateFactorFor(action, info)
 		end
-		local function actionCostRate(action, t)
-			local activeStart = action.damageStart or action.at
-			if action.ignored or t < activeStart or t > action.stop then
+		local function costRateAt(info, action, activeStart, stop, t)
+			if action.ignored or t < activeStart or t > stop then
 				return 0, 0
 			end
-			local factor = rampFactor(action, t)
+			local factor = rampFactorAt(action, activeStart, stop, t)
 			if factor <= 0 then
 				return 0, 0
 			end
-			local cooldownFactor = rateFactor(action)
+			local cooldownFactor = rateFactorFor(action, info)
 			local manaRate, lifeRate
 			if action.hits then
-				local window = m_max(1e-9, action.stop - activeStart)
-				manaRate = action.hits * action.info.manaCost * action.hitMultiplier / window
-				lifeRate = action.hits * action.info.lifeCost * action.hitMultiplier / window
+				local window = m_max(1e-9, stop - activeStart)
+				manaRate = action.hits * info.manaCost * action.hitMultiplier / window
+				lifeRate = action.hits * info.lifeCost * action.hitMultiplier / window
 			else
-				manaRate = action.info.manaPerSecond
-				lifeRate = action.info.lifePerSecond
+				manaRate = info.manaPerSecond
+				if action.mechanics and action.mechanics.manaPerMinute and action.mechanics.manaPerMinute > 0
+					and (not manaRate or manaRate <= 0) then
+					manaRate = action.mechanics.manaPerMinute / 60
+				end
+				lifeRate = info.lifePerSecond
 			end
 			return manaRate * action.multiplier * factor * cooldownFactor,
 				lifeRate * action.multiplier * factor * cooldownFactor
+		end
+		local function actionDpsAt(action, t)
+			local activeStart = action.damageStart or action.at
+			return dpsRateAt(action.info, action, activeStart, action.stop, t)
+		end
+		local function actionCostRate(action, t)
+			local activeStart = action.damageStart or action.at
+			return costRateAt(action.info, action, activeStart, action.stop, t)
 		end
 		-- Merge incoming hits at their times (sorted)
 		local hits = { }
@@ -3150,6 +4321,13 @@ function Analysis.Encounter(build, request)
 			}
 		end
 		local function addViolation(action, kind, message, details)
+			if action then
+				for _, existing in ipairs(violations) do
+					if existing.action == action.index and existing.kind == kind then
+						return existing
+					end
+				end
+			end
 			local entry = {
 				action = action and action.index or nil,
 				kind = kind,
@@ -3159,18 +4337,24 @@ function Analysis.Encounter(build, request)
 			t_insert(violations, entry)
 			if action and actionValidation[action.index] then
 				t_insert(actionValidation[action.index].violations, entry)
+				if actionValidation[action.index].failure == nil then
+					actionValidation[action.index].failure = kind
+				end
 				if kind == "occupancy_overlap" or kind == "occupancy_below_minimum_channel" then
 					actionValidation[action.index].occupancy = "violation"
-				elseif kind == "cooldown_spacing" or kind == "cooldown_uses" then
+				elseif kind == "cooldown_spacing" or kind == "cooldown_uses" or kind == "cooldown_charges" then
 					actionValidation[action.index].cooldown = "violation"
 				elseif kind == "insufficient_mana" or kind == "insufficient_life" or kind == "resource_shortfall" then
 					actionValidation[action.index].resources = "violation"
 				elseif kind == "insufficient_glory" then
 					actionValidation[action.index].glory = "violation"
-				elseif kind == "missing_heavy_stun_trigger" then
+				elseif kind == "missing_heavy_stun_trigger" or kind == "missing_enemy_rarity"
+					or kind == "enemy_rarity_not_rare_or_unique" or kind == "trigger_outside_duration"
+					or kind == "unsupported_trigger" then
 					actionValidation[action.index].dependent = "violation"
 				end
 			end
+			return entry
 		end
 		local function addAssumed(text)
 			for _, existing in ipairs(assumed) do
@@ -3191,28 +4375,30 @@ function Analysis.Encounter(build, request)
 		-- Occupancy and minimum channel validation.
 		for first = 1, #orderedActions do
 			local a = orderedActions[first]
-			if a.mechanics and a.mechanics.minChannelSeconds and a.occupancy then
-				if a.occupancy + 1e-9 < a.mechanics.minChannelSeconds then
-					addViolation(a, "occupancy_below_minimum_channel",
-						("action %d occupancy %.3fs is below the cited minimum channel time %.3fs"):format(
-							a.index, a.occupancy, a.mechanics.minChannelSeconds),
-						{ occupancy = a.occupancy, minimumChannelSeconds = a.mechanics.minChannelSeconds })
-				end
-			end
-			if (a.occupancy or 0) > 1e-9 then
-				for second = first + 1, #orderedActions do
-					local b = orderedActions[second]
-					if b.at >= a.at + a.occupancy - 1e-9 then
-						break
+			if not a.autoTrigger then
+				if a.mechanics and a.mechanics.minChannelSeconds and a.occupancy then
+					if a.occupancy + 1e-9 < a.mechanics.minChannelSeconds then
+						addViolation(a, "occupancy_below_minimum_channel",
+							("action %d occupancy %.3fs is below the cited minimum channel time %.3fs"):format(
+								a.index, a.occupancy, a.mechanics.minChannelSeconds),
+							{ occupancy = a.occupancy, minimumChannelSeconds = a.mechanics.minChannelSeconds })
 					end
-					if (b.occupancy or 0) > 1e-9 and not a.allowOverlap and not b.allowOverlap then
-						addViolation(a, "occupancy_overlap",
-							("action %d occupancy [%.3f, %.3f] overlaps action %d occupancy [%.3f, %.3f]"):format(
-								a.index, a.at, a.at + a.occupancy, b.index, b.at, b.at + b.occupancy),
-							{ otherAction = b.index, start = b.at, stop = b.at + b.occupancy })
-						addViolation(b, "occupancy_overlap",
-							("action %d occupancy overlaps action %d"):format(b.index, a.index),
-							{ otherAction = a.index })
+				end
+				if (a.occupancy or 0) > 1e-9 then
+					for second = first + 1, #orderedActions do
+						local b = orderedActions[second]
+						if b.at >= a.at + a.occupancy - 1e-9 then
+							break
+						end
+						if not b.autoTrigger and (b.occupancy or 0) > 1e-9 and not a.allowOverlap and not b.allowOverlap then
+							addViolation(a, "occupancy_overlap",
+								("action %d occupancy [%.3f, %.3f] overlaps action %d occupancy [%.3f, %.3f]"):format(
+									a.index, a.at, a.at + a.occupancy, b.index, b.at, b.at + b.occupancy),
+								{ otherAction = b.index, start = b.at, stop = b.at + b.occupancy })
+							addViolation(b, "occupancy_overlap",
+								("action %d occupancy overlaps action %d"):format(b.index, a.index),
+								{ otherAction = a.index })
+						end
 					end
 				end
 			end
@@ -3220,8 +4406,10 @@ function Analysis.Encounter(build, request)
 		-- Cooldown spacing and use count validation.
 		local byGroupActions = { }
 		for _, action in ipairs(orderedActions) do
-			byGroupActions[action.group] = byGroupActions[action.group] or { }
-			t_insert(byGroupActions[action.group], action)
+			if not action.autoTrigger then
+				byGroupActions[action.group] = byGroupActions[action.group] or { }
+				t_insert(byGroupActions[action.group], action)
+			end
 		end
 		for _, groupActions in pairs(byGroupActions) do
 			for index, action in ipairs(groupActions) do
@@ -3251,65 +4439,6 @@ function Analysis.Encounter(build, request)
 				end
 			end
 		end
-		local function resourceAtTime(t)
-			local best = nil
-			for _, point in ipairs(timeline) do
-				if point.time <= t + 1e-9 then
-					best = point
-				else
-					break
-				end
-			end
-			return best and best.resources or resourcesStart
-		end
-		-- Resource and Glory validation.
-		local gloryCurrent = startingGlory
-		local glorySpent = 0
-		local gloryGained = 0
-		for _, action in ipairs(orderedActions) do
-			local atResources = resourceAtTime(action.at)
-			local uses = action.uses or 1
-			local multiplier = math.abs(action.multiplier or 1)
-			local upfrontMana = (action.info.manaCost or 0) * uses * multiplier
-			local upfrontLife = (action.info.lifeCost or 0) * uses * multiplier
-			if upfrontMana > 0 and upfrontMana > (atResources.mana or 0) + 1e-6 then
-				addViolation(action, "insufficient_mana",
-					("action %d needs %.2f mana at t=%.3f but only %.2f is available"):format(
-						action.index, upfrontMana, action.at, atResources.mana or 0),
-					{ required = upfrontMana, available = atResources.mana or 0 })
-			end
-			if upfrontLife > 0 and upfrontLife > (atResources.life or 0) + 1e-6 then
-				addViolation(action, "insufficient_life",
-					("action %d needs %.2f life at t=%.3f but only %.2f is available"):format(
-						action.index, upfrontLife, action.at, atResources.life or 0),
-					{ required = upfrontLife, available = atResources.life or 0 })
-			end
-			if action.requiresGlory and action.requiresGlory > 0 then
-				if gloryCurrent + 1e-6 < action.requiresGlory then
-					addViolation(action, "insufficient_glory",
-						("action %d requires %.2f Glory at t=%.3f but only %.2f is available"):format(
-							action.index, action.requiresGlory, action.at, gloryCurrent),
-						{ required = action.requiresGlory, available = gloryCurrent, source = "statSet constant active_skill_requires_X_glory" })
-				else
-					gloryCurrent = gloryCurrent - action.requiresGlory
-					glorySpent = glorySpent + action.requiresGlory
-				end
-			end
-			if action.gloryGained and action.gloryGained > 0 then
-				addAssumed(("action %d gloryGained=%.2f is caller-supplied; automatic Monster Power/Glory accrual is not verified"):format(action.index, action.gloryGained))
-				gloryCurrent = gloryCurrent + action.gloryGained
-				gloryGained = gloryGained + action.gloryGained
-				if maxGlory then
-					gloryCurrent = m_min(maxGlory, gloryCurrent)
-				end
-			end
-		end
-		if resourceShortfall.mana > 1e-6 or resourceShortfall.life > 1e-6 then
-			addViolation(nil, "resource_shortfall",
-				("timeline resource spend exceeded available pools: mana shortfall %.2f, life shortfall %.2f"):format(
-					resourceShortfall.mana, resourceShortfall.life),
-				{ manaShortfall = resourceShortfall.mana, lifeShortfall = resourceShortfall.life })
-		end
 		-- Dependent mechanics: heavy-stun triggers, caller multipliers/ramp, companion presence.
 		local heavyStunEvents = { }
 		for _, action in ipairs(orderedActions) do
@@ -3329,7 +4458,7 @@ function Analysis.Encounter(build, request)
 			if action.cooldownSource and action.cooldownSource:find("caller", 1, true) then
 				addAssumed(("action %d cooldown=%.3fs is caller-supplied, not cited from skill data or PoB output"):format(action.index, action.cooldownSeconds or 0))
 			end
-			if mechanics.mechanics and mechanics.mechanics.anchor_drop then
+			if mechanics.mechanics and mechanics.mechanics.anchor_drop and not action.autoTrigger then
 				local triggered = action.triggeredBy ~= nil
 				if not triggered then
 					for _, event in ipairs(heavyStunEvents) do
@@ -3366,6 +4495,1059 @@ function Analysis.Encounter(build, request)
 				validated[#validated + 1] = ("action %d impact delayed %.3fs (%s)"):format(action.index, action.impactDelay, tostring(action.impactDelaySource))
 			end
 		end
+		-- --- executable evaluation -------------------------------------------------------------------
+		-- Supplied actions are resolved against cited timing/occupancy, cooldowns/charges, resource pools,
+		-- Glory constants, accumulated heavy-stun buildup and trigger dependencies; actions that cannot be
+		-- executed are excluded from executableTimeline/executableTotals while the approximate fields remain.
+		local heavyCache = { }
+		local heavyOutputsComputed = false
+		local function ensureHeavyOutputs()
+			if heavyOutputsComputed then return end
+			heavyOutputsComputed = true
+			local needed = false
+			for _, action in ipairs(actions) do
+				if action.heavyStun or (action.info.heavyStunBuildupAvg and action.info.heavyStunBuildupAvg > 0) then
+					needed = true
+					break
+				end
+			end
+			if not needed then return end
+			withSettings(build, resolveSettings(build, { config = { conditionEnemyHeavyStunned = true } }), function()
+				for _, action in ipairs(actions) do
+					if not heavyCache[action.group] then
+						heavyCache[action.group] = groupOutput(build, profile, action.group, heavyCache)
+					end
+				end
+			end)
+		end
+		local configInput = build.configTab.configSets[build.configTab.activeConfigSetId].input
+		local monsterPower, monsterPowerSource, monsterPowerAssumed
+		if explicitMonsterPower ~= nil then
+			monsterPower = explicitMonsterPower
+			monsterPowerSource = "caller-supplied monsterPower override"
+			monsterPowerAssumed = true
+		elseif settings.config and settings.config.monsterPower ~= nil then
+			monsterPower = tonumber(settings.config.monsterPower)
+			monsterPowerSource = "settings.config.monsterPower override"
+			monsterPowerAssumed = true
+		elseif tonumber(configInput.monsterPower) then
+			monsterPower = tonumber(configInput.monsterPower)
+			monsterPowerSource = "Configuration monsterPower option"
+			monsterPowerAssumed = true
+		else
+			monsterPower = 20
+			monsterPowerSource = "PoB default unique-enemy Monster Power 20 (src/Modules/ConfigOptions.lua monsterPower defaultPlaceholderState=20; src/Modules/CalcSetup.lua Base MonsterPower=20)"
+			monsterPowerAssumed = false
+		end
+		if not isFinite(monsterPower) or monsterPower < 0 then
+			error("encounter monsterPower must be a non-negative number", 0)
+		end
+		if enemyStunOverride ~= nil and (not isFinite(enemyStunOverride) or enemyStunOverride < 0) then
+			error("encounter enemyStunDuration must be a non-negative number", 0)
+		end
+		local simInputHits = { }
+		if type(hitList) == "table" then
+			for _, hit in ipairs(hitList) do
+				if type(hit) == "table" and isFinite(tonumber(hit.amount)) then
+					t_insert(simInputHits, { at = tonumber(hit.at) or 0, amount = tonumber(hit.amount) })
+				end
+			end
+		end
+		t_sort(simInputHits, function(a, b) return a.at < b.at end)
+		local recordsSorted = { }
+		for _, action in ipairs(actions) do
+			t_insert(recordsSorted, action.index)
+		end
+
+		local function simulate(failedInit, reasonsInit)
+			local failed = { }
+			for k, v in pairs(failedInit or { }) do failed[k] = v end
+			local failureReasons = { }
+			for k, v in pairs(reasonsInit or { }) do failureReasons[k] = v end
+			local failureDescriptors = { }
+			local localAssumptions = { }
+			local function addLocalAssumption(text)
+				for _, existing in ipairs(localAssumptions) do
+					if existing == text then return end
+				end
+				t_insert(localAssumptions, text)
+			end
+			local resources = { life = resourcesStart.life, mana = resourcesStart.mana, energyShield = resourcesStart.energyShield }
+			local resourcesStartSim = copyPlain(resources)
+			local lastDamageAt = -math.huge
+			local totalManaSpent, totalLifeSpent, totalEsRecharged = 0, 0, 0
+			local resourceShortfallSim = { mana = 0, life = 0 }
+			local totalDamage = 0
+			local perSkill = { }
+			local glory = startingGlory
+			local glorySpent, gloryGained = 0, 0
+			local glorySources = { }
+			local gloryEvents = { }
+			local initiativeBuildup = 0
+			local heavyUntil = nil
+			local localHeavyEvents = { }
+			local localHeavyWindows = { }
+			local localTriggerEvents = { }
+			local localTimeline = { }
+			local active = { }
+			local records = { }
+			local groupStates = { }
+			local hitIndex = 1
+			local overloadedTimelinePoints = 0
+			local execStep = tonumber(request.executionStep or request.step)
+			if not execStep or execStep <= 0 then execStep = m_min(0.1, duration / 20) end
+			local execMaxSegments = tonumber(request.maxSegments) or 100
+			if execMaxSegments < 1 then execMaxSegments = 1 end
+			if duration / execStep > execMaxSegments then execStep = duration / execMaxSegments end
+			local nextGrid = execStep
+			local continuousBuildupCause = nil
+			local function failRecord(rec, at, kind, message, details, silent)
+				if rec.status == "failed" then return end
+				rec.status = "failed"
+				rec.failure = kind
+				rec.failureMessage = message
+				rec.failureAt = at
+				failed[rec.index] = kind
+				failureReasons[rec.index] = kind
+				if not silent then
+					t_insert(failureDescriptors, { action = rec.action, kind = kind, message = message, details = details or { } })
+				end
+			end
+			local function actionStopAt(action, start)
+				local stopVal
+				if action.rawDuration ~= nil then
+					stopVal = start + (tonumber(action.rawDuration) or 0)
+				elseif action.rawUntil ~= nil then
+					stopVal = tonumber(action.rawUntil)
+				else
+					stopVal = duration
+				end
+				return m_min(duration, m_max(start, stopVal))
+			end
+			local function updateCharges(t)
+				for _, state in pairs(groupStates) do
+					if state.nextRechargeAt and state.charges < state.maxCharges then
+						while state.charges < state.maxCharges and state.nextRechargeAt <= t + 1e-9 do
+							state.charges = state.charges + 1
+							state.nextRechargeAt = state.nextRechargeAt + state.cooldown
+						end
+						if state.charges >= state.maxCharges then
+							state.nextRechargeAt = nil
+						end
+					end
+				end
+			end
+			local function rarityFilter(rec)
+				local rarity = rec.action.enemyRarity or enemyRarity
+				if rarity == nil then return nil end
+				return tostring(rarity):lower()
+			end
+			local function gloryGenerationMultiplier(rec)
+				local mult = 1
+				local uniqueFinal = rec.action.gloryUniqueMonsterFinal or 0
+				if uniqueFinal ~= 0 then
+					local rarity = rarityFilter(rec)
+					if rarity == "unique" then
+						mult = mult * (1 + uniqueFinal / 100)
+					elseif rarity == nil then
+						addLocalAssumption("Glory generation for unique-monster final modifier is unapplied when enemy rarity is unspecified (action " .. tostring(rec.index) .. ").")
+					end
+				end
+				return mult
+			end
+			local function addGlory(rec, amount, at, sourceName, percent, extra)
+				if not amount or amount <= 0 then return 0 end
+				local before = glory
+				glory = glory + amount
+				if maxGlory then glory = m_min(maxGlory, glory) end
+				local gained = m_max(0, glory - before)
+				if gained > 0 then
+					gloryGained = gloryGained + gained
+					rec.generatedGlory = (rec.generatedGlory or 0) + gained
+					local key = tostring(rec.index) .. ":" .. tostring(sourceName)
+					local row = glorySources[key]
+					if not row then
+						row = { action = rec.index, source = sourceName, percent = percent, monsterPower = monsterPower, monsterPowerSource = monsterPowerSource }
+						glorySources[key] = row
+						t_insert(gloryEvents, {
+							at = at, kind = "glory", action = rec.index,
+							source = sourceName, percent = percent, monsterPower = monsterPower,
+							amount = gained, total = glory,
+						})
+					else
+						row.amount = (row.amount or 0) + gained
+						row.events = (row.events or 0) + 1
+					end
+					row.amount = (row.amount or 0) + gained
+					row.events = (row.events or 0) + 1
+					if extra then row.detail = extra end
+				end
+				return gained
+			end
+			local schedulePendingHeavyTriggers
+			local function triggerHeavyStun(at, rec, source, buildupValue)
+				initiativeBuildup = 0
+				ensureHeavyOutputs()
+				local durationValue, durationSource
+				if enemyStunOverride ~= nil then
+					durationValue = enemyStunOverride
+					durationSource = "caller-supplied enemyStunDuration override"
+				elseif rec and rec.action.enemyStunDuration ~= nil and rec.action.enemyStunDuration >= 0 then
+					durationValue = rec.action.enemyStunDuration
+					durationSource = "caller-supplied action.enemyStunDuration override"
+				else
+					durationValue = (rec and rec.action.info.enemyStunDuration) or 0
+					durationSource = "PoB output EnemyStunDuration"
+					if (not durationValue or durationValue <= 0) and rec and heavyCache[rec.action.group] then
+						durationValue = heavyCache[rec.action.group].enemyStunDuration or 0
+						durationSource = "PoB output EnemyStunDuration (heavy-stunned recalculation)"
+					end
+				end
+				if durationSource:find("caller", 1, true) then
+					addLocalAssumption(("Heavy-stun window duration %.3fs for action %s uses %s"):format(durationValue, tostring(rec and rec.index or "?"), durationSource))
+				end
+				local event = {
+					at = at,
+					kind = "heavy_stun",
+					action = rec and rec.index or nil,
+					actionName = rec and rec.action.name or nil,
+					source = source,
+					buildup = buildupValue or 100,
+					duration = durationValue,
+					durationSource = durationSource,
+					stop = at + durationValue,
+					enemyRarity = rec and (rec.action.enemyRarity or enemyRarity) or enemyRarity,
+				}
+				t_insert(localHeavyEvents, event)
+				t_insert(localTriggerEvents, event)
+				if durationValue > 0 then
+					local untilAt = at + durationValue
+					if not heavyUntil or untilAt > heavyUntil then heavyUntil = untilAt end
+					t_insert(localHeavyWindows, { start = at, stop = heavyUntil, action = event.action })
+				end
+				if rec then
+					rec.heavyStunEvents = (rec.heavyStunEvents or 0) + 1
+					local pct = rec.action.gloryPercentHeavyStun or 0
+					if pct > 0 then
+						local amount = (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
+						addGlory(rec, amount, at, "active_skill_generates_mp_%_glory_per_heavy_stun", pct,
+							"generates " .. tostring(pct) .. "% of Monster Power per Heavy Stun")
+					end
+				end
+				schedulePendingHeavyTriggers(at)
+			end
+			schedulePendingHeavyTriggers = function(eventAt)
+				for _, rec in ipairs(records) do
+					if rec.status == "pending" and rec.action.autoTrigger and not rec.triggerConsumed
+						and rec.action.triggerKind == "heavy_stun" then
+						rec.triggerConsumed = true
+						local a = rec.action
+						local requiresRareUnique = (a.mechanics and a.mechanics.mechanics and a.mechanics.mechanics.anchor_drop)
+							or (a.triggerSpec and (a.triggerSpec.requiresRareOrUnique or a.triggerSpec.enemyRarity ~= nil)) or false
+						local rarity = rarityFilter(rec)
+						local failedTrigger = false
+						if requiresRareUnique then
+							if rarity == nil then
+								failRecord(rec, eventAt, "missing_enemy_rarity",
+									("action %d requires a Rare or Unique heavy-stun target but enemy rarity was not supplied"):format(rec.index),
+									{ required = { "rare", "unique" }, missing = "request.enemy.rarity / enemyRarity" })
+								failedTrigger = true
+							elseif rarity ~= "rare" and rarity ~= "unique" then
+								failRecord(rec, eventAt, "enemy_rarity_not_rare_or_unique",
+									("action %d triggers only on Rare or Unique enemies but enemy rarity is %s"):format(rec.index, tostring(rarity)),
+									{ required = { "rare", "unique" }, actual = rarity })
+								failedTrigger = true
+							end
+						end
+						if not failedTrigger then
+							local delay = a.triggerDelay or 0
+							local scheduledStart = eventAt + delay
+							if scheduledStart > duration + 1e-9 then
+								failRecord(rec, eventAt, "trigger_outside_duration",
+									("action %d trigger at %.3fs plus delay %.3fs falls outside duration %.3fs"):format(rec.index, eventAt, delay, duration),
+									{ triggerAt = eventAt, delay = delay, duration = duration })
+							else
+								rec.queuedStart = scheduledStart
+								rec.triggerEventAt = eventAt
+								t_insert(localTriggerEvents, {
+									at = eventAt, kind = "action_trigger", action = rec.index, actionName = a.name,
+									triggeredBy = "heavy_stun", scheduledStart = scheduledStart, enemyRarity = rarity,
+									source = "request-supplied trigger scheduled on qualifying heavy-stun event",
+								})
+							end
+						end
+					end
+				end
+			end
+			local function startRecord(rec, t)
+				local action = rec.action
+				rec.queuedStart = nil
+				local start = t
+				if action.triggerUnsupported and not action.hasExplicitAt then
+					failRecord(rec, start, "unsupported_trigger",
+						("action %d uses unsupported trigger '%s' without an explicit at time"):format(
+							rec.index, tostring(action.triggeredBy or (action.triggerSpec and action.triggerSpec.event) or "")),
+						{ supportedTriggers = { "heavy_stun" }, hint = "supply at to treat the trigger time as caller timing" })
+					return
+				end
+				local stop = actionStopAt(action, start)
+				if stop <= start + 1e-9 then
+					failRecord(rec, start, "empty_window", ("action %d has no positive executable window at t=%.3f"):format(rec.index, start), { start = start, stop = stop }, true)
+					return
+				end
+				local uses = action.uses or 1
+				local multiplier = m_abs(action.multiplier or 1)
+				local upfrontMana = (action.info.manaCost or 0) * uses * multiplier
+				local upfrontLife = (action.info.lifeCost or 0) * uses * multiplier
+				if upfrontMana > 0 and upfrontMana > resources.mana + 1e-6 then
+					failRecord(rec, start, "insufficient_mana",
+						("action %d needs %.2f mana at t=%.3f but only %.2f is available"):format(
+							rec.index, upfrontMana, start, resources.mana),
+						{ required = upfrontMana, available = resources.mana })
+					return
+				end
+				if upfrontLife > 0 and upfrontLife > resources.life + 1e-6 then
+					failRecord(rec, start, "insufficient_life",
+						("action %d needs %.2f life at t=%.3f but only %.2f is available"):format(
+							rec.index, upfrontLife, start, resources.life),
+						{ required = upfrontLife, available = resources.life })
+					return
+				end
+				local overlap = false
+				if not action.autoTrigger then
+					for _, other in ipairs(active) do
+						if (action.occupancy or 0) > 1e-9 and other.occupancyStop and other.occupancyStop > start + 1e-9
+							and (other.action.occupancy or 0) > 1e-9 and not action.allowOverlap and not other.action.allowOverlap then
+							overlap = other
+							break
+						end
+					end
+				end
+				if overlap then
+					failRecord(rec, start, "occupancy_overlap",
+						("action %d occupancy [%.3f, %.3f] overlaps action %d occupancy [%.3f, %.3f]"):format(
+							rec.index, start, start + (action.occupancy or 0), overlap.index, overlap.start, overlap.start + (overlap.action.occupancy or 0)),
+						{ otherAction = overlap.index, start = start, occupancy = action.occupancy or 0 })
+					return
+				end
+				local cooldown = action.explicitCooldown or action.cooldownSeconds
+				if cooldown and cooldown > 0 then
+					if action.uses and action.uses > 0 then
+						local window = m_max(0, stop - start)
+						local allowed = m_floor(window / cooldown + 1e-9) + 1
+						if action.uses > allowed then
+							failRecord(rec, start, "cooldown_uses",
+								("action %d requests %d uses in %.3fs but a %.3fs cooldown allows at most %d"):format(
+									rec.index, action.uses, window, cooldown, allowed),
+								{ uses = action.uses, allowed = allowed, cooldown = cooldown, window = window })
+							return
+						end
+					end
+					local gs = groupStates[action.group]
+					if not gs then
+						local maxCharges = action.storedUses and m_max(1, m_floor(action.storedUses)) or 1
+						gs = { cooldown = cooldown, maxCharges = maxCharges, charges = maxCharges, nextRechargeAt = nil }
+						groupStates[action.group] = gs
+					else
+						gs.cooldown = m_max(gs.cooldown or 0, cooldown)
+					end
+					updateCharges(start)
+					if gs.charges <= 0 then
+						local kind = gs.maxCharges > 1 and "cooldown_charges" or "cooldown_spacing"
+						failRecord(rec, start, kind,
+							("action %d has no cooldown charge at t=%.3f (cooldown %.3fs, storedUses %d)"):format(
+								rec.index, start, cooldown, gs.maxCharges),
+							{ cooldown = cooldown, maxCharges = gs.maxCharges, nextRechargeAt = gs.nextRechargeAt })
+						return
+					end
+					gs.charges = gs.charges - 1
+					if gs.charges < gs.maxCharges and not gs.nextRechargeAt then
+						gs.nextRechargeAt = start + cooldown
+					end
+					rec.chargesRemaining = gs.charges
+				end
+				if action.mechanics and action.mechanics.minChannelSeconds and (action.occupancy or 0) + 1e-9 < action.mechanics.minChannelSeconds then
+					failRecord(rec, start, "occupancy_below_minimum_channel",
+						("action %d occupancy %.3fs is below the cited minimum channel time %.3fs"):format(
+							rec.index, action.occupancy or 0, action.mechanics.minChannelSeconds),
+						{ occupancy = action.occupancy or 0, minimumChannelSeconds = action.mechanics.minChannelSeconds })
+					return
+				end
+				if action.autoTrigger then
+					addLocalAssumption(("triggered action %d starts on its trigger event; manual occupancy overlap is not blocking the triggered skill"):format(rec.index))
+				end
+				if action.mechanics and action.mechanics.anchor_drop and not action.autoTrigger and not action.triggerKind then
+					local hasEvent = false
+					for _, event in ipairs(localHeavyEvents) do
+						if event.at <= start + 1e-9 then hasEvent = true break end
+					end
+					if not hasEvent then
+						failRecord(rec, start, "missing_heavy_stun_trigger",
+							("action %d uses Anchor Drop without a cited trigger: a Heavy Stun on a Rare/Unique enemy must be supplied before it"):format(rec.index),
+							{ missingEvidence = "Item/skill trigger: 'Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies' (src/Data/Uniques/mace.lua, src/Data/Skills/act_str.lua)" })
+						return
+					end
+				end
+				if action.requiresGlory and action.requiresGlory > 0 then
+					if glory + 1e-6 < action.requiresGlory then
+						failRecord(rec, start, "insufficient_glory",
+							("action %d requires %.2f Glory at t=%.3f but only %.2f is available"):format(
+								rec.index, action.requiresGlory, start, glory),
+							{ required = action.requiresGlory, available = glory, source = "statSet constant active_skill_requires_X_glory" })
+						return
+					end
+					glory = glory - action.requiresGlory
+					glorySpent = glorySpent + action.requiresGlory
+				end
+				if action.gloryGained and action.gloryGained > 0 then
+					addLocalAssumption(("action %d gloryGained=%.2f is caller-supplied"):format(rec.index, action.gloryGained))
+					addGlory(rec, action.gloryGained, start, "caller-supplied gloryGained", nil)
+				end
+				rec.status = "active"
+				rec.start = start
+				rec.stop = stop
+				rec.damageStart = start + (action.impactDelay or 0)
+				rec.occupancyStop = start + (action.occupancy or 0)
+				rec.damage = 0
+				rec.manaSpent = 0
+				rec.lifeSpent = 0
+				rec.generatedGlory = rec.generatedGlory or 0
+				rec.discreteHits = nil
+				rec.nextHit = 1
+				local hitCount = action.hits
+				if hitCount and hitCount > 0 then
+					local hitsList = { }
+					local count = m_floor(hitCount)
+					if count > 200 then
+						addLocalAssumption(("action %d has %d discrete hits; executable timeline records hit-driven events with a capped detail list"):format(rec.index, count))
+						count = 200
+					end
+					local window = m_max(0, rec.stop - rec.damageStart)
+					for hitNumber = 1, count do
+						local hitTime
+						if count == 1 then
+							hitTime = rec.damageStart
+						else
+							hitTime = rec.damageStart + (hitNumber - 1) / (count - 1) * window
+						end
+						hitTime = m_min(rec.stop, m_max(rec.damageStart, hitTime))
+						t_insert(hitsList, hitTime)
+					end
+					rec.discreteHits = hitsList
+				end
+				if action.cooldownSource and action.cooldownSource:find("caller", 1, true) then
+					addLocalAssumption(("action %d cooldown=%.3fs is caller-supplied timing"):format(rec.index, cooldown or 0))
+				end
+				if action.storedUsesSource and action.storedUsesSource:find("caller", 1, true) then
+					addLocalAssumption(("action %d storedUses=%s is caller-supplied"):format(rec.index, tostring(action.storedUses)))
+				end
+				if action.triggeredBy ~= nil and action.hasExplicitAt and not action.autoTrigger then
+					addLocalAssumption(("action %d trigger '%s' is caller-supplied at explicit start t=%.3f; enemy rarity and trigger event ordering are assumed"):format(
+						rec.index, tostring(action.triggeredBy), start))
+				end
+				t_insert(active, rec)
+				if action.heavyStun then
+					triggerHeavyStun(start, rec, "caller-supplied heavyStun=true", 100)
+				end
+			end
+			local function processDiscreteHit(rec, hitTime, eventTime)
+				local action = rec.action
+				local buildupPerHit = action.info.heavyStunBuildupAvg or 0
+				if buildupPerHit > 0 then
+					initiativeBuildup = initiativeBuildup + buildupPerHit * (action.hitMultiplier or 1)
+					if initiativeBuildup >= 100 - 1e-6 then
+						triggerHeavyStun(hitTime, rec, "PoB HeavyStunBuildupAvg per hit", initiativeBuildup)
+					end
+				end
+				local pct = action.gloryPercentAttackHit or 0
+				if pct > 0 then
+					local amount = (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
+					addGlory(rec, amount, hitTime, "active_skill_generates_mp_%_glory_per_attack_hit", pct,
+						"generates " .. tostring(pct) .. "% of Monster Power per Attack Hit")
+				end
+			end
+			-- initialize records
+			for _, action in ipairs(actions) do
+				local rec = { action = action, index = action.index, status = "pending", generatedGlory = 0 }
+				if failed[action.index] then
+					rec.status = "failed"
+					rec.failure = failureReasons[action.index] or failed[action.index]
+				elseif action.ignored then
+					rec.status = "failed"
+					rec.failure = "empty_window"
+				elseif action.autoTrigger then
+					rec.status = "pending"
+				else
+					rec.queuedStart = action.hasExplicitAt and action.at or 0
+				end
+				records[action.index] = rec
+			end
+			local function pushPoint(t, intervalDps, activeRows)
+				local heavyActive = heavyUntil ~= nil and heavyUntil > t + 1e-9
+				t_insert(localTimeline, {
+					time = t,
+					dps = intervalDps,
+					actions = jsonArray(activeRows),
+					resources = { life = resources.life, energyShield = resources.energyShield, mana = resources.mana },
+					manaSpent = totalManaSpent,
+					lifeSpent = totalLifeSpent,
+					damage = totalDamage,
+					glory = glory,
+					heavyStunned = heavyActive,
+					heavyStunBuildup = initiativeBuildup,
+				})
+			end
+			local function finalizePending(at)
+				for _, index in ipairs(recordsSorted) do
+					local rec = records[index]
+					if rec.status == "pending" then
+						if rec.action.autoTrigger and not rec.triggerConsumed then
+							failRecord(rec, at, "missing_heavy_stun_trigger",
+								("action %d is scheduled on a Heavy Stun trigger but no qualifying heavy-stun event occurred"):format(rec.index),
+								{ missingEvidence = "triggering heavy stun was not supplied and was not reached by accumulated HeavyStunBuildupAvg" })
+						elseif rec.queuedStart and rec.queuedStart > duration + 1e-9 then
+							failRecord(rec, at, "trigger_outside_duration",
+								("action %d scheduled start %.3fs is outside duration %.3fs"):format(rec.index, rec.queuedStart, duration),
+								{ scheduledStart = rec.queuedStart, duration = duration })
+						end
+					end
+				end
+				for i = #active, 1, -1 do
+					local rec = active[i]
+					if rec.status == "active" then rec.status = "executed" end
+					t_remove(active, i)
+				end
+			end
+			local t = 0
+			local function processEventsAt(at)
+				local changed = true
+				local guard = 0
+				while changed and guard < 500 do
+					guard = guard + 1
+					changed = false
+					updateCharges(at)
+					for _, index in ipairs(recordsSorted) do
+						local rec = records[index]
+						if rec.status == "pending" and rec.queuedStart and rec.queuedStart <= at + 1e-9 then
+							startRecord(rec, at)
+							changed = true
+						end
+					end
+					for _, rec in ipairs(active) do
+						if rec.discreteHits then
+							while rec.nextHit <= #rec.discreteHits and rec.discreteHits[rec.nextHit] <= at + 1e-9 do
+								local hitTime = rec.discreteHits[rec.nextHit]
+								rec.nextHit = rec.nextHit + 1
+								processDiscreteHit(rec, hitTime, at)
+								changed = true
+							end
+						end
+					end
+					if initiativeBuildup >= 100 - 1e-6 then
+						local cause = continuousBuildupCause
+						if not cause and #active > 0 then
+							for _, rec in ipairs(active) do
+								if rec.action.info.heavyStunBuildupAvg and rec.action.info.heavyStunBuildupAvg > 0 then
+									cause = rec
+									break
+								end
+							end
+						end
+						if cause then
+							triggerHeavyStun(at, cause, "PoB HeavyStunBuildupAvg accumulation", initiativeBuildup)
+							changed = true
+						else
+							initiativeBuildup = 0
+						end
+					end
+					for index = #active, 1, -1 do
+						local rec = active[index]
+						if rec.stop <= at + 1e-9 then
+							if rec.status == "active" then rec.status = "executed" end
+							t_remove(active, index)
+							changed = true
+						end
+					end
+					if heavyUntil and heavyUntil <= at + 1e-9 then
+						heavyUntil = nil
+						t_insert(localTriggerEvents, { at = at, kind = "heavy_stun_end", source = "heavy-stun window expiry" })
+						changed = true
+					end
+				end
+			end
+			local midFailure = nil
+			while t < duration - 1e-9 and not stopReason do
+				stopReason = Work.Poll()
+				if stopReason then break end
+				-- incoming hits at this time
+				while hitIndex <= #simInputHits and simInputHits[hitIndex].at <= t + 1e-9 do
+					local hit = simInputHits[hitIndex]
+					local remaining = hit.amount
+					if remaining > 0 and resources.energyShield > 0 then
+						local absorb = m_min(resources.energyShield, remaining)
+						resources.energyShield = m_max(0, resources.energyShield - absorb)
+						remaining = remaining - absorb
+					end
+					if remaining > 0 then
+						resources.life = m_max(0, resources.life - remaining)
+					end
+					if hit.amount > 0 then lastDamageAt = hit.at end
+					hitIndex = hitIndex + 1
+				end
+				processEventsAt(t)
+				if stopReason then break end
+				-- Determine next boundary.
+				local nextT = duration
+				local function consider(value)
+					if value and value > t + 1e-9 and value < nextT then nextT = value end
+				end
+				for _, rec in ipairs(active) do
+					consider(rec.stop)
+					if rec.damageStart and rec.damageStart > t + 1e-9 then consider(rec.damageStart) end
+					if rec.discreteHits and rec.nextHit <= #rec.discreteHits then
+						consider(rec.discreteHits[rec.nextHit])
+					end
+				end
+				for _, index in ipairs(recordsSorted) do
+					local rec = records[index]
+					if rec.status == "pending" and rec.queuedStart then consider(rec.queuedStart) end
+				end
+				if heavyUntil then consider(heavyUntil) end
+				if hitIndex <= #simInputHits then consider(simInputHits[hitIndex].at) end
+				for _, gs in pairs(groupStates) do
+					if gs.charges and gs.charges < gs.maxCharges and gs.nextRechargeAt then consider(gs.nextRechargeAt) end
+				end
+				consider(nextGrid)
+				consider(duration)
+				local continuousRate = 0
+				local continuousCause = nil
+				for _, rec in ipairs(active) do
+					local action = rec.action
+					if not action.hits and rec.damageStart <= t + 1e-9 and rec.stop > t + 1e-9 then
+						local info = action.info
+						local hitRate = info.hitSpeed or info.speed or 0
+						local buildAvg = info.heavyStunBuildupAvg or 0
+						local rate = hitRate * buildAvg
+						if rate > 0 then
+							continuousRate = continuousRate + rate
+							if not continuousCause or rate > (continuousCause.buildRate or 0) then
+								continuousCause = rec
+								continuousCause.buildRate = rate
+							end
+						end
+					end
+				end
+				continuousBuildupCause = continuousCause
+				if continuousRate > 0 and initiativeBuildup < 100 - 1e-6 then
+					consider(t + (100 - initiativeBuildup) / continuousRate)
+				end
+				if nextT <= t + 1e-9 then nextT = duration end
+				local dt = nextT - t
+				if dt <= 1e-9 then break end
+				local mid = (t + nextT) / 2
+				local heavyActive = heavyUntil ~= nil and heavyUntil > mid + 1e-9
+				if heavyActive then ensureHeavyOutputs() end
+				local intervalDps = 0
+				local totalManaRate, totalLifeRate = 0, 0
+				local rateRows = { }
+				for _, rec in ipairs(active) do
+					local action = rec.action
+					local info = action.info
+					if heavyActive then
+						info = heavyCache[action.group] or info
+					end
+					local recDps = dpsRateAt(info, action, rec.damageStart, rec.stop, mid)
+					local manaRate, lifeRate = costRateAt(info, action, rec.damageStart, rec.stop, mid)
+					local gloryRate = 0
+					local pct = action.gloryPercentAttackHit or 0
+					if pct > 0 and rec.damageStart <= mid and mid <= rec.stop then
+						local hitRate = info.hitSpeed or info.speed or 0
+						gloryRate = hitRate * (pct / 100) * monsterPower * gloryGenerationMultiplier(rec)
+					end
+					if recDps > 0 or manaRate > 0 or lifeRate > 0 or gloryRate > 0 then
+						intervalDps = intervalDps + recDps
+						totalManaRate = totalManaRate + manaRate
+						totalLifeRate = totalLifeRate + lifeRate
+						t_insert(rateRows, {
+							rec = rec, dps = recDps, manaRate = manaRate, lifeRate = lifeRate, gloryRate = gloryRate,
+							state = heavyActive and "heavy_stunned" or "normal",
+						})
+					end
+				end
+				local activeRows = { }
+				for _, row in ipairs(rateRows) do
+					if row.dps > 0 then
+						t_insert(activeRows, {
+							action = row.rec.index, name = row.rec.action.name, group = row.rec.action.group,
+							dps = row.dps, state = row.state,
+						})
+					end
+				end
+				pushPoint(t, intervalDps, activeRows)
+				-- Resource integration; a shortfall identifies the active action to exclude and retry.
+				local rawMana = resources.mana + (regen.mana - totalManaRate) * dt
+				local rawLife = resources.life + (regen.life - totalLifeRate) * dt
+				if rawMana < -1e-6 or rawLife < -1e-6 then
+					local failingResource = rawMana < -1e-6 and "mana" or "life"
+					local candidate = nil
+					for _, row in ipairs(rateRows) do
+						local rate = failingResource == "mana" and row.manaRate or row.lifeRate
+						if rate and rate > 1e-9 then
+							if not candidate or rate > candidate.rate or (rate == candidate.rate and row.rec.start > candidate.rec.start) then
+								candidate = { rec = row.rec, rate = rate }
+							end
+						end
+					end
+					if candidate then
+						midFailure = {
+							action = candidate.rec.action,
+							kind = failingResource == "mana" and "insufficient_mana" or "insufficient_life",
+							message = ("action %d exhausts %s at t=%.3f (projected %.2f available, spend rate %.2f/s over %.3fs)"):format(
+								candidate.rec.index, failingResource, t, resources[failingResource], candidate.rate, dt),
+							details = { resource = failingResource, at = t, projected = rawMana < rawLife and rawMana or rawLife, spendRate = candidate.rate, available = resources[failingResource] },
+						}
+						return {
+							midFailure = midFailure,
+							records = records,
+							failureDescriptors = failureDescriptors,
+							assumptions = localAssumptions,
+						}
+					end
+				end
+				local anyShortfall = false
+				if rawMana < 0 then resourceShortfallSim.mana = resourceShortfallSim.mana + (-rawMana); anyShortfall = true end
+				if rawLife < 0 then resourceShortfallSim.life = resourceShortfallSim.life + (-rawLife); anyShortfall = true end
+				resources.mana = m_min(resourcesMax.mana, m_max(0, rawMana))
+				resources.life = m_min(resourcesMax.life, m_max(0, rawLife))
+				if esRechargeEnabled then
+					local delayEnd = lastDamageAt == -math.huge and -math.huge or (lastDamageAt + esRechargeDelay)
+					local startAt = m_max(t, delayEnd)
+					if startAt < nextT - 1e-9 then
+						local beforeEs = resources.energyShield
+						resources.energyShield = m_min(resourcesMax.energyShield, resources.energyShield + esRechargeRate * (nextT - startAt))
+						totalEsRecharged = totalEsRecharged + m_max(0, resources.energyShield - beforeEs)
+					end
+				end
+				totalManaSpent = totalManaSpent + totalManaRate * dt
+				totalLifeSpent = totalLifeSpent + totalLifeRate * dt
+				local intervalDamage = intervalDps * dt
+				totalDamage = totalDamage + intervalDamage
+				for _, row in ipairs(rateRows) do
+					local rec = row.rec
+					rec.damage = (rec.damage or 0) + row.dps * dt
+					rec.manaSpent = (rec.manaSpent or 0) + row.manaRate * dt
+					rec.lifeSpent = (rec.lifeSpent or 0) + row.lifeRate * dt
+					if row.dps > 0 then
+						perSkill[rec.action.name] = (perSkill[rec.action.name] or 0) + row.dps * dt
+					end
+					if row.gloryRate > 0 then
+						addGlory(rec, row.gloryRate * dt, t, "active_skill_generates_mp_%_glory_per_attack_hit",
+							rec.action.gloryPercentAttackHit)
+					end
+				end
+				if continuousRate > 0 then
+					initiativeBuildup = initiativeBuildup + continuousRate * dt
+					if initiativeBuildup > 100 then initiativeBuildup = 100 end
+				end
+				while nextGrid <= t + 1e-9 do nextGrid = nextGrid + execStep end
+				t = nextT
+				if t >= duration - 1e-9 then break end
+			end
+			finalizePending(duration)
+			-- Ensure a final timeline point at duration.
+			local heavyActiveEnd = heavyUntil ~= nil and heavyUntil > duration + 1e-9
+			t_insert(localTimeline, {
+				time = duration,
+				dps = 0,
+				actions = jsonArray({ }),
+				resources = { life = resources.life, energyShield = resources.energyShield, mana = resources.mana },
+				manaSpent = totalManaSpent,
+				lifeSpent = totalLifeSpent,
+				damage = totalDamage,
+				glory = glory,
+				heavyStunned = heavyActiveEnd,
+				heavyStunBuildup = initiativeBuildup,
+			})
+			return {
+				records = records,
+				failed = failed,
+				failureReasons = failureReasons,
+				failureDescriptors = failureDescriptors,
+				assumptions = localAssumptions,
+				timeline = localTimeline,
+				totalDamage = totalDamage,
+				totalManaSpent = totalManaSpent,
+				totalLifeSpent = totalLifeSpent,
+				totalEsRecharged = totalEsRecharged,
+				perSkill = perSkill,
+				resourcesStart = resourcesStartSim,
+				resourcesEnd = resources,
+				resourceShortfall = resourceShortfallSim,
+				glory = glory,
+				glorySpent = glorySpent,
+				gloryGained = gloryGained,
+				glorySources = glorySources,
+				gloryEvents = gloryEvents,
+				heavyEvents = localHeavyEvents,
+				heavyWindows = localHeavyWindows,
+				triggerEvents = localTriggerEvents,
+				midFailure = nil,
+			}
+		end
+
+		local execFailed = { }
+		local execReasons = { }
+		local execRetryFailures = { }
+		local execResult = nil
+		local attempt = 0
+		while attempt < #actions + 3 do
+			attempt = attempt + 1
+			local run = simulate(execFailed, execReasons)
+			if run.midFailure then
+				local act = run.midFailure.action
+				if execFailed[act.index] then
+					execResult = run
+					break
+				end
+				execFailed[act.index] = run.midFailure.kind
+				execReasons[act.index] = run.midFailure.kind
+				t_insert(execRetryFailures, {
+					action = act, kind = run.midFailure.kind,
+					message = run.midFailure.message, details = run.midFailure.details,
+				})
+			else
+				execResult = run
+				break
+			end
+		end
+		execResult = execResult or simulate(execFailed, execReasons)
+		for _, descriptor in ipairs(execRetryFailures) do
+			addViolation(descriptor.action, descriptor.kind, descriptor.message, descriptor.details)
+		end
+		for _, descriptor in ipairs(execResult.failureDescriptors or { }) do
+			addViolation(descriptor.action, descriptor.kind, descriptor.message, descriptor.details)
+		end
+		for _, text in ipairs(execResult.assumptions or { }) do
+			addAssumed(text)
+		end
+		if next(resourceOverride) ~= nil then
+			local parts = { }
+			for key, value in pairs(resourceOverride) do
+				t_insert(parts, key .. "=" .. tostring(value))
+			end
+			t_sort(parts)
+			addAssumed("Caller-supplied starting resources override (" .. table.concat(parts, ", ") .. ") were used at the start of both approximation and executable timelines.")
+		end
+		if monsterPowerAssumed then
+			addAssumed("Caller-selected Monster Power " .. tostring(monsterPower) .. " (" .. monsterPowerSource .. ") was used for Glory generation.")
+		end
+		if maxGlory ~= nil then
+			addAssumed("Caller-supplied maxGlory=" .. tostring(maxGlory) .. " caps Glory; the full game Glory cap is not established by PoB data.")
+		end
+		if startingGlory > 0 then
+			addAssumed("Caller-supplied initialGlory=" .. tostring(startingGlory) .. " starts the Glory pool.")
+		end
+		if enemyStunOverride ~= nil then
+			addAssumed("Caller-supplied enemyStunDuration=" .. tostring(enemyStunOverride) .. " overrides PoB EnemyStunDuration for heavy-stun windows.")
+		end
+		local anyHeavyBuildup = false
+		for _, action in ipairs(actions) do
+			if (action.info.heavyStunBuildupAvg and action.info.heavyStunBuildupAvg > 0) or action.heavyStun then
+				anyHeavyBuildup = true
+				break
+			end
+		end
+		if anyHeavyBuildup then
+			addAssumed("Heavy-stun buildup accumulates from PoB HeavyStunBuildupAvg per hit until 100%, then resets; poise decay/decay timing is not modeled and caller-supplied heavyStun=true events are assumptions.")
+		end
+		local unsupportedExecution = { }
+		local executableActions = { }
+		local failedActions = { }
+		local executableTotalsDamage = execResult.totalDamage
+		for _, action in ipairs(actions) do
+			local rec = execResult.records[action.index] or { status = "failed", failure = "missing" }
+			local statusLabel = rec.status == "failed" and "failed" or "executed"
+			local actionUnsupported = { }
+			if math.abs((action.multiplier or 1) - 1) > 1e-9 then
+				t_insert(actionUnsupported, "caller multiplier=" .. tostring(action.multiplier) .. " is unvalidated")
+			end
+			if math.abs((action.hitMultiplier or 1) - 1) > 1e-9 then
+				t_insert(actionUnsupported, "caller hitMultiplier=" .. tostring(action.hitMultiplier) .. " is unvalidated")
+			end
+			if action.rampSeconds and action.rampSeconds > 0 then
+				t_insert(actionUnsupported, "caller rampSeconds=" .. tostring(action.rampSeconds) .. " is a linear caller ramp, not a validated mechanic")
+			end
+			if statusLabel == "executed" and #actionUnsupported > 0 then
+				for _, text in ipairs(actionUnsupported) do
+					t_insert(unsupportedExecution, ("action %d: %s"):format(action.index, text))
+				end
+			end
+			local heavyInfo = heavyCache[action.group]
+			local function stateSummary(info)
+				if not info then return nil end
+				return {
+					dps = info.dps,
+					dpsSource = info.dpsSource,
+					hitDamage = info.hitDamage,
+					speed = info.speed,
+					hitSpeed = info.hitSpeed,
+					heavyStunBuildupAvg = info.heavyStunBuildupAvg,
+					enemyStunDuration = info.enemyStunDuration,
+					manaCost = info.manaCost,
+					lifeCost = info.lifeCost,
+					manaPerSecond = info.manaPerSecond,
+					lifePerSecond = info.lifePerSecond,
+					showAverageMode = info.showAverageMode,
+				}
+			end
+			local row = {
+				action = action.index,
+				name = action.name,
+				group = action.group,
+				status = statusLabel,
+				executed = statusLabel == "executed",
+				validated = statusLabel == "executed" and #actionUnsupported == 0,
+				failure = rec.failure,
+				failureMessage = rec.failureMessage,
+				start = rec.start,
+				stop = rec.stop,
+				damageStart = rec.damageStart,
+				occupancy = action.occupancy,
+				occupancyStop = rec.occupancyStop,
+				occupancySource = action.occupancySource,
+				minChannelSeconds = action.mechanics and action.mechanics.minChannelSeconds or nil,
+				channelStartAnimationSeconds = action.mechanics and action.mechanics.channelStartAnimationSeconds or nil,
+				manaPerMinute = action.mechanics and action.mechanics.manaPerMinute or nil,
+				attackTimeSeconds = action.mechanics and action.mechanics.attackTimeSeconds or nil,
+				additionalAttackTimeSeconds = action.mechanics and action.mechanics.additionalAttackTimeSeconds or nil,
+				averageDamageMode = action.info.showAverageMode,
+				dpsSource = action.info.dpsSource,
+				impactDelay = action.impactDelay,
+				impactDelaySource = action.impactDelaySource,
+				cooldownSeconds = action.cooldownSeconds,
+				cooldownSource = action.cooldownSource,
+				storedUses = action.storedUses,
+				storedUsesSource = action.storedUsesSource,
+				uses = action.uses,
+				hits = action.hits,
+				damage = rec.damage or 0,
+				manaSpent = rec.manaSpent or 0,
+				lifeSpent = rec.lifeSpent or 0,
+				requiresGlory = action.requiresGlory,
+				gloryGained = rec.generatedGlory or 0,
+				heavyStunEvents = rec.heavyStunEvents or 0,
+				triggeredBy = action.triggeredBy,
+				triggerKind = action.triggerKind,
+				enemyRarity = action.enemyRarity,
+				unsupported = jsonArray(actionUnsupported),
+				states = {
+					normal = stateSummary(action.info),
+					heavyStunned = heavyInfo and stateSummary(heavyInfo) or nil,
+					heavyStunnedCalculated = heavyInfo ~= nil,
+				},
+			}
+			t_insert(executableActions, row)
+			if statusLabel == "failed" then
+				t_insert(failedActions, {
+					action = action.index, name = action.name, group = action.group,
+					start = rec.start, failureAt = rec.failureAt,
+					kind = rec.failure, failure = rec.failure, message = rec.failureMessage,
+				})
+			end
+		end
+		if next(averageGroups) ~= nil then
+			-- Already recorded in assumptions below for the approximate fields only.
+		end
+		local executableHeavyStunnedSeconds = 0
+		for _, window in ipairs(execResult.heavyWindows or { }) do
+			local startT = m_max(0, window.start)
+			local stopT = m_min(duration, window.stop)
+			if stopT > startT then executableHeavyStunnedSeconds = executableHeavyStunnedSeconds + (stopT - startT) end
+		end
+		local glorySourceRows = { }
+		for _, row in pairs(execResult.glorySources or { }) do t_insert(glorySourceRows, row) end
+		t_sort(glorySourceRows, function(a, b)
+			if a.action ~= b.action then return (a.action or 0) < (b.action or 0) end
+			return tostring(a.source) < tostring(b.source)
+		end)
+		local glorySummary = {
+			start = startingGlory,
+			ending = execResult.glory,
+			spent = execResult.glorySpent,
+			gained = execResult.gloryGained,
+			max = maxGlory,
+			monsterPower = monsterPower,
+			monsterPowerSource = monsterPowerSource,
+			generationConstants = {
+				"active_skill_generates_mp_%_glory_per_heavy_stun (skill data)",
+				"active_skill_generates_mp_%_glory_per_attack_hit (skill data)",
+			},
+			sources = jsonArray(glorySourceRows),
+			events = jsonArray(execResult.gloryEvents or { }),
+		}
+		local heavyStunSummary = {
+			thresholdPercent = 100,
+			buildupSource = "PoB output HeavyStunBuildupAvg per hit",
+			durationSource = enemyStunOverride ~= nil and "caller-supplied enemyStunDuration override" or "PoB output EnemyStunDuration",
+			decayModeled = false,
+			events = jsonArray(execResult.heavyEvents or { }),
+			windows = jsonArray(execResult.heavyWindows or { }),
+			assumptions = jsonArray({
+				"Buildup accumulates across supplied actions per hit and resets at 100%; decay/poise recovery is not modeled.",
+				"Conditional heavy-stunned damage/speed outputs are recalculated by PoB with conditionEnemyHeavyStunned=true; only states toggled by heavy-stun windows are modeled.",
+			}),
+		}
+		local executionValidated = (#violations == 0) and (#unsupportedExecution == 0)
+		local executableTotals = {
+			damage = execResult.totalDamage,
+			duration = duration,
+			averageDps = duration > 0 and execResult.totalDamage / duration or 0,
+			manaSpent = execResult.totalManaSpent,
+			lifeSpent = execResult.totalLifeSpent,
+			energyShieldRecharged = execResult.totalEsRecharged,
+			perSkill = execResult.perSkill or { },
+			resourcesStart = execResult.resourcesStart,
+			resourcesMax = resourcesMax,
+			resourcesEnd = execResult.resourcesEnd,
+			resourceTotals = resourceTotals,
+			regenPerSecond = regen,
+			glory = glorySummary,
+			heavyStunnedSeconds = executableHeavyStunnedSeconds,
+			failedActionCount = #failedActions,
+			executedActionCount = #executableActions - #failedActions,
+			validated = executionValidated,
+			unsupported = jsonArray(unsupportedExecution),
+			assumptions = jsonArray(execResult.assumptions or { }),
+		}
+		local executionSummary = {
+			executable = #violations == 0,
+			validated = executionValidated,
+			executedActions = #executableActions - #failedActions,
+			failedActions = #failedActions,
+			unsupportedInteractions = jsonArray(unsupportedExecution),
+			approximation = true,
+		}
+		local approximationLimits = {
+			"Top-level timeline and totals are approximate sustained-output sums over supplied intervals; they include actions that fail occupancy, cooldown, resource, Glory or trigger checks.",
+			"Executable timeline/totals exclude failed or unavailable actions, apply heavy-stun conditional PoB outputs during heavy-stun windows, and track resources/Glory/buildup on event boundaries.",
+			"Enemy AI, movement, positioning, multi-target poise, buff/debuff stacking, phase changes and defensive incoming-hit mitigation remain unmodeled.",
+			"Caller multipliers/hitMultipliers/ramps affect computed values but are listed in assumed/unsupported and never make execution validated.",
+		}
+		for _, text in ipairs(unsupportedExecution) do
+			t_insert(unsupported, text)
+		end
+		if executionValidated then
+			validated[#validated + 1] = "Executable action schedule validates occupancy, cooldown/storedUses charges, resource availability/recovery, Glory requirements/generation and trigger ordering from cited sources; failed actions are excluded from executableTimeline/executableTotals."
+			if #(execResult.heavyEvents or { }) > 0 then
+				validated[#validated + 1] = "Heavy-stun events were generated by accumulating PoB HeavyStunBuildupAvg per hit at 100%, with windows from PoB EnemyStunDuration or caller override and conditional outputs recalculated under conditionEnemyHeavyStunned=true."
+			end
+			if execResult.gloryGained and execResult.gloryGained > 0 then
+				validated[#validated + 1] = ("Glory generation %.2f was computed from cited skill constants and Monster Power (%s)."):format(execResult.gloryGained, monsterPowerSource)
+			end
+		else
+			warnings[#warnings + 1] = "Executable evaluation is not fully validated: unresolved violations or unsupported caller multipliers/ramps remain (see violations, assumed and unsupported)."
+		end
+
 		local presentMechanics = detectBuildMechanics(build, groupMechanicCache)
 		for _, info in pairs(groupMechanicCache) do
 			for _, id in ipairs(info.mechanicsList or { }) do
@@ -3377,8 +5559,12 @@ function Analysis.Encounter(build, request)
 			if action.requiresGlory then
 				presentMechanics.glory = true
 			end
-			if action.heavyStun then
+			if action.heavyStun or (action.info.heavyStunBuildupAvg and action.info.heavyStunBuildupAvg > 0)
+				or (action.gloryPercentHeavyStun and action.gloryPercentHeavyStun > 0) then
 				presentMechanics.heavy_stun = true
+			end
+			if action.gloryPercentAttackHit and action.gloryPercentAttackHit > 0 then
+				presentMechanics.glory = true
 			end
 			if action.mechanics and action.mechanics.fallDelaySeconds then
 				if action.mechanics.mechanics.chariot then
@@ -3424,7 +5610,7 @@ function Analysis.Encounter(build, request)
 			unsupported[#unsupported + 1] = "Summon Squire: automatic companion AI/action scheduling, revive timing and companion equipment derivation are not modeled in the encounter timeline."
 		end
 		if presentMechanics.glory then
-			addAssumed("Glory starts from caller-supplied initialGlory/resources.glory (" .. tostring(startingGlory) .. "); automatic Glory accrual is not derived.")
+			addAssumed("Glory starts from caller-supplied initialGlory/resources.glory (" .. tostring(startingGlory) .. "); generation uses cited skill constants and Monster Power " .. tostring(monsterPower) .. " (" .. tostring(monsterPowerSource) .. ").")
 		end
 		local function anyViolation(prefix, kinds)
 			for _, entry in ipairs(violations) do
@@ -3440,25 +5626,25 @@ function Analysis.Encounter(build, request)
 			return false
 		end
 		local occupancyValid = not anyViolation(nil, { "occupancy_overlap", "occupancy_below_minimum_channel" })
-		local cooldownValid = not anyViolation(nil, { "cooldown_spacing", "cooldown_uses" })
+		local cooldownValid = not anyViolation(nil, { "cooldown_spacing", "cooldown_uses", "cooldown_charges" })
 		local resourcesValid = not anyViolation(nil, { "insufficient_mana", "insufficient_life", "insufficient_glory", "resource_shortfall" })
-		local dependentValid = not anyViolation(nil, { "missing_heavy_stun_trigger" })
+		local dependentValid = not anyViolation(nil, { "missing_heavy_stun_trigger", "missing_enemy_rarity",
+			"enemy_rarity_not_rare_or_unique", "trigger_outside_duration", "unsupported_trigger" })
 		local timelineValidation = {
 			executable = #violations == 0,
+			validated = executionValidated,
 			occupancyValid = occupancyValid,
 			cooldownsValid = cooldownValid,
 			resourcesValid = resourcesValid,
 			dependentMechanicsValid = dependentValid,
 			violations = jsonArray(violations),
 			resourceShortfall = resourceShortfall,
+			executableResourceShortfall = execResult.resourceShortfall or { mana = 0, life = 0 },
 			occupancySources = { },
-			glory = {
-				start = startingGlory,
-				ending = gloryCurrent,
-				spent = glorySpent,
-				gained = gloryGained,
-				max = maxGlory,
-			},
+			glory = glorySummary,
+			heavyStun = heavyStunSummary,
+			failedActions = jsonArray(failedActions),
+			unsupportedInteractions = jsonArray(unsupportedExecution),
 		}
 		for _, action in ipairs(actions) do
 			local source = action.occupancySource or "unknown"
@@ -3467,7 +5653,15 @@ function Analysis.Encounter(build, request)
 		if #violations > 0 then
 			warnings[#warnings + 1] = ("Timeline validation found %d violation(s); approximate totals remain available but the rotation is not executable as supplied."):format(#violations)
 		end
-		validated[#validated + 1] = "action occupancy, cooldown spacing/use counts, resource availability and Glory requirements checked against cited skill data and PoB outputs"
+		if occupancyValid then
+			validated[#validated + 1] = "action occupancy checked against cited skill data and caller timing"
+		end
+		if cooldownValid then
+			validated[#validated + 1] = "cooldown spacing/use counts and storedUses charges checked against cited skill data, PoB outputs and caller timing"
+		end
+		if resourcesValid then
+			validated[#validated + 1] = "resource availability and Glory requirements checked against cited skill data, PoB outputs and caller starting resources"
+		end
 		validated[#validated + 1] = "PoB per-skill DPS, hit damage, speed, mana/life costs and resource regeneration are calculation outputs, not game rotation validation"
 		if #mechanics > 0 then
 			for _, mechanic in ipairs(mechanics) do
@@ -3499,6 +5693,14 @@ function Analysis.Encounter(build, request)
 				impactDelaySource = action.impactDelaySource,
 				occupancy = action.occupancy,
 				occupancySource = action.occupancySource,
+				minChannelSeconds = action.mechanics and action.mechanics.minChannelSeconds or nil,
+				channelStartAnimationSeconds = action.mechanics and action.mechanics.channelStartAnimationSeconds or nil,
+				manaPerMinute = action.mechanics and action.mechanics.manaPerMinute or nil,
+				attackTimeSeconds = action.mechanics and action.mechanics.attackTimeSeconds or nil,
+				additionalAttackTimeSeconds = action.mechanics and action.mechanics.additionalAttackTimeSeconds or nil,
+				averageDamageMode = action.info.showAverageMode,
+				speedNote = action.mechanics and action.mechanics.mechanics and action.mechanics.mechanics.chariot
+					and "skill data: channel speed is affected by movement speed instead of attack speed; PoB Speed used" or nil,
 				requiresGlory = action.requiresGlory,
 				gloryGained = action.gloryGained,
 				heavyStun = action.heavyStun,
@@ -3506,6 +5708,16 @@ function Analysis.Encounter(build, request)
 				rampSeconds = action.rampSeconds,
 				hits = action.hits,
 				uses = action.uses,
+				storedUses = action.storedUses,
+				storedUsesSource = action.storedUsesSource,
+				triggeredBy = action.triggeredBy,
+				triggerKind = action.triggerKind,
+				autoTrigger = action.autoTrigger,
+				enemyRarity = action.enemyRarity,
+				heavyStunBuildupAvg = action.info.heavyStunBuildupAvg,
+				enemyStunDuration = action.info.enemyStunDuration,
+				gloryPercentHeavyStun = action.gloryPercentHeavyStun,
+				gloryPercentAttackHit = action.gloryPercentAttackHit,
 				validation = actionValidation[action.index],
 			})
 		end
@@ -3530,7 +5742,7 @@ function Analysis.Encounter(build, request)
 		local extraUnsupported = { }
 		if type(enemy) == "table" then
 			for key in pairs(enemy) do
-				if key ~= "settings" and not optionOf(key) then
+				if key ~= "settings" and key ~= "rarity" and key ~= "monsterPower" and not optionOf(key) then
 					t_insert(extraUnsupported, "enemy field '" .. tostring(key) .. "' was not modeled")
 				end
 			end
@@ -3540,7 +5752,7 @@ function Analysis.Encounter(build, request)
 		end
 		if type(request.assumptions) == "table" then
 			for key in pairs(request.assumptions) do
-				if key ~= "incomingHits" then
+				if key ~= "incomingHits" and key ~= "enemyStunDuration" then
 					t_insert(extraUnsupported, "caller assumption '" .. tostring(key) .. "' was recorded but not simulated")
 				end
 			end
@@ -3554,7 +5766,7 @@ function Analysis.Encounter(build, request)
 		if #actions == 0 then
 			warnings[#warnings + 1] = "Encounter has no actions; the timeline is all zeros."
 		end
-		warnings[#warnings + 1] = "This is an approximate timeline, not a validated game-mechanic rotation simulation."
+		warnings[#warnings + 1] = "Top-level timeline/totals remain approximate; executableTimeline/executableTotals and timelineValidation.validated report the resolved execution separately."
 		for _, text in ipairs(assumed) do
 			t_insert(assumptions, text)
 		end
@@ -3580,6 +5792,15 @@ function Analysis.Encounter(build, request)
 				glory = timelineValidation.glory,
 			},
 			approximation = true,
+			approximationLimits = jsonArray(approximationLimits),
+			executableTimeline = jsonArray(execResult.timeline),
+			executableTotals = executableTotals,
+			executableActions = jsonArray(executableActions),
+			failedActions = jsonArray(failedActions),
+			triggerEvents = jsonArray(execResult.triggerEvents),
+			heavyStun = heavyStunSummary,
+			glory = glorySummary,
+			execution = executionSummary,
 			metricMetadata = metricSemantics(build, "TotalDPS", { group = build.mainSocketGroup }),
 			supported = jsonArray(supported),
 			unsupported = jsonArray(unsupported),
@@ -3599,6 +5820,9 @@ function Analysis.Encounter(build, request)
 				timeSamplesRequested = #times,
 				timeSamplesEvaluated = evaluatedTimes,
 				timelinePoints = #timeline,
+				executableTimelinePoints = #(execResult.timeline or { }),
+				executedActions = #executableActions - #failedActions,
+				failedActions = #failedActions,
 				complete = stopReason == nil,
 			},
 		}
@@ -4061,6 +6285,76 @@ local function normalizeUncertaintyCandidate(build, entry, index, warnings)
 	}
 end
 
+local function operationsFromEngineOperations(commands)
+	local ops = { }
+	for index, command in ipairs(commands or { }) do
+		if type(command) ~= "table" then
+			error("engine operation " .. tostring(index) .. " must be a table", 0)
+		end
+		local cmd = command.cmd
+		local meta = type(command.metadata) == "table" and command.metadata or { }
+		local function common(kind)
+			return {
+				kind = kind,
+				id = meta.id,
+				inputKind = meta.inputKind,
+				cost = command.cost,
+				currency = command.currency,
+				costKnown = meta.costKnown,
+				priceKnown = meta.priceKnown,
+				conditional = meta.conditional,
+				source = command.source or meta.source,
+				availability = meta.availability,
+				provenance = meta.provenance,
+			}
+		end
+		if cmd == "items.equip" then
+			local op = common("items")
+			op.raw = command.raw
+			op.slot = command.slot
+			t_insert(ops, op)
+		elseif cmd == "tree.alloc" then
+			local op = common("node")
+			op.nodeId = tonumber(command.id)
+			t_insert(ops, op)
+		elseif cmd == "tree.dealloc" then
+			local op = common("removeNode")
+			op.nodeId = tonumber(command.id)
+			t_insert(ops, op)
+		elseif cmd == "config.set" then
+			local op = common("setting")
+			op.var = command.var
+			op.value = command.value
+			t_insert(ops, op)
+		elseif cmd == "skills.setGem" then
+			local op = common("gems")
+			op.group = tonumber(command.group)
+			op.slot = tonumber(command.slot)
+			op.gemId = command.gemId
+			op.level = command.level
+			t_insert(ops, op)
+		elseif cmd == "skills.gem" then
+			local last = ops[#ops]
+			if last and last.kind == "gems"
+				and tonumber(last.group) == tonumber(command.group)
+				and tonumber(last.slot) == tonumber(command.slot) then
+				if command.quality ~= nil then last.quality = command.quality end
+				if command.enabled ~= nil then last.enabled = command.enabled end
+			else
+				local op = common("gems")
+				op.group = tonumber(command.group)
+				op.slot = tonumber(command.slot)
+				op.quality = command.quality
+				op.enabled = command.enabled
+				t_insert(ops, op)
+			end
+		else
+			error("replay engine operation " .. tostring(index) .. " has unsupported cmd '" .. tostring(cmd) .. "'", 0)
+		end
+	end
+	return ops
+end
+
 -- Replays a returned operation package without reconstructing item text or node paths. The
 -- operations carry the exact item raw/ids, node ids and setting values used by the original search.
 function Analysis.Replay(build, request)
@@ -4071,124 +6365,220 @@ function Analysis.Replay(build, request)
 	elseif type(request.package) == "table" then
 		source = type(request.package.replay) == "table" and request.package.replay or request.package
 	end
-	local operations = source.operations or request.operations
-	if type(operations) ~= "table" then
-		error("replay needs operations from a returned package (package.replay)", 0)
-	end
-	local changes = { settings = { }, items = { }, gems = { }, nodes = { }, removeNodes = { } }
-	local costOps = { }
-	local anyConditional = false
-	local Gems = nil
-	for index, op in ipairs(operations) do
-		if type(op) ~= "table" then
-			error("replay operation " .. tostring(index) .. " must be a table", 0)
+	local function execute()
+		local operations = source.operations or request.operations
+		if type(operations) ~= "table" then
+			local engineCommands = source.engineOperations or request.engineOperations
+			if type(engineCommands) == "table" then
+				operations = operationsFromEngineOperations(engineCommands)
+			end
 		end
-		local kind = op.kind or op.category
-		if not kind then
-			error("replay operation " .. tostring(index) .. " needs a kind", 0)
+		if type(operations) ~= "table" then
+			error("replay needs operations from a returned package (package.replay)", 0)
 		end
-		if kind == "setting" or kind == "config" then
-			if not op.var then
-				error("replay setting operation " .. tostring(index) .. " needs var", 0)
+		local changes = { settings = { }, items = { }, gems = { }, nodes = { }, removeNodes = { } }
+		local costOps = { }
+		local replayOps = { }
+		local anyConditional = false
+		local Gems = nil
+		for index, op in ipairs(operations) do
+			if type(op) ~= "table" then
+				error("replay operation " .. tostring(index) .. " must be a table", 0)
 			end
-			changes.settings[op.var] = coerceSetting(op.var, op.value)
-		elseif kind == "items" or kind == "item" or kind == "crafting" then
-			local item, why = resolveItemRef(build, op.raw or op.item or op)
-			if not item then
-				error("replay item operation " .. tostring(index) .. " cannot be read: " .. tostring(why), 0)
+			local kind = op.kind or op.category
+			if not kind then
+				error("replay operation " .. tostring(index) .. " needs a kind", 0)
 			end
-			local slot = op.slot or defaultSlotName(build, nil, item)
-			t_insert(changes.items, { slot = slot, raw = op.raw or item:BuildRaw(), item = item })
-			t_insert(costOps, { kind = "items", cost = op.cost, currency = op.currency })
-		elseif kind == "node" then
-			local nodeId = tonumber(op.nodeId or op.id)
-			if not nodeId or not build.spec.nodes[nodeId] then
-				error("replay node operation " .. tostring(index) .. " has unknown nodeId " .. tostring(op.nodeId or op.id), 0)
+			if kind == "setting" or kind == "config" then
+				if not op.var then
+					error("replay setting operation " .. tostring(index) .. " needs var", 0)
+				end
+				local coerced = coerceSetting(op.var, op.value)
+				changes.settings[op.var] = coerced
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				replayOp.value = coerced
+				t_insert(replayOps, replayOp)
+				if isFinite(op.cost) or op.costKnown == false then
+					t_insert(costOps, replayOp)
+				end
+			elseif kind == "items" or kind == "item" or kind == "crafting" then
+				local item, why = resolveItemRef(build, op.raw or op.item or op)
+				if not item then
+					error("replay item operation " .. tostring(index) .. " cannot be read: " .. tostring(why), 0)
+				end
+				local slot = op.slot or defaultSlotName(build, nil, item)
+				local raw = type(op.raw) == "string" and op.raw ~= "" and op.raw or item:BuildRaw()
+				t_insert(changes.items, { slot = slot, raw = raw, item = item })
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				replayOp.slot = slot
+				replayOp.raw = raw
+				replayOp.item = item
+				t_insert(replayOps, replayOp)
+				t_insert(costOps, replayOp)
+			elseif kind == "node" then
+				local nodeId = tonumber(op.nodeId or op.id)
+				if not nodeId or not build.spec.nodes[nodeId] then
+					error("replay node operation " .. tostring(index) .. " has unknown nodeId " .. tostring(op.nodeId or op.id), 0)
+				end
+				changes.nodes[nodeId] = true
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				replayOp.nodeId = nodeId
+				t_insert(replayOps, replayOp)
+				if isFinite(op.cost) or op.costKnown == false then
+					t_insert(costOps, replayOp)
+				end
+			elseif kind == "removeNode" then
+				local nodeId = tonumber(op.nodeId or op.id)
+				if not nodeId or not build.spec.nodes[nodeId] then
+					error("replay removeNode operation " .. tostring(index) .. " has unknown nodeId " .. tostring(op.nodeId or op.id), 0)
+				end
+				changes.removeNodes[nodeId] = true
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				replayOp.nodeId = nodeId
+				t_insert(replayOps, replayOp)
+				if isFinite(op.cost) or op.costKnown == false then
+					t_insert(costOps, replayOp)
+				end
+			elseif kind == "gem" or kind == "gems" then
+				Gems = Gems or LoadModule("Ext/Engine/Gems")
+				local gemData = op.gemId and build.data.gems[op.gemId]
+				if not gemData then
+					error("replay gem operation " .. tostring(index) .. " has unknown gemId " .. tostring(op.gemId), 0)
+				end
+				local ok, instance = pcall(Gems.Instance, build, gemData.id, op.level or "max")
+				if not ok or not instance then
+					error("replay gem operation " .. tostring(index) .. " failed: " .. tostring(instance), 0)
+				end
+				if op.quality ~= nil then
+					instance.quality = tonumber(op.quality) or instance.quality
+				end
+				if op.enabled ~= nil then
+					instance.enabled = op.enabled and true or false
+				end
+				local group = tonumber(op.group) or build.mainSocketGroup or 1
+				local slot = tonumber(op.slot) or 1
+				t_insert(changes.gems, { group = group, slot = slot, instance = instance })
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				replayOp.group = group
+				replayOp.slot = slot
+				replayOp.instance = instance
+				if replayOp.level == nil then
+					replayOp.level = instance.level
+				end
+				t_insert(replayOps, replayOp)
+				t_insert(costOps, replayOp)
+			elseif kind == "cost" then
+				local replayOp = shallowCopy(op)
+				replayOp.kind = kind
+				t_insert(replayOps, replayOp)
+				t_insert(costOps, replayOp)
+			else
+				error("replay operation " .. tostring(index) .. " has unsupported kind '" .. tostring(kind) .. "'", 0)
 			end
-			changes.nodes[nodeId] = true
-		elseif kind == "removeNode" then
-			local nodeId = tonumber(op.nodeId or op.id)
-			if not nodeId or not build.spec.nodes[nodeId] then
-				error("replay removeNode operation " .. tostring(index) .. " has unknown nodeId " .. tostring(op.nodeId or op.id), 0)
+			if op.conditional then
+				anyConditional = true
 			end
-			changes.removeNodes[nodeId] = true
-		elseif kind == "gem" or kind == "gems" then
-			Gems = Gems or LoadModule("Ext/Engine/Gems")
-			local gemData = op.gemId and build.data.gems[op.gemId]
-			if not gemData then
-				error("replay gem operation " .. tostring(index) .. " has unknown gemId " .. tostring(op.gemId), 0)
+		end
+		local objectives = source.objectives or request.objectives
+		if type(objectives) == "string" then
+			objectives = { objectives }
+		end
+		if type(objectives) ~= "table" or #objectives == 0 then
+			objectives = { request.metric or request.stat or "CombinedDPS" }
+		end
+		local replayRequest = {
+			budget = source.budget ~= nil and source.budget or request.budget,
+			currency = source.budgetCurrency or source.currency or request.currency,
+			currencyRates = source.currencyRates or request.currencyRates or request.conversionRates,
+		}
+		local budgetAmount, budgetCurrency, rates = normalizeBudget(replayRequest)
+		local baseResult = evaluateChanges(build, { settings = { }, items = { }, gems = { }, nodes = { }, removeNodes = { } }, objectives)
+		local okEval, result = pcall(evaluateChanges, build, changes, objectives)
+		local evaluationError = nil
+		if not okEval then
+			local checked = analyzeLegalityRequirements(build, replayOps, baseResult.output)
+			if checked.legality.status == "invalid" or checked.requirements.status == "invalid" then
+				evaluationError = tostring(result)
+				result = { metrics = { }, metricMetadata = { }, output = baseResult.output }
+			else
+				error(result, 0)
 			end
-			local ok, instance = pcall(Gems.Instance, build, gemData.id, op.level or "max")
-			if not ok or not instance then
-				error("replay gem operation " .. tostring(index) .. " failed: " .. tostring(instance), 0)
-			end
-			if op.quality ~= nil then
-				instance.quality = tonumber(op.quality) or instance.quality
-			end
-			if op.enabled ~= nil then
-				instance.enabled = op.enabled and true or false
-			end
-			t_insert(changes.gems, {
-				group = tonumber(op.group) or build.mainSocketGroup or 1,
-				slot = tonumber(op.slot) or 1,
-				instance = instance,
-			})
-			t_insert(costOps, { kind = "gems", cost = op.cost, currency = op.currency })
-		elseif kind == "cost" then
-			t_insert(costOps, { kind = "cost", cost = op.cost, currency = op.currency })
+		end
+		local costInfo = packageCostInfo(costOps, budgetCurrency, rates)
+		local costFields = affordabilityFields(costInfo, budgetAmount, budgetCurrency)
+		local constraints = source.constraints or request.constraints
+		local constraintReasons = { }
+		local constraintSatisfied = nil
+		if not evaluationError and constraints then
+			constraintReasons = constraintCheckOutput(build, baseResult.output, result.output, constraints)
+			constraintSatisfied = #constraintReasons == 0
+		end
+		local analysis
+		if evaluationError then
+			local checked = analyzeLegalityRequirements(build, replayOps, baseResult.output)
+			analysis = {
+				legality = checked.legality,
+				requirements = checked.requirements,
+				lostStats = jsonArray({ }),
+				lostCurrentStats = jsonArray({ }),
+				gainedStats = jsonArray({ }),
+				statChanges = jsonArray({ }),
+			}
 		else
-			error("replay operation " .. tostring(index) .. " has unsupported kind '" .. tostring(kind) .. "'", 0)
+			analysis = analyzePackage(build, replayOps, baseResult.output, result.output)
 		end
-		if (kind == "setting" or kind == "config" or kind == "node" or kind == "removeNode") and isFinite(op.cost) then
-			t_insert(costOps, { kind = kind, cost = op.cost, currency = op.currency })
+		local engineOperations = buildEngineOperations(replayOps)
+		local publicOps = { }
+		for _, op in ipairs(replayOps) do
+			local copy = shallowCopy(op)
+			copy.item = nil
+			copy.instance = nil
+			t_insert(publicOps, copy)
 		end
-		if op.conditional then
-			anyConditional = true
-		end
+		return {
+			metrics = result.metrics,
+			metricMetadata = result.metricMetadata,
+			cost = costFields.cost,
+			costKnown = costFields.costKnown,
+			costByCurrency = costFields.costByCurrency,
+			currencies = costFields.currencies,
+			budgetComparable = costFields.budgetComparable,
+			costUnknown = costFields.costUnknown,
+			costReason = costFields.costReason,
+			affordability = costFields.affordability,
+			affordabilityKnown = costFields.affordabilityKnown,
+			budgetComparison = costFields.budgetComparison,
+			conversions = costFields.conversions,
+			costUnknownReasons = costFields.costUnknownReasons,
+			unknownCostOperations = costFields.unknownCostOperations,
+			budget = budgetAmount,
+			budgetCurrency = budgetCurrency,
+			withinBudget = costFields.withinBudget,
+			conditional = (anyConditional or evaluationError ~= nil or (budgetAmount ~= nil and not (costInfo.priced and costInfo.comparable))) and true or nil,
+			evaluationError = evaluationError,
+			constraintReasons = jsonArray(constraintReasons),
+			constraintSatisfied = constraintSatisfied,
+			legality = analysis.legality,
+			requirements = analysis.requirements,
+			lostStats = analysis.lostStats,
+			lostCurrentStats = analysis.lostCurrentStats,
+			gainedStats = analysis.gainedStats,
+			statChanges = analysis.statChanges,
+			operations = jsonArray(copyPlain(publicOps)),
+			engineOperations = jsonArray(copyPlain(engineOperations)),
+			replayable = true,
+		}
 	end
-	local objectives = source.objectives or request.objectives
-	if type(objectives) == "string" then
-		objectives = { objectives }
+	if source.settings ~= nil then
+		local resolved = resolveSettings(build, source.settings)
+		return withSettings(build, resolved, execute)
 	end
-	if type(objectives) ~= "table" or #objectives == 0 then
-		objectives = { request.metric or request.stat or "CombinedDPS" }
-	end
-	local replayRequest = {
-		budget = source.budget ~= nil and source.budget or request.budget,
-		currency = source.budgetCurrency or source.currency or request.currency,
-		currencyRates = source.currencyRates or request.currencyRates or request.conversionRates,
-	}
-	local budgetAmount, budgetCurrency, rates = normalizeBudget(replayRequest)
-	local baseResult = evaluateChanges(build, { settings = { }, items = { }, gems = { }, nodes = { }, removeNodes = { } }, objectives)
-	local result = evaluateChanges(build, changes, objectives)
-	local costInfo = packageCostInfo(costOps, budgetCurrency, rates)
-	local withinBudget = nil
-	if budgetAmount ~= nil and costInfo.priced and costInfo.comparable then
-		withinBudget = costInfo.total <= budgetAmount
-	end
-	local constraints = source.constraints or request.constraints
-	local constraintReasons = constraints and constraintCheckOutput(build, baseResult.output, result.output, constraints) or { }
-	local constraintSatisfied = nil
-	if constraints then
-		constraintSatisfied = #constraintReasons == 0
-	end
-	return {
-		metrics = result.metrics,
-		metricMetadata = result.metricMetadata,
-		cost = costInfo.total,
-		costKnown = costInfo.priced,
-		costByCurrency = costInfo.byCurrency,
-		currencies = jsonArray(costInfo.currencies),
-		budgetComparable = costInfo.comparable,
-		budget = budgetAmount,
-		budgetCurrency = budgetCurrency,
-		withinBudget = withinBudget,
-		conditional = (anyConditional or (budgetAmount ~= nil and not (costInfo.priced and costInfo.comparable))) and true or nil,
-		constraintReasons = jsonArray(constraintReasons),
-		constraintSatisfied = constraintSatisfied,
-		operations = jsonArray(copyPlain(operations)),
-		replayable = true,
-	}
+	return execute()
 end
 
 local function summaryStats(values, weights)

@@ -254,9 +254,9 @@ What it does today:
     keeping weighted objective values separate from constraint satisfaction; listing simulation handles typed prices,
     currency-aware budgets with observed-rate provenance and unknown affordability. Crafting tools (`inspect_item`,
     `get_crafting_actions`, `simulate_craft`, `evaluate_crafting_plan`, `get_craft_transitions`,
-    `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits and rune socketing,
-    add-affix outcomes from a spawn-weight model (not verified game currency odds), essence operations as hypothetical
-    experiments, and named currency/special operations as unsupported with their missing evidence. Supplied
+    `observe_item_change`) expose a versioned action catalogue: deterministic quality target edits, rune socketing and
+    Anoint recipes, add-affix outcomes from a spawn-weight model (not verified game currency odds), essence operations
+    as hypothetical experiments, and named currency/special operations as unsupported with their missing evidence. Supplied
     action-sequence evaluation reports rule status/coverage, cost statistics, truncation scoped to each state/action
     distribution, spend distributions and separate resale/salvage estimates; item status keeps proven invalidity
     distinct from uncertainty and checks reachability from a stated starting state, and observation reconciliation from
@@ -903,12 +903,13 @@ is kept for a tree that comes without them.
   yet: the breakdown behind each
   number in the Calcs pane, notes, custom modifiers, weapon set passives,
   creating, renaming or deleting tree specs. The build is calculated with them as saved.
-- The crafting model verifies deterministic quality target edits and rune socketing; currency quality increments and
-  consumed-item counts are not modeled. Add-affix outcomes are a synthetic model derived from PoB spawn weights,
-  not verified game currency operations or in-game odds; essence actions are hypothetical experiments, and named
-  currency/special actions (transmute, alter, augment, regal, exalt, chaos, annul, desecrate, fracture, sanctify,
-  corrupt, runeforge, emotion, anoint) are reported unsupported with their missing evidence rather than guessed
-  because their verified eligibility, consumption and roll rules are not in repo data. Supplied action sequences
+- The crafting model verifies deterministic quality target edits, rune socketing and Anoint (TreeData/1_0 notable
+  recipes consuming mapped non-Ancient distilled emotion items and setting an Allocates enchant slot); currency
+  quality increments and consumed-item counts are not modeled. Add-affix outcomes are a synthetic model derived from
+  PoB spawn weights, not verified game currency operations or in-game odds; essence actions are hypothetical
+  experiments, and named currency/special actions (transmute, alter, augment, regal, exalt, chaos, annul,
+  desecrate, fracture, sanctify, corrupt, runeforge, emotion) are reported unsupported with their missing evidence
+  rather than guessed because their verified eligibility, consumption and roll rules are not in repo data. Supplied action sequences
   report partial/truncated coverage with omitted probability scoped per state/action distribution, sampling error,
   spend distributions/budget success using supplied costs and attempts (spend DP truncates at `maxSpendStates`/
   attempt caps with tail mass reported separately), and resale/salvage estimates separate from material costs.
@@ -920,12 +921,21 @@ is kept for a tree that comes without them.
   satisfaction. Budgets, prices and costs keep currency and observed-rate provenance: mixed currencies without
   explicit rates stay unknown/not comparable, and unknown affordability is distinct from proven over-budget.
 - Combo/rotation evaluation (`simulate_encounter`) uses caller-supplied action sequences with PoB skill outputs and
-  caller timings: occupancy, cooldowns, triggers, resources and supported interactions are validated separately with
-  their evidence/missing evidence listed, while totals remain approximations. Enemy AI/movement, stuns/CC, stacking,
-  phases and mitigated incoming hits are not simulated, and unsupported interactions do not silently produce
-  validated results. Supplied replacements and coordinated item/tree/gem/config changes are evaluated for legality,
-  lost current stats, requirements and costs, with replayable operation packages (`analysis.replay`); candidate
-  generation, repair choice and acquisition strategy stay with the caller.
+  caller timings. It keeps the approximate `timeline`/`totals` separate from `executableTimeline`/`executableTotals`
+  (with `failedActions`, `triggerEvents`, `heavyStun`, `glory`, `execution` and `approximationLimits`): occupancy,
+  cooldowns/`storedUses` charges, resource use/recovery, trigger order/Anchor Drop rarity checks, heavy-stun buildup
+  from PoB `HeavyStunBuildupAvg` and `EnemyStunDuration` (recalculating conditional damage with
+  `conditionEnemyHeavyStunned`), Glory requirements/generation from cited skill constants and Monster Power, and
+  supported interactions are validated separately with evidence/missing evidence, while unsupported interactions and
+  caller multipliers stay unvalidated. Failed/unavailable actions are excluded from executable results but remain in
+  the approximate view. Heavy-stun decay/poise recovery, multi-target tracking, full Glory cap/unlisted accrual,
+  Chariot travel/collision/banner placement, Squire automatic AI scheduling, enemy AI/movement, stuns/CC, stacking,
+  phases and mitigated incoming hits are not simulated. Supplied replacements and coordinated item/tree/gem/config
+  changes are evaluated for legality (base/slot, item level, affix capacity, attribute/resource requirements), lost
+  current stats (`lostStats`/`lostCurrentStats`/`gainedStats`/`statChanges`) and costs, accept supplied raw/owned/
+  listing/crafting-outcome items, and return replayable `replay` operations plus apply-allowlisted
+  `engineOperations` (`analysis.replay`); candidate generation, repair choice and acquisition strategy stay with the
+  caller.
 - Live trade/market requests are limited to HTTPS on official hosts (`pathofexile.com`, `poe.ninja`; loopback only
   in tests). The poe.ninja price adapter is league-aware for poe1/poe2 exchange overview data, returns provider
   estimates in the provider's currency and does not verify the active league unless `verifyLeague`/`checkLeague` is
@@ -940,7 +950,9 @@ is kept for a tree that comes without them.
 - Assistant provenance identifies what actually ran: executing engine/game/data versions, fork version/revision,
   Lua checkout revision, dirty status/files with dirty content/diff/artifact digests and the host executable
   manifest/digest (SHA-256 or a deterministic fallback; missing Git, a packaged build or an unreadable host executable
-  reports unknown, never clean, and baseline identity is kept separate from recalculation). There is no automatic
+  reports unknown, never clean, and baseline identity is kept separate from recalculation). Git commands use
+  platform-specific quoting/redirection and fall back to hashing executing files on disk when Git status/tree data is
+  unavailable; an actual Windows host has not been run in this test environment. There is no automatic
   alternate-engine checkout/execution or historical artifact archive.
 - Assistant work control and reuse are cooperative and in-process: cancellation/timeouts poll a per-request cancel
   file inside long Lua searches via `Work.lua` and are checked between operations/alternatives and between

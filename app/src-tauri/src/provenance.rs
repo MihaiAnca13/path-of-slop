@@ -206,6 +206,43 @@ fn value_from_layers(layers: &[Option<&Value>], keys: &[&str]) -> Value {
     Value::Null
 }
 
+fn bool_from_layers(layers: &[Option<&Value>], keys: &[&str]) -> Option<bool> {
+    for layer in layers.iter().flatten() {
+        for key in keys {
+            if let Some(value) = layer.get(*key).and_then(Value::as_bool) {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn dirty_contents_known_for(
+    state: &DirtyState,
+    explicit: Option<bool>,
+    complete: Option<bool>,
+    content_digest: Option<&String>,
+    dirty_digest: Option<&String>,
+    artifact_digest: Option<&String>,
+    artifacts_known: Option<bool>,
+) -> bool {
+    match state {
+        DirtyState::Clean => true,
+        DirtyState::Dirty => {
+            if explicit == Some(false) || complete == Some(false) {
+                return false;
+            }
+            if explicit == Some(true) {
+                return true;
+            }
+            content_digest.is_some()
+                || dirty_digest.is_some()
+                || (artifact_digest.is_some() && artifacts_known.unwrap_or(true))
+        }
+        DirtyState::Unknown => false,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum DirtyState {
     Clean,
@@ -331,13 +368,15 @@ impl VersionIdentity {
         );
         let lua_artifact_manifest = value_from_layers(&layers, &["luaArtifactManifest", "artifactManifest"]);
         let lua_dirty_files = value_from_layers(
-            &[checkout, Some(caps)],
+            &layers,
             &["dirtyFiles", "luaDirtyFiles"],
         );
         let lua_dirty_file_digests = value_from_layers(
-            &[checkout, Some(caps)],
+            &layers,
             &["dirtyFileDigests", "luaDirtyFileDigests"],
         );
+        let lua_dirty_complete = bool_from_layers(&layers, &["luaDirtyComplete", "dirtyComplete"]);
+        let lua_artifacts_known = bool_from_layers(&layers, &["luaArtifactsKnown", "artifactsKnown"]);
 
         let dirty_known = state != DirtyState::Unknown;
         let lua_dirty = match state {
@@ -347,17 +386,19 @@ impl VersionIdentity {
         };
         let clean = state == DirtyState::Clean;
         let unknown = state == DirtyState::Unknown;
-        let explicit_dirty_contents_known = checkout
-            .and_then(|value| value.get("dirtyContentsKnown"))
-            .and_then(Value::as_bool)
-            .or_else(|| provenance.and_then(|value| value.get("dirtyContentsKnown")).and_then(Value::as_bool));
-        let dirty_contents_known = match state {
-            DirtyState::Clean => true,
-            DirtyState::Dirty => explicit_dirty_contents_known.unwrap_or(
-                lua_content_digest.is_some() || lua_dirty_digest.is_some() || lua_diff_digest.is_some(),
-            ),
-            DirtyState::Unknown => false,
-        };
+        let explicit_dirty_contents_known = bool_from_layers(
+            &layers,
+            &["luaDirtyContentsKnown", "dirtyContentsKnown"],
+        );
+        let dirty_contents_known = dirty_contents_known_for(
+            &state,
+            explicit_dirty_contents_known,
+            lua_dirty_complete,
+            lua_content_digest.as_ref(),
+            lua_dirty_digest.as_ref(),
+            lua_artifact_digest.as_ref(),
+            lua_artifacts_known,
+        );
         let explicit_identity_known = checkout
             .and_then(|value| value.get("identityKnown"))
             .and_then(Value::as_bool)
@@ -378,7 +419,13 @@ impl VersionIdentity {
                     }),
             )
         } else if state == DirtyState::Dirty && !dirty_contents_known {
-            Some("dirty checkout has no content digest; dirty filenames alone do not identify the modified contents that ran".to_string())
+            let reason = string_from_layers(&layers, &["unknownReason"]);
+            Some(match reason {
+                Some(reason) => format!(
+                    "dirty checkout has no content digest; dirty filenames alone do not identify the modified contents that ran ({reason})"
+                ),
+                None => "dirty checkout has no content digest; dirty filenames alone do not identify the modified contents that ran".to_string(),
+            })
         } else {
             None
         };
@@ -391,8 +438,15 @@ impl VersionIdentity {
             .or_else(|| fork_object.and_then(|fork| non_empty_string(fork.get("revision"))))
             .unwrap_or_else(|| FORK_REVISION.to_string());
 
-        let host_artifacts = host_artifacts();
-        let host_artifact_digest = host_artifacts.get("digest").and_then(Value::as_str).map(str::to_string);
+        // The host artifact identity is the current process's own executable unless the supplied capabilities
+        // already carry a known host manifest/digest (for example merged scratch-engine info or stored records).
+        let provided_host = caps
+            .get("hostArtifacts")
+            .filter(|value| value.is_object() && value.get("known").and_then(Value::as_bool) == Some(true))
+            .cloned();
+        let host_artifacts = provided_host.unwrap_or_else(host_artifacts);
+        let host_artifact_digest = non_empty_string(caps.get("hostArtifactDigest"))
+            .or_else(|| non_empty_string(host_artifacts.get("digest")));
         let lua_provenance = provenance.cloned().unwrap_or(Value::Null);
 
         VersionIdentity {
@@ -442,7 +496,7 @@ impl VersionIdentity {
         let game_version = scalar_value(value.get("gameVersion").or_else(|| value.get("gameDataVersion")));
         let data_revision = scalar_value(value.get("dataRevision").or_else(|| value.get("dataVersion")));
         let lua_revision = string_from_layers(&layers, &["luaRevision", "revision"]);
-        let lua_short_revision = string_from_layers(&[checkout, Some(value)], &["shortRevision"]);
+        let lua_short_revision = string_from_layers(&[checkout, Some(value), stored_provenance], &["shortRevision"]);
         let explicit_known = value.get("luaDirtyKnown").and_then(Value::as_bool).unwrap_or(false);
         let state = match value.get("luaDirtyKnown").and_then(Value::as_bool) {
             Some(true) => determine_dirty_state(value, checkout, stored_provenance),
@@ -456,23 +510,32 @@ impl VersionIdentity {
         let clean = value.get("clean").and_then(Value::as_bool).unwrap_or(explicit_known && state == DirtyState::Clean);
         let unknown = value.get("unknown").and_then(Value::as_bool).unwrap_or(!explicit_known || state == DirtyState::Unknown);
         let identity_known = value.get("identityKnown").and_then(Value::as_bool).unwrap_or(false);
-        let dirty_contents_known = value
-            .get("dirtyContentsKnown")
-            .and_then(Value::as_bool)
-            .unwrap_or(explicit_known && state == DirtyState::Clean);
-        let unknown_reason = non_empty_string(value.get("unknownReason"))
-            .or_else(|| string_from_layers(&[stored_provenance, checkout], &["unknownReason"]));
         let lua_content_digest = string_from_layers(&layers, &["luaContentDigest", "contentDigest"]);
         let lua_dirty_digest = string_from_layers(&layers, &["luaDirtyDigest", "dirtyDigest"]);
         let lua_diff_digest = string_from_layers(&layers, &["luaDiffDigest", "diffDigest"]);
         let lua_artifact_digest = string_from_layers(&layers, &["luaArtifactDigest", "artifactDigest"]);
-        let lua_artifact_manifest = value
-            .get("luaArtifactManifest")
-            .cloned()
-            .filter(|value| !value.is_null())
-            .unwrap_or(Value::Null);
-        let lua_dirty_files = value.get("luaDirtyFiles").cloned().unwrap_or(Value::Null);
-        let lua_dirty_file_digests = value.get("luaDirtyFileDigests").cloned().unwrap_or(Value::Null);
+        let lua_artifact_manifest = value_from_layers(&layers, &["luaArtifactManifest", "artifactManifest"]);
+        let lua_dirty_files = value_from_layers(&layers, &["luaDirtyFiles", "dirtyFiles"]);
+        let lua_dirty_file_digests = value_from_layers(&layers, &["luaDirtyFileDigests", "dirtyFileDigests"]);
+        let lua_dirty_complete = bool_from_layers(&layers, &["luaDirtyComplete", "dirtyComplete"]);
+        let lua_artifacts_known = bool_from_layers(&layers, &["luaArtifactsKnown", "artifactsKnown"]);
+        let explicit_dirty_contents_known = bool_from_layers(&layers, &["luaDirtyContentsKnown", "dirtyContentsKnown"]);
+        let dirty_contents_known = dirty_contents_known_for(
+            &state,
+            explicit_dirty_contents_known,
+            lua_dirty_complete,
+            lua_content_digest.as_ref(),
+            lua_dirty_digest.as_ref(),
+            lua_artifact_digest.as_ref(),
+            lua_artifacts_known,
+        );
+        let unknown_reason = non_empty_string(value.get("unknownReason"))
+            .or_else(|| string_from_layers(&[stored_provenance, checkout], &["unknownReason"]))
+            .or_else(|| {
+                (state == DirtyState::Dirty && !dirty_contents_known).then(|| {
+                    "dirty checkout has no content digest; dirty filenames alone do not identify the modified contents that ran".to_string()
+                })
+            });
         let stored_host = value.get("hostArtifacts").filter(|value| value.is_object()).cloned();
         let host_artifacts = stored_host.unwrap_or_else(|| {
             json!({
@@ -558,19 +621,29 @@ impl VersionIdentity {
             Value::Object(map) => map.clone(),
             _ => Map::new(),
         };
-        provenance.entry("schemaVersion").or_insert_with(|| json!(PROVENANCE_SCHEMA_VERSION));
+        provenance.insert("schemaVersion".into(), json!(PROVENANCE_SCHEMA_VERSION));
         provenance.entry("kind").or_insert_with(|| json!("executing"));
         provenance.insert("engineVersion".into(), self.engine_version.clone());
         provenance.insert("gameVersion".into(), self.game_version.clone());
         provenance.insert("dataRevision".into(), self.data_revision.clone());
+        provenance.insert("revision".into(), json!(self.lua_revision));
+        provenance.insert("shortRevision".into(), json!(self.lua_short_revision));
         provenance.insert("luaRevision".into(), json!(self.lua_revision));
+        provenance.insert("status".into(), json!(self.dirty_status));
         provenance.insert("dirtyStatus".into(), json!(self.dirty_status));
         provenance.insert("dirtyKnown".into(), json!(self.lua_dirty_known));
         provenance.insert("dirty".into(), self.lua_dirty.clone());
+        provenance.insert("clean".into(), json!(self.clean));
+        provenance.insert("unknown".into(), json!(self.unknown));
+        provenance.insert("identityKnown".into(), json!(self.identity_known));
+        provenance.insert("dirtyContentsKnown".into(), json!(self.dirty_contents_known));
         provenance.insert("contentDigest".into(), json!(self.lua_content_digest));
         provenance.insert("dirtyDigest".into(), json!(self.lua_dirty_digest));
         provenance.insert("diffDigest".into(), json!(self.lua_diff_digest));
         provenance.insert("artifactDigest".into(), json!(self.lua_artifact_digest));
+        provenance.entry("artifactManifest").or_insert_with(|| self.lua_artifact_manifest.clone());
+        provenance.entry("dirtyFiles").or_insert_with(|| self.lua_dirty_files.clone());
+        provenance.entry("dirtyFileDigests").or_insert_with(|| self.lua_dirty_file_digests.clone());
         provenance.insert("hostArtifacts".into(), self.host_artifacts.clone());
         provenance.insert("hostArtifactDigest".into(), json!(self.host_artifact_digest));
         if let Some(reason) = &self.unknown_reason {
@@ -806,6 +879,61 @@ mod tests {
         assert_eq!(unresolved.dirty_status, "dirty");
         assert!(!unresolved.dirty_contents_known);
         assert!(unresolved.warnings().iter().any(|warning| warning.contains("without a content digest")));
+
+        // A diff digest alone does not identify unreadable/untracked dirty contents; dirtyComplete=false stays unknown.
+        let diff_only = VersionIdentity::from_capabilities(&json!({
+            "luaRevision": "abcdef1234567890",
+            "luaDirty": true,
+            "luaDirtyKnown": true,
+            "luaDiffDigest": "diff-only",
+            "luaArtifactDigest": "partial-artifact",
+            "luaCheckout": {
+                "dirty": true, "dirtyKnown": true, "status": "dirty",
+                "diffDigest": "diff-only", "artifactDigest": "partial-artifact",
+                "dirtyComplete": false, "artifactsKnown": false, "dirtyContentsKnown": false,
+                "unknownReason": "dirty file content unavailable: a.lua"
+            }
+        }));
+        assert_eq!(diff_only.dirty_status, "dirty");
+        assert!(!diff_only.dirty_contents_known);
+        assert!(diff_only.warnings().iter().any(|warning| warning.contains("without a content digest")));
+    }
+
+    #[test]
+    fn stored_provenance_keeps_dirty_digests_and_legacy_unknowns() {
+        let stored = json!({
+            "engineVersion": "0.27",
+            "luaRevision": "abcdef1234567890",
+            "luaDirty": true,
+            "luaDirtyKnown": true,
+            "luaContentDigest": "content-a",
+            "luaDirtyDigest": "dirty-a",
+            "luaDiffDigest": "diff-a",
+            "luaArtifactDigest": "artifact-a",
+            "luaArtifactManifest": [{ "path": "src/Ext/Engine/Inspect.lua", "digest": "artifact-a" }],
+            "hostArtifacts": { "known": true, "digest": "host-a" },
+            "hostArtifactDigest": "host-a"
+        });
+        let identity = VersionIdentity::from_stored_json(&stored);
+        assert_eq!(identity.lua_dirty, json!(true));
+        assert!(identity.lua_dirty_known);
+        assert!(identity.dirty_contents_known);
+        assert_eq!(identity.lua_content_digest.as_deref(), Some("content-a"));
+        assert_eq!(identity.lua_diff_digest.as_deref(), Some("diff-a"));
+        assert_eq!(identity.lua_artifact_digest.as_deref(), Some("artifact-a"));
+        assert_eq!(identity.host_artifact_digest.as_deref(), Some("host-a"));
+        assert!(identity.to_json()["provenance"]["dirtyDigest"].is_string());
+        assert_eq!(identity.to_json()["provenance"]["dirtyDigest"], json!("dirty-a"));
+
+        let legacy = VersionIdentity::from_stored_json(&json!({
+            "engineVersion": "0.27", "luaRevision": "abc", "luaDirty": false,
+            "luaCheckout": { "revision": "abc", "dirty": false }
+        }));
+        assert_eq!(legacy.lua_dirty, json!("unknown"));
+        assert!(!legacy.lua_dirty_known);
+        assert!(!legacy.clean);
+        assert!(legacy.unknown);
+        assert!(!legacy.dirty_contents_known);
     }
 
     #[test]

@@ -981,4 +981,785 @@ describe("Engine analysis", function()
 		assert.is_true(table.concat(twice.assumed, " "):find("Anchor Drop trigger is caller-supplied", 1, true) ~= nil)
 	end)
 
+	it("resolves executable occupancy, charges, resources and failed actions separately from approximate totals", function()
+		local before = summary()
+		local result = Analysis.Encounter(build, {
+			duration = 4,
+			resources = { mana = 100 },
+			actions = {
+				{ skill = 1, at = 0, duration = 0.8, occupancy = 0.5, hits = 1, cooldown = 2, uses = 1, name = "first" },
+				{ skill = 1, at = 0.3, duration = 0.8, occupancy = 0.5, hits = 1, cooldown = 2, uses = 1, name = "overlap" },
+				{ skill = 1, at = 2.2, duration = 0.5, occupancy = 0.2, hits = 1, name = "recovered" },
+			},
+		})
+		assert.is_true(result.approximation)
+		assert.is_true(#result.approximationLimits > 0)
+		assert.is_table(result.executableTimeline)
+		assert.is_table(result.executableTotals)
+		assert.is_true(result.totals.damage > result.executableTotals.damage,
+			"approximate totals include the failed overlapping action")
+		assert.is_true(result.totals.perSkill.overlap and result.totals.perSkill.overlap > 0)
+		assert.is_nil(result.executableTotals.perSkill.overlap, "failed action is excluded from executable totals")
+		assert.is_true(result.executableTotals.perSkill.first > 0)
+		assert.is_true(result.executableTotals.perSkill.recovered > 0)
+		local byAction = { }
+		for _, row in ipairs(result.executableActions) do byAction[row.action] = row end
+		assert.are.equal("executed", byAction[1].status)
+		assert.are.equal("failed", byAction[2].status)
+		assert.are.equal("occupancy_overlap", byAction[2].failure)
+		assert.are.equal(0, byAction[2].damage)
+		assert.are.equal("executed", byAction[3].status)
+		assert.is_true(byAction[3].start >= 2.2 - 1e-6)
+		assert.is_true(byAction[3].damage > 0)
+		assert.are.equal(1, #result.failedActions)
+		assert.are.equal(2, result.failedActions[1].action)
+		local kinds = { }
+		for _, violation in ipairs(result.violations) do kinds[violation.kind] = true end
+		assert.is_true(kinds.occupancy_overlap)
+		assert.is_true(kinds.cooldown_spacing)
+		assert.is_false(result.timelineValidation.executable)
+		assert.is_false(result.timelineValidation.validated)
+		local sawStart, sawRecovered = false, false
+		for _, point in ipairs(result.executableTimeline) do
+			if math.abs(point.time - 0.3) < 1e-6 then sawStart = true end
+			if math.abs(point.time - 2.2) < 1e-6 then sawRecovered = true end
+		end
+		assert.is_true(sawStart and sawRecovered)
+		assert.is_true(close(before.CombinedDPS, summary().CombinedDPS))
+	end)
+
+	it("accumulates PoB HeavyStunBuildupAvg and uses heavy-stunned conditional PoB output during the window", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nConditional Ring\nGold Ring\nImplicits: 0\n40% more Damage against Heavy Stunned Enemies", slot = "Ring 1" })
+		local result = Analysis.Encounter(build, {
+			duration = 1.5,
+			settings = { config = { enemyLevel = 1 } },
+			actions = {
+				{ skill = 1, at = 0, duration = 0.225, occupancy = 0.3, hits = 4, name = "builder" },
+				{ skill = 1, at = 0.3, duration = 1.0, occupancy = 0.3, name = "payoff" },
+			},
+		})
+		assert.is_true(result.timelineValidation.executable)
+		assert.is_true(result.timelineValidation.validated)
+		assert.are.equal(0, #result.violations)
+		assert.are.equal(1, #result.heavyStun.events)
+		local event = result.heavyStun.events[1]
+		assert.are.equal("heavy_stun", event.kind)
+		assert.are.equal(1, event.action)
+		assert.is_true(close(event.at, 0.225))
+		assert.is_true(close(event.duration, 0.35))
+		assert.is_true(close(event.stop, 0.575))
+		assert.is_truthy(event.source:find("HeavyStunBuildupAvg", 1, true))
+		assert.is_truthy(event.durationSource:find("EnemyStunDuration", 1, true))
+		assert.is_false(result.heavyStun.decayModeled)
+		local byName = { }
+		for _, row in ipairs(result.executableActions) do byName[row.name] = row end
+		local builder, payoff = byName.builder, byName.payoff
+		assert.are.equal("executed", builder.status)
+		assert.are.equal("executed", payoff.status)
+		assert.is_true(builder.states.normal.heavyStunBuildupAvg > 20)
+		assert.is_true(close(builder.states.normal.heavyStunBuildupAvg * 4, event.buildup))
+		assert.is_true(payoff.states.heavyStunnedCalculated)
+		assert.is_true(payoff.states.heavyStunned.dps > payoff.states.normal.dps * 1.39)
+		assert.is_true(payoff.states.heavyStunned.dps < payoff.states.normal.dps * 1.41)
+		local overlap = math.max(0, math.min(payoff.stop, event.stop) - math.max(payoff.damageStart, event.at))
+		local normalTime = (payoff.stop - payoff.damageStart) - overlap
+		local expectedPayoff = overlap * payoff.states.heavyStunned.dps + normalTime * payoff.states.normal.dps
+		assert.is_true(close(payoff.damage, expectedPayoff),
+			("payoff damage %.4f should equal %.4f from %.3fs heavy + %.3fs normal PoB output"):format(
+				payoff.damage, expectedPayoff, overlap, normalTime))
+		local naiveDifference = overlap * (payoff.states.heavyStunned.dps - payoff.states.normal.dps)
+		assert.is_true(naiveDifference > 100)
+		assert.is_true(close(result.executableTotals.damage - result.totals.damage, naiveDifference, 1e-3),
+			"executable damage differs from the naive normal-state sum by the heavy-stunned conditional delta")
+		local sawHeavyPoint, sawNormalAgain = false, false
+		for _, point in ipairs(result.executableTimeline) do
+			if math.abs(point.time - event.at) < 1e-6 then
+				sawHeavyPoint = point.heavyStunned == true
+			end
+			if point.time > event.stop + 1e-6 then
+				sawNormalAgain = point.heavyStunned == false
+			end
+		end
+		assert.is_true(sawHeavyPoint and sawNormalAgain)
+		assert.is_truthy(table.concat(result.validated, " "):find("conditionEnemyHeavyStunned=true", 1, true))
+		assert.is_truthy(table.concat(result.assumed, " "):find("decay", 1, true))
+		local sawOffenceSource = false
+		for _, row in ipairs(result.evidence) do
+			if row.kind == "source" and row.path == "src/Modules/CalcOffence.lua" then sawOffenceSource = true end
+		end
+		assert.is_true(sawOffenceSource)
+	end)
+
+	it("tracks cited Glory generation and consumption and fails unfunded actions", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nTest Club\nWooden Club\nImplicits: 0", slot = "Weapon 1" })
+		ok({ cmd = "skills.setGem", group = "new", slot = 1, gemId = "Metadata/Items/Gems/SkillGemHammerOfTheGods", level = 20 })
+		local hammerGroup
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			local gem = group.gemList and group.gemList[1]
+			local name = gem and ((gem.gemData and gem.gemData.name) or gem.nameSpec)
+			if name == "Hammer of the Gods" then hammerGroup = index end
+		end
+		assert.is_number(hammerGroup)
+		local funded = Analysis.Encounter(build, {
+			duration = 10,
+			initialGlory = 20,
+			maxGlory = 100,
+			monsterPower = 40,
+			actions = {
+				{ skill = hammerGroup, at = 0, duration = 4, occupancy = 0.5, uses = 1, heavyStun = true, name = "h1" },
+				{ skill = hammerGroup, at = 5, duration = 4, occupancy = 0.5, uses = 1, name = "h2" },
+			},
+		})
+		assert.is_true(funded.timelineValidation.executable)
+		assert.is_true(funded.timelineValidation.validated)
+		assert.are.equal(0, #funded.violations)
+		assert.are.equal(20, funded.glory.start)
+		assert.are.equal(40, funded.glory.spent)
+		assert.are.equal(40, funded.glory.gained)
+		assert.are.equal(20, funded.glory.ending)
+		assert.are.equal(100, funded.glory.max)
+		assert.are.equal(40, funded.glory.monsterPower)
+		assert.is_truthy(funded.glory.monsterPowerSource:find("caller-supplied monsterPower override", 1, true))
+		assert.are.equal(1, #funded.glory.sources)
+		local source = funded.glory.sources[1]
+		assert.are.equal("active_skill_generates_mp_%_glory_per_heavy_stun", source.source)
+		assert.are.equal(100, source.percent)
+		assert.are.equal(40, source.amount)
+		assert.are.equal(40, funded.glory.events[1].amount)
+		assert.are.equal(1, funded.glory.events[1].action)
+		local actionsByAction = { }
+		for _, row in ipairs(funded.executableActions) do actionsByAction[row.action] = row end
+		assert.are.equal("executed", actionsByAction[1].status)
+		assert.are.equal("executed", actionsByAction[2].status)
+		assert.are.equal(40, actionsByAction[1].gloryGained)
+		assert.are.equal(0, actionsByAction[2].gloryGained)
+		local pointZero
+		for _, point in ipairs(funded.executableTimeline) do
+			if math.abs(point.time) < 1e-9 then pointZero = point end
+		end
+		assert.is_truthy(pointZero)
+		assert.are.equal(40, pointZero.glory)
+		local assumedText = table.concat(funded.assumed, " ")
+		assert.is_truthy(assumedText:find("Monster Power 40", 1, true))
+		assert.is_truthy(assumedText:find("monsterPower override", 1, true))
+		assert.is_truthy(assumedText:find("maxGlory=100", 1, true))
+
+		local unfunded = Analysis.Encounter(build, {
+			duration = 10,
+			initialGlory = 0,
+			actions = {
+				{ skill = hammerGroup, at = 0, duration = 4, occupancy = 0.5, uses = 1, heavyStun = true, name = "unfunded" },
+			},
+		})
+		assert.is_false(unfunded.timelineValidation.executable)
+		assert.are.equal(1, #unfunded.failedActions)
+		assert.are.equal("insufficient_glory", unfunded.failedActions[1].kind)
+		assert.is_true(unfunded.totals.damage > 0, "approximate totals remain available")
+		assert.are.equal(0, unfunded.executableTotals.damage)
+		assert.is_nil(unfunded.executableTotals.perSkill.unfunded)
+	end)
+
+	it("auto-triggers Anchor Drop from a rare heavy-stun event and enforces cooldown and enemy rarity", function()
+		ok({ cmd = "items.equip", raw = "Rarity: UNIQUE\nTidebreaker\nPointed Maul\nImplicits: 1\nGrants Skill: Level 20 Anchor Drop\nTrigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies", slot = "Weapon 1" })
+		local function encounter(enemy, actions)
+			return Analysis.Encounter(build, {
+				duration = 6,
+				enemy = enemy,
+				actions = actions,
+			})
+		end
+		local stunAction = { skill = 1, at = 1, duration = 0.2, occupancy = 0.2, heavyStun = true, name = "stun" }
+		local anchorAction = { skill = "Anchor Drop", duration = 2, occupancy = 0.5, triggeredBy = "heavy_stun", name = "anchor" }
+		local triggered = encounter({ rarity = "rare" }, { stunAction, anchorAction })
+		assert.is_true(triggered.timelineValidation.executable)
+		assert.is_true(triggered.timelineValidation.validated)
+		assert.are.equal(0, #triggered.violations)
+		local row = triggered.executableActions[2]
+		assert.are.equal("executed", row.status)
+		assert.is_true(close(row.start, 1))
+		assert.is_true(close(row.damageStart, 2.5))
+		assert.is_true(close(row.impactDelay, 1.5))
+		assert.is_truthy(row.impactDelaySource:find("skill_unscalable_fall_time_ms", 1, true))
+		assert.is_true(close(row.cooldownSeconds, 2))
+		assert.are.equal("skill data cooldown", row.cooldownSource)
+		assert.are.equal(1, row.storedUses)
+		assert.is_true(row.damage > 0)
+		local sawActionTrigger, sawHeavy = false, false
+		for _, event in ipairs(triggered.triggerEvents) do
+			if event.kind == "action_trigger" and event.action == 2 then
+				sawActionTrigger = event.triggeredBy == "heavy_stun" and event.enemyRarity == "rare"
+					and math.abs(event.scheduledStart - 1) < 1e-6
+			end
+			if event.kind == "heavy_stun" and event.action == 1 then sawHeavy = true end
+		end
+		assert.is_true(sawActionTrigger and sawHeavy)
+
+		local normalRarity = encounter({ rarity = "normal" }, { stunAction, anchorAction })
+		assert.is_false(normalRarity.timelineValidation.executable)
+		assert.are.equal(1, #normalRarity.failedActions)
+		assert.are.equal(2, normalRarity.failedActions[1].action)
+		assert.are.equal("enemy_rarity_not_rare_or_unique", normalRarity.failedActions[1].kind)
+		assert.are.equal(0, normalRarity.executableActions[2].damage)
+
+		local missingRarity = encounter(nil, { stunAction, anchorAction })
+		assert.is_false(missingRarity.timelineValidation.executable)
+		assert.are.equal("missing_enemy_rarity", missingRarity.failedActions[1].kind)
+
+		local noTrigger = encounter({ rarity = "rare" }, { anchorAction })
+		assert.are.equal(1, #noTrigger.failedActions)
+		assert.are.equal("missing_heavy_stun_trigger", noTrigger.failedActions[1].kind)
+		assert.is_true(noTrigger.totals.damage > 0)
+		assert.are.equal(0, noTrigger.executableTotals.damage)
+
+		local cooldown = encounter({ rarity = "rare" }, {
+			stunAction,
+			{ skill = "Anchor Drop", duration = 2, occupancy = 0.5, triggeredBy = "heavy_stun", name = "anchorA" },
+			{ skill = "Anchor Drop", duration = 2, occupancy = 0.5, triggeredBy = "heavy_stun", name = "anchorB" },
+		})
+		assert.is_false(cooldown.timelineValidation.executable)
+		assert.are.equal(1, #cooldown.failedActions)
+		assert.are.equal(3, cooldown.failedActions[1].action)
+		assert.are.equal("cooldown_spacing", cooldown.failedActions[1].kind)
+		local cooldownRow = cooldown.executableActions[2]
+		assert.are.equal("executed", cooldownRow.status)
+	end)
+
+	it("fails an underfunded action and allows later recovery of resources", function()
+		local result = Analysis.Encounter(build, {
+			duration = 8,
+			resources = { mana = 100 },
+			actions = {
+				{ skill = 1, at = 0, duration = 2, occupancy = 0.2, hits = 2, name = "a1" },
+				{ skill = 1, at = 2, duration = 1, occupancy = 0.2, name = "a2" },
+				{ skill = 1, at = 6, duration = 1, occupancy = 0.2, name = "a3" },
+			},
+		})
+		local byAction = { }
+		for _, row in ipairs(result.executableActions) do byAction[row.action] = row end
+		assert.are.equal("executed", byAction[1].status)
+		assert.are.equal("failed", byAction[2].status)
+		assert.are.equal("insufficient_mana", byAction[2].failure)
+		assert.are.equal(0, byAction[2].damage)
+		assert.are.equal("executed", byAction[3].status)
+		assert.is_true(close(byAction[3].start, 6))
+		assert.is_true(byAction[3].damage > 0)
+		assert.is_true(result.totals.damage > result.executableTotals.damage)
+		assert.is_true(result.totals.perSkill.a2 > 0)
+		assert.is_nil(result.executableTotals.perSkill.a2)
+		assert.is_true(result.executableTotals.perSkill.a1 > 0)
+		assert.is_true(result.executableTotals.perSkill.a3 > 0)
+		assert.is_false(result.timelineValidation.resourcesValid)
+		local kindSeen = false
+		for _, violation in ipairs(result.violations) do
+			if violation.kind == "insufficient_mana" and violation.action == 2 then kindSeen = true end
+		end
+		assert.is_true(kindSeen)
+		local atTwo, atSix
+		for _, point in ipairs(result.executableTimeline) do
+			if math.abs(point.time - 2) < 1e-6 then atTwo = point end
+			if math.abs(point.time - 6) < 1e-6 then atSix = point end
+		end
+		assert.is_truthy(atTwo and atSix)
+		assert.is_true(atTwo.resources.mana < 20)
+		assert.is_true(atSix.resources.mana > atTwo.resources.mana + 100)
+		assert.is_truthy(table.concat(result.assumed, " "):find("starting resources override", 1, true))
+	end)
+
+	it("keeps caller multipliers and ramps unvalidated in executable evaluation", function()
+		local result = Analysis.Encounter(build, {
+			duration = 2,
+			actions = { { skill = 1, at = 0, duration = 2, multiplier = 2, rampSeconds = 1 } },
+		})
+		assert.is_true(result.timelineValidation.executable)
+		assert.is_false(result.timelineValidation.validated)
+		assert.is_false(result.executableTotals.validated)
+		local row = result.executableActions[1]
+		assert.are.equal("executed", row.status)
+		assert.is_false(row.validated)
+		assert.is_true(#row.unsupported >= 2)
+		assert.is_true(#result.executableTotals.unsupported >= 2)
+		assert.is_true(#result.execution.unsupportedInteractions >= 2)
+		local assumedText = table.concat(result.assumed, " ")
+		assert.is_truthy(assumedText:find("multiplier=2", 1, true))
+		assert.is_truthy(assumedText:find("rampSeconds=1", 1, true))
+		assert.is_truthy(table.concat(result.unsupported, " "):find("not a validated combat claim", 1, true))
+
+		local plain = Analysis.Encounter(build, {
+			duration = 2,
+			actions = { { skill = 1, at = 0, duration = 2 } },
+		})
+		local ramped = Analysis.Encounter(build, {
+			duration = 2,
+			actions = { { skill = 1, at = 0, duration = 2, rampSeconds = 1 } },
+		})
+		assert.is_true(plain.timelineValidation.validated)
+		assert.is_false(ramped.timelineValidation.validated)
+		assert.is_true(ramped.executableTotals.damage < plain.executableTotals.damage,
+			"linear ramp reduces executable damage over the window")
+	end)
+
+	it("checks replacement legality, requirements and lost current stats with replay agreement", function()
+		local before = summary()
+		local validRaw = table.concat({
+			"Rarity: RARE",
+			"Supplied Replacement",
+			"Ruby Ring",
+			"Item Level: 80",
+			"Implicits: 0",
+			"+15 to Strength",
+		}, "\n")
+		local result = Analysis.Search(build, {
+			candidates = {
+				items = { { raw = validRaw, slot = "Ring 1", cost = 5, currency = "exalted", key = "validReplacement" } },
+				settings = { { var = "buffOnslaught", value = true, cost = 2, currency = "exalted", key = "repair" } },
+			},
+			objectives = { "Life", "CombinedDPS", "Int", "FireResist" },
+			constraints = { minLife = 1, minInt = 1 },
+			budget = { amount = 10, currency = "exalted" },
+			maxOperations = 2,
+			maxEvaluations = 10,
+		})
+		local package
+		for _, entry in ipairs(result.packages) do
+			local hasItem, hasRepair = false, false
+			for _, op in ipairs(entry.operations) do
+				if op.kind == "items" and op.id == "validReplacement" then hasItem = true end
+				if op.kind == "setting" and op.var == "buffOnslaught" then hasRepair = true end
+			end
+			if hasItem and hasRepair then package = entry break end
+		end
+		assert.is_truthy(package)
+		assert.are.equal("valid", package.legality.status, table.concat(package.legality.missingEvidence, "; ") .. " / " .. table.concat(package.legality.issues, "; "))
+		assert.is_true(package.legality.valid)
+		assert.are.equal(0, #package.legality.issues)
+		assert.are.equal(0, #package.legality.missingEvidence)
+		assert.are.equal("valid", package.requirements.status)
+		assert.are.equal(0, #package.requirements.issues)
+		assert.are.equal(0, #package.requirements.missingEvidence)
+		assert.is_true(package.costKnown)
+		assert.are.equal(7, package.cost)
+		assert.is_true(package.withinBudget)
+		assert.are.equal("within", package.affordability)
+		assert.is_true(package.affordabilityKnown)
+		local lostLife, lostResist, gainedStr = false, false, false
+		for _, change in ipairs(package.lostStats) do
+			assert.is_number(change.before)
+			assert.is_number(change.after)
+			assert.is_number(change.delta)
+			assert.is_true(change.delta < 0)
+			if change.metric == "Life" then lostLife = true end
+			if change.metric == "FireResist" then lostResist = true end
+		end
+		for _, change in ipairs(package.lostCurrentStats) do
+			if change.metric == "Life" then
+				assert.is_true(close(change.before, before.Life))
+				assert.is_true(close(change.after, package.metrics.Life))
+			end
+		end
+		for _, change in ipairs(package.gainedStats) do
+			if change.metric == "Str" then gainedStr = true end
+		end
+		assert.is_true(lostResist, "replacing the current ring should report lost resistance")
+		assert.is_true(gainedStr, "the replacement's Strength should be reported as gained")
+		assert.is_true(#package.lostStats > 0)
+		assert.is_true(#package.statChanges >= 3)
+
+		local replay = Analysis.Replay(build, package.replay)
+		assert.is_true(replay.replayable)
+		assert.are.equal(package.legality.status, replay.legality.status)
+		assert.are.equal(package.requirements.status, replay.requirements.status)
+		assert.are.equal(package.cost, replay.cost)
+		assert.are.equal(package.costKnown, replay.costKnown)
+		assert.are.equal(package.withinBudget, replay.withinBudget)
+		assert.are.equal(package.affordability, replay.affordability)
+		assert.are.equal(#package.lostStats, #replay.lostStats)
+		assert.are.equal(#package.gainedStats, #replay.gainedStats)
+		for stat, value in pairs(package.metrics) do
+			assert.is_true(close(value, replay.metrics[stat]), "replay metric mismatch for " .. stat)
+		end
+		assert.are.equal(#package.engineOperations, #replay.engineOperations)
+		assert.is_true(close(before.Life, summary().Life))
+
+		local illegalLevel = Analysis.Search(build, {
+			candidates = { items = { {
+				raw = "Rarity: RARE\nIllegal Ring\nRuby Ring\nItem Level: 56\nImplicits: 0\n+135 to maximum Mana",
+				slot = "Ring 1", cost = 1, currency = "exalted", key = "illegalLevel",
+			} } },
+			objectives = { "Life" },
+			maxEvaluations = 5,
+		})
+		local illegalPackage
+		for _, entry in ipairs(illegalLevel.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "illegalLevel" then illegalPackage = entry end
+		end
+		assert.is_truthy(illegalPackage)
+		assert.are.equal("invalid", illegalPackage.legality.status)
+		assert.is_true(table.concat(illegalPackage.legality.issues, "; "):find("requires item level", 1, true) ~= nil)
+		local illegalReplay = Analysis.Replay(build, illegalPackage.replay)
+		assert.are.equal("invalid", illegalReplay.legality.status)
+
+		local wrongSlot = Analysis.Search(build, {
+			candidates = { items = { { raw = RING_A, slot = "Helmet", cost = 0, currency = "exalted", key = "wrongSlot" } } },
+			objectives = { "Life" },
+			maxEvaluations = 5,
+		})
+		local wrongSlotPackage
+		for _, entry in ipairs(wrongSlot.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "wrongSlot" then wrongSlotPackage = entry end
+		end
+		assert.is_truthy(wrongSlotPackage)
+		assert.are.equal("invalid", wrongSlotPackage.legality.status)
+		assert.is_true(table.concat(wrongSlotPackage.legality.issues, "; "):find("can't go in slot", 1, true) ~= nil)
+
+		local duplicateRaw = table.concat({
+			"Rarity: RARE",
+			"Duplicate Ring",
+			"Ruby Ring",
+			"Item Level: 80",
+			"Crafted: true",
+			"Prefix: {range:0.5}IncreasedLife1",
+			"Prefix: {range:0.5}IncreasedLife2",
+			"Implicits: 0",
+		}, "\n")
+		local duplicate = Analysis.Search(build, {
+			candidates = { items = { { raw = duplicateRaw, slot = "Ring 1", cost = 0, currency = "exalted", key = "duplicate" } } },
+			objectives = { "Life" },
+			maxEvaluations = 5,
+		})
+		local duplicatePackage
+		for _, entry in ipairs(duplicate.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "duplicate" then duplicatePackage = entry end
+		end
+		assert.is_truthy(duplicatePackage)
+		assert.are.equal("invalid", duplicatePackage.legality.status)
+		assert.is_true(table.concat(duplicatePackage.legality.issues, "; "):find("appears 2 times", 1, true) ~= nil)
+
+		local heavyMace = Analysis.Search(build, {
+			candidates = { items = { {
+				raw = "Rarity: RARE\nTest Mace\nWarpick\nItem Level: 80\nImplicits: 0",
+				slot = "Weapon 1", cost = 0, currency = "exalted", key = "heavyMace",
+			} } },
+			objectives = { "Life" },
+			maxEvaluations = 5,
+		})
+		local macePackage
+		for _, entry in ipairs(heavyMace.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "heavyMace" then macePackage = entry end
+		end
+		assert.is_truthy(macePackage)
+		assert.are.equal("invalid", macePackage.requirements.status)
+		assert.is_true(table.concat(macePackage.requirements.issues, "; "):find("Strength", 1, true) ~= nil)
+		assert.are.equal("invalid", Analysis.Replay(build, macePackage.replay).requirements.status)
+
+		local uncertainRaw = table.concat({
+			"Rarity: RARE",
+			"Mystery Ring",
+			"Gold Ring",
+			"Implicits: 0",
+			"+50 to maximum Life",
+			"Grants the wearer a small pony",
+		}, "\n")
+		local uncertain = Analysis.Search(build, {
+			candidates = { items = { { raw = uncertainRaw, slot = "Ring 1", cost = 0, currency = "exalted", key = "uncertain" } } },
+			objectives = { "Life" },
+			maxEvaluations = 5,
+		})
+		local uncertainPackage
+		for _, entry in ipairs(uncertain.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "uncertain" then uncertainPackage = entry end
+		end
+		assert.is_truthy(uncertainPackage)
+		assert.are.equal("uncertain", uncertainPackage.legality.status)
+		assert.is_true(#uncertainPackage.legality.missingEvidence > 0)
+		assert.is_false(uncertainPackage.legality.invalid)
+		assert.are.equal("uncertain", Analysis.Replay(build, uncertainPackage.replay).legality.status)
+	end)
+
+	it("normalizes listing, owned and crafting-output inputs with honest costs and conversions", function()
+		local Crafting = LoadModule("Ext/Engine/Crafting")
+		local Market = LoadModule("Ext/Engine/Market")
+		local listingRaw = table.concat({
+			"Rarity: RARE",
+			"Listing Ring",
+			"Gold Ring",
+			"Item Level: 80",
+			"Implicits: 0",
+			"+150 to maximum Life",
+			"+30% to Fire Resistance",
+		}, "\n")
+		local listingRow = {
+			id = "listing1",
+			raw = listingRaw,
+			price = { amount = 2, currency = "divine", known = true },
+			priceKnown = true,
+			amount = 2,
+			currency = "divine",
+			availability = { account = "seller", indexed = "2026-12-22T10:00:00Z" },
+			listingLink = "https://example.invalid/listing1",
+		}
+		local listed = Analysis.Search(build, {
+			candidates = { items = { listingRow } },
+			objectives = { "Life" },
+			budget = { amount = 25, currency = "exalted" },
+			currencyRates = { { from = "divine", to = "exalted", rate = 10, source = "observed-fixture" } },
+			maxEvaluations = 5,
+		})
+		local listedPackage
+		for _, entry in ipairs(listed.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "listing1" then listedPackage = entry end
+		end
+		assert.is_truthy(listedPackage)
+		assert.is_true(listedPackage.costKnown)
+		assert.are.equal(20, listedPackage.cost)
+		assert.is_true(listedPackage.withinBudget)
+		assert.are.equal("within", listedPackage.affordability)
+		assert.are.equal(2, listedPackage.costByCurrency.divine)
+		assert.is_true(#listedPackage.conversions > 0)
+		local listedOp = listedPackage.operations[1]
+		assert.are.equal("listing", listedOp.source)
+		assert.are.equal("listing", listedOp.inputKind)
+		assert.are.equal("divine", listedOp.currency)
+		assert.are.equal("seller", listedOp.availability.account)
+		assert.are.equal("https://example.invalid/listing1", listedOp.listingLink)
+		assert.are.equal(listingRaw, listedOp.raw)
+		local listedReplay = Analysis.Replay(build, listedPackage.replay)
+		assert.are.equal(listedPackage.cost, listedReplay.cost)
+		assert.are.equal(listedPackage.withinBudget, listedReplay.withinBudget)
+		assert.are.equal(listedPackage.affordability, listedReplay.affordability)
+		assert.are.equal("listing", listedReplay.operations[1].source)
+
+		local unknownListing = Analysis.Search(build, {
+			candidates = { items = { {
+				id = "unknownListing", raw = listingRaw, priceKnown = false, unpriced = true,
+				availability = { account = "other" },
+			} } },
+			objectives = { "Life" },
+			budget = { amount = 25, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local unknownPackage
+		for _, entry in ipairs(unknownListing.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "unknownListing" then unknownPackage = entry end
+		end
+		assert.is_truthy(unknownPackage)
+		assert.is_false(unknownPackage.costKnown)
+		assert.is_nil(unknownPackage.cost)
+		assert.is_nil(unknownPackage.withinBudget)
+		assert.are.equal("unknown", unknownPackage.affordability)
+		assert.is_false(unknownPackage.affordabilityKnown)
+		assert.is_true(unknownPackage.conditional)
+		assert.is_true(unknownPackage.costUnknown)
+		assert.is_false(unknownPackage.operations[1].priceKnown)
+		assert.is_false(unknownPackage.operations[1].costKnown)
+		assert.are.equal("unknown", Analysis.Replay(build, unknownPackage.replay).affordability)
+
+		local incompatible = Analysis.Search(build, {
+			candidates = { items = { {
+				id = "divineListing", raw = listingRaw,
+				price = { amount = 2, currency = "divine", known = true }, priceKnown = true,
+			} } },
+			objectives = { "Life" },
+			budget = { amount = 25, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local incompatiblePackage
+		for _, entry in ipairs(incompatible.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "divineListing" then incompatiblePackage = entry end
+		end
+		assert.is_truthy(incompatiblePackage)
+		assert.is_true(incompatiblePackage.costKnown)
+		assert.is_false(incompatiblePackage.budgetComparable)
+		assert.is_nil(incompatiblePackage.cost)
+		assert.is_nil(incompatiblePackage.withinBudget)
+		assert.are.equal("unknown", incompatiblePackage.affordability)
+		assert.are.equal(2, incompatiblePackage.costByCurrency.divine)
+		assert.is_true(incompatiblePackage.conditional)
+		local incompatibleReplay = Analysis.Replay(build, incompatiblePackage.replay)
+		assert.is_false(incompatibleReplay.budgetComparable)
+		assert.is_nil(incompatibleReplay.withinBudget)
+
+		local owned = Market.Owned(build, { })
+		local ownedRow
+		for _, row in ipairs(owned.items) do
+			if row.raw and row.source == "build" then ownedRow = row break end
+		end
+		assert.is_truthy(ownedRow)
+		local ownedSearch = Analysis.Search(build, {
+			candidates = { items = { ownedRow } },
+			objectives = { "Life" },
+			budget = { amount = 0, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local ownedPackage
+		for _, entry in ipairs(ownedSearch.packages) do
+			if #entry.operations == 1 then ownedPackage = entry end
+		end
+		assert.is_truthy(ownedPackage)
+		assert.are.equal("build", ownedPackage.operations[1].source)
+		assert.are.equal("owned", ownedPackage.operations[1].inputKind)
+		assert.is_true(ownedPackage.operations[1].availability.owned)
+		assert.is_false(ownedPackage.costKnown)
+		local ownedFree = Analysis.Search(build, {
+			candidates = { items = { {
+				raw = RING_A, slot = "Ring 1", source = "build", location = "Ring 1",
+				equipped = true, spare = false, cost = 0, currency = "exalted", key = "ownedFree",
+			} } },
+			objectives = { "Life" },
+			budget = { amount = 0, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local freePackage
+		for _, entry in ipairs(ownedFree.packages) do
+			if #entry.operations == 1 and entry.operations[1].id == "ownedFree" then freePackage = entry end
+		end
+		assert.is_truthy(freePackage)
+		assert.is_true(freePackage.costKnown)
+		assert.are.equal(0, freePackage.cost)
+		assert.is_true(freePackage.withinBudget)
+		assert.is_true(freePackage.operations[1].availability.owned)
+
+		local hybridRaw = table.concat({
+			"Rarity: RARE",
+			"Test Plate",
+			"Fur Plate",
+			"Item Level: 80",
+			"Quality: 0",
+			"Sockets: S",
+			"Rune: None",
+			"--------",
+			"17% increased Armour",
+			"+15 to maximum Life",
+			"+15 to Strength",
+		}, "\n")
+		local plan = Crafting.Plan(build, {
+			raw = hybridRaw,
+			plan = { { action = "quality", cost = { amount = 3, currency = "exalted" } } },
+		})
+		assert.is_true(#plan.outcomes > 0)
+		local planned = Analysis.Search(build, {
+			candidates = { crafting = plan },
+			objectives = { "Life" },
+			budget = { amount = 5, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local plannedPackage
+		for _, entry in ipairs(planned.packages) do
+			if #entry.operations == 1 and entry.operations[1].kind == "crafting" then plannedPackage = entry end
+		end
+		assert.is_truthy(plannedPackage)
+		assert.are.equal(3, plannedPackage.cost)
+		assert.is_true(plannedPackage.costKnown)
+		assert.is_true(plannedPackage.withinBudget)
+		assert.are.equal("crafting", plannedPackage.operations[1].source)
+		assert.are.equal(plan.outcomes[1].properties.raw, plannedPackage.operations[1].raw)
+		assert.is_true(plannedPackage.operations[1].conditional)
+		local plannedReplay = Analysis.Replay(build, plannedPackage.replay)
+		assert.are.equal(plannedPackage.cost, plannedReplay.cost)
+		assert.is_true(plannedReplay.withinBudget)
+
+		local sim = Crafting.Simulate(build, {
+			raw = hybridRaw,
+			action = { id = "quality", cost = { amount = 2, currency = "exalted" } },
+		})
+		local simulated = Analysis.Search(build, {
+			candidates = { items = { sim } },
+			objectives = { "Life" },
+			budget = { amount = 5, currency = "exalted" },
+			maxEvaluations = 5,
+		})
+		local simulatedPackage
+		for _, entry in ipairs(simulated.packages) do
+			if #entry.operations == 1 then simulatedPackage = entry end
+		end
+		assert.is_truthy(simulatedPackage)
+		assert.are.equal("crafting", simulatedPackage.operations[1].source)
+		assert.are.equal(2, simulatedPackage.operations[1].cost)
+		assert.is_true(simulatedPackage.withinBudget)
+	end)
+
+	it("returns engine operations matching the apply allowlist and replays them", function()
+		local allocatedId, unallocated = findPassiveNodes()
+		assert.is_number(allocatedId)
+		local mainGroup = build.mainSocketGroup or 1
+		local groupObj = build.skillsTab.socketGroupList[mainGroup]
+		assert.is_truthy(groupObj and groupObj.gemList and groupObj.gemList[1])
+		local gemId = groupObj.gemList[1].gemData.id
+		local ringRaw = table.concat({
+			"Rarity: RARE",
+			"Engine Op Ring",
+			"Gold Ring",
+			"Item Level: 80",
+			"Implicits: 0",
+			"+150 to maximum Life",
+			"+30% to Fire Resistance",
+		}, "\n")
+		local result = Analysis.Search(build, {
+			candidates = {
+				items = { { raw = ringRaw, slot = "Ring 1", cost = 5, currency = "exalted", key = "replacement" } },
+				settings = { { var = "buffOnslaught", value = true, cost = 2, currency = "exalted", key = "repair" } },
+				nodes = { { id = unallocated[1], cost = 0, key = "nodeRepair" } },
+				gems = { { group = mainGroup, slot = 1, gemId = gemId, level = 20, cost = 1, currency = "exalted", key = "gemRepair" } },
+			},
+			objectives = { "Life", "CombinedDPS" },
+			budget = { amount = 20, currency = "exalted" },
+			maxOperations = 4,
+			maxEvaluations = 30,
+		})
+		local package
+		for _, entry in ipairs(result.packages) do
+			if #entry.operations == 4 then package = entry break end
+		end
+		assert.is_truthy(package, "expected a four-operation package")
+		assert.is_truthy(package.engineOperations)
+		assert.is_true(#package.engineOperations >= 4)
+		local byCmd = { }
+		for _, command in ipairs(package.engineOperations) do
+			byCmd[command.cmd] = byCmd[command.cmd] or { }
+			table.insert(byCmd[command.cmd], command)
+		end
+		assert.is_truthy(byCmd["items.equip"])
+		assert.are.equal(ringRaw, byCmd["items.equip"][1].raw)
+		assert.are.equal("Ring 1", byCmd["items.equip"][1].slot)
+		assert.are.equal(5, byCmd["items.equip"][1].cost)
+		assert.are.equal("exalted", byCmd["items.equip"][1].currency)
+		assert.is_truthy(byCmd["config.set"])
+		assert.are.equal("buffOnslaught", byCmd["config.set"][1].var)
+		assert.is_true(byCmd["config.set"][1].value)
+		assert.are.equal(2, byCmd["config.set"][1].cost)
+		assert.is_truthy(byCmd["tree.alloc"])
+		assert.are.equal(unallocated[1], byCmd["tree.alloc"][1].id)
+		assert.is_truthy(byCmd["skills.setGem"])
+		assert.are.equal(gemId, byCmd["skills.setGem"][1].gemId)
+		assert.are.equal(mainGroup, byCmd["skills.setGem"][1].group)
+		assert.are.equal(1, byCmd["skills.setGem"][1].slot)
+		assert.are.equal(20, byCmd["skills.setGem"][1].level)
+		assert.are.equal(1, byCmd["skills.setGem"][1].cost)
+		local allowed = {
+			["items.equip"] = true, ["config.set"] = true, ["tree.alloc"] = true,
+			["tree.dealloc"] = true, ["skills.setGem"] = true, ["skills.gem"] = true,
+		}
+		for _, command in ipairs(package.engineOperations) do
+			assert.is_true(allowed[command.cmd], "unexpected engine command " .. tostring(command.cmd))
+		end
+		local replay = Analysis.Replay(build, {
+			engineOperations = package.engineOperations,
+			objectives = package.replay.objectives,
+			budget = { amount = package.replay.budget, currency = package.replay.budgetCurrency },
+			currencyRates = package.replay.currencyRates,
+			constraints = package.replay.constraints,
+		})
+		assert.is_true(replay.replayable)
+		assert.are.equal(package.cost, replay.cost)
+		assert.are.equal(package.withinBudget, replay.withinBudget)
+		assert.are.equal(package.legality.status, replay.legality.status)
+		assert.are.equal(package.requirements.status, replay.requirements.status)
+		for stat, value in pairs(package.metrics) do
+			assert.is_true(close(value, replay.metrics[stat]), "engine replay metric mismatch for " .. stat)
+		end
+		assert.is_true(#replay.engineOperations >= 4)
+		local replayCmds = { }
+		for _, command in ipairs(replay.engineOperations) do replayCmds[command.cmd] = true end
+		assert.is_true(replayCmds["items.equip"] and replayCmds["config.set"] and replayCmds["tree.alloc"] and replayCmds["skills.setGem"])
+	end)
+
 end)

@@ -54,10 +54,19 @@ describe("Engine inspect", function()
 		assert.are.equal(caps.luaCheckout.dirtyKnown, caps.luaDirtyKnown)
 		assert.are.equal(caps.luaCheckout.contentDigest, caps.luaContentDigest)
 		assert.are.equal(caps.luaCheckout.dirtyDigest, caps.luaDirtyDigest)
+		assert.are.equal(caps.luaCheckout.diffDigest, caps.luaDiffDigest)
 		assert.are.equal(caps.luaCheckout.artifactDigest, caps.luaArtifactDigest)
+		assert.are.equal(caps.luaCheckout.dirtyContentsKnown, caps.luaDirtyContentsKnown)
+		assert.are.equal(caps.luaCheckout.artifactsKnown, caps.luaArtifactsKnown)
+		assert.are.equal(caps.luaCheckout.dirtyFiles, caps.luaDirtyFiles)
+		assert.are.equal(caps.luaCheckout.dirtyFileDigests, caps.luaDirtyFileDigests)
 		assert.is_table(caps.luaCheckout.artifactManifest)
 		assert.is_table(caps.provenance)
 		assert.are.equal("executing", caps.provenance.kind)
+		assert.are.equal(caps.luaContentDigest, caps.provenance.contentDigest)
+		assert.are.equal(caps.luaDirtyDigest, caps.provenance.dirtyDigest)
+		assert.are.equal(caps.luaDiffDigest, caps.provenance.diffDigest)
+		assert.are.equal(caps.luaArtifactDigest, caps.provenance.artifactDigest)
 		assert.is_string(caps.provenance.engineLifecycleId)
 		assert.is_string(caps.provenance.executionId)
 		assert.are.equal(caps.provenance.executionId, Inspect.Provenance().executionId)
@@ -1011,10 +1020,42 @@ describe("Engine inspect", function()
 		assert.is_table(encounterResponse.evidence)
 		assert.is_table(encounterResponse.assumed)
 		assert.is_table(encounterResponse.validated)
+		assert.is_table(encounterResponse.executableTimeline.items.properties.time)
+		assert.is_table(encounterResponse.executableTimeline.items.properties.resources.properties.mana)
+		assert.is_table(encounterResponse.executableTimeline.items.properties.heavyStunned)
+		assert.is_table(encounterResponse.executableTimeline.items.properties.heavyStunBuildup)
+		assert.is_table(encounterResponse.executableTotals.properties.damage)
+		assert.is_table(encounterResponse.executableTotals.properties.glory)
+		assert.is_table(encounterResponse.executableTotals.properties.validated)
+		assert.is_table(encounterResponse.executableActions.items.properties.states)
+		assert.is_table(encounterResponse.executableActions.items.properties.status)
+		assert.is_table(encounterResponse.executableActions.items.properties.validated)
+		assert.is_table(encounterResponse.failedActions.items.properties.kind)
+		assert.is_table(encounterResponse.triggerEvents.items.properties.scheduledStart)
+		assert.is_table(encounterResponse.heavyStun.properties.events)
+		assert.is_table(encounterResponse.heavyStun.properties.decayModeled)
+		assert.is_table(encounterResponse.glory.properties.sources)
+		assert.is_table(encounterResponse.execution.properties.validated)
+		assert.is_table(encounterResponse.execution.properties.unsupportedInteractions)
+		assert.is_table(encounterResponse.approximationLimits)
+		assert.is_table(encounterResponse.timelineValidation.properties.validated)
+		assert.is_table(encounterResponse.timelineValidation.properties.failedActions)
+		assert.is_table(encounterResponse.timelineValidation.properties.heavyStun)
+		assert.is_table(encounterResponse.timelineValidation.properties.unsupportedInteractions)
+		for _, key in ipairs({ "enemyRarity", "enemyStunDuration", "monsterPower", "executionStep", "resources" }) do
+			assert.is_table(encounter.schema.properties[key], "analysis.encounter request missing " .. key)
+		end
+		assert.is_table(encounter.schema.properties.enemy.properties.rarity)
+		assert.is_table(encounter.schema.properties.enemy.properties.monsterPower)
 		local actionSchema = encounter.schema.properties.actions.items
 		assert.is_table(actionSchema.properties.occupancy)
 		assert.is_table(actionSchema.properties.impactDelay)
 		assert.is_table(actionSchema.properties.triggeredBy)
+		assert.is_table(actionSchema.properties.trigger)
+		assert.is_table(actionSchema.properties.storedUses)
+		assert.is_table(actionSchema.properties.enemyRarity)
+		assert.is_table(actionSchema.properties.enemyStunDuration)
+		assert.is_true(#encounter.examples >= 2)
 
 		local uncertaintyInput = schemas["analysis.uncertainty"].schema.properties.inputs.items
 		for _, key in ipairs({ "name", "template", "range", "distribution", "values", "slot", "mod", "baseRaw" }) do
@@ -1359,10 +1400,24 @@ describe("Engine inspect", function()
 		assert.is_true(unreadable.dirtyKnown)
 		assert.is_true(unreadable.dirty)
 		assert.is_false(unreadable.dirtyComplete)
+		assert.is_false(unreadable.dirtyContentsKnown)
 		assert.is_false(unreadable.dirtyFileDigests[1].known)
 		assert.is_nil(unreadable.dirtyDigest)
 		assert.is_nil(unreadable.contentDigest)
+		assert.is_false(unreadable.artifactsKnown)
+		assert.is_nil(unreadable.artifactDigest)
 		assert.is_truthy(unreadable.unknownReason:find("content unavailable", 1, true))
+		local sawUnknownManifest = false
+		for _, entry in ipairs(unreadable.artifactManifest) do
+			if entry.path == "src/Ext/Engine/A.lua" then
+				sawUnknownManifest = true
+				assert.is_true(entry.dirty)
+				assert.is_false(entry.available)
+				assert.are.equal("unknown", entry.digestKind)
+				assert.is_nil(entry.digest)
+			end
+		end
+		assert.is_true(sawUnknownManifest)
 
 		local deleted = Inspect.ProvenanceInfo({
 			runGit = fakeGit(" D src/Ext/Engine/A.lua\n"),
@@ -1383,5 +1438,114 @@ describe("Engine inspect", function()
 				assert.are.equal("status", entry.digestKind)
 			end
 		end
+	end)
+
+	it("reports packaged or unavailable engine sources as unknown without a clean claim", function()
+		local packaged = Inspect.ProvenanceInfo({
+			runGit = function() return nil end,
+			root = false,
+			engineDir = false,
+			readFile = function() return nil end,
+		})
+		assert.is_nil(packaged.revision)
+		assert.is_nil(packaged.root)
+		assert.is_false(packaged.dirtyKnown)
+		assert.are.equal("unknown", packaged.dirty)
+		assert.are.equal("unknown", packaged.status)
+		assert.is_false(packaged.clean)
+		assert.is_false(packaged.dirtyComplete)
+		assert.is_false(packaged.dirtyContentsKnown)
+		assert.is_false(packaged.artifactsKnown)
+		assert.is_nil(packaged.artifactDigest)
+		assert.are.equal(0, #packaged.artifactManifest)
+		assert.is_nil(packaged.contentDigest)
+		assert.is_truthy(packaged.unknownReason:find("git unavailable", 1, true))
+		assert.is_truthy(packaged.unknownReason:find("content identity unavailable", 1, true))
+		local revision = Inspect.DataRevision("1_0", packaged)
+		assert.are.equal("tree=1_0;checkout=unknown", revision)
+		assert.is_nil(revision:find("content=", 1, true))
+
+		-- A failing git status command (missing Git mid-probe) is unknown and never uses HEAD tree contents as the
+		-- executing artifacts; the actual engine files on disk identify what ran.
+		local function failingStatusGit(content)
+			return function(cwd, args)
+				if args[1] == "rev-parse" and args[2] == "--show-toplevel" then return "/virtual/repo" end
+				if args[1] == "rev-parse" and args[2] == "HEAD" then
+					return "0123456789abcdef0123456789abcdef01234567"
+				end
+				if args[1] == "rev-parse" and args[2] == "--short" and args[3] == "HEAD" then return "0123456" end
+				if args[1] == "status" then return nil end
+				if args[1] == "ls-tree" then
+					return "100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tsrc/Ext/Engine/A.lua\n"
+				end
+				return nil
+			end
+		end
+		local firstStatusFailure = Inspect.ProvenanceInfo({
+			runGit = failingStatusGit(),
+			sourceRoot = "/virtual/repo",
+			artifactFiles = { "A.lua" },
+			readFile = function(path)
+				if path == "/virtual/repo/src/Ext/Engine/A.lua" then return "working tree one" end
+			end,
+		})
+		local secondStatusFailure = Inspect.ProvenanceInfo({
+			runGit = failingStatusGit(),
+			sourceRoot = "/virtual/repo",
+			artifactFiles = { "A.lua" },
+			readFile = function(path)
+				if path == "/virtual/repo/src/Ext/Engine/A.lua" then return "working tree two" end
+			end,
+		})
+		for _, checkout in ipairs({ firstStatusFailure, secondStatusFailure }) do
+			assert.is_true(checkout.dirtyKnown == false)
+			assert.are.equal("unknown", checkout.dirty)
+			assert.are.equal("unknown", checkout.status)
+			assert.is_false(checkout.clean)
+			assert.is_true(checkout.artifactsKnown)
+			assert.is_string(checkout.artifactDigest)
+			assert.are.equal("engine-artifacts", checkout.contentSource)
+			assert.are.equal(checkout.artifactDigest, checkout.contentDigest)
+			assert.is_truthy(checkout.unknownReason:find("git status unavailable", 1, true))
+			assert.are.equal("filesystem", checkout.artifactManifest[1].source)
+		end
+		assert.are_not.equal(firstStatusFailure.artifactManifest[1].digest, secondStatusFailure.artifactManifest[1].digest)
+		assert.are_not.equal(firstStatusFailure.contentDigest, secondStatusFailure.contentDigest)
+
+		-- A missing ls-tree listing falls back to hashing all engine files while keeping the dirty overlay.
+		local lsTreeFailedGit = function(cwd, args)
+			if args[1] == "rev-parse" and args[2] == "--show-toplevel" then return "/virtual/repo" end
+			if args[1] == "rev-parse" and args[2] == "HEAD" then
+				return "0123456789abcdef0123456789abcdef01234567"
+			end
+			if args[1] == "rev-parse" and args[2] == "--short" and args[3] == "HEAD" then return "0123456" end
+			if args[1] == "status" then return " M src/Ext/Engine/A.lua\n" end
+			if args[1] == "diff" then return "diff bytes" end
+			if args[1] == "ls-tree" then return nil end
+			return nil
+		end
+		local files = {
+			["/virtual/repo/src/Ext/Engine/A.lua"] = "dirty A",
+			["/virtual/repo/src/Ext/Engine/B.lua"] = "clean B",
+		}
+		local fallback = Inspect.ProvenanceInfo({
+			runGit = lsTreeFailedGit,
+			sourceRoot = "/virtual/repo",
+			artifactFiles = { "A.lua", "B.lua" },
+			readFile = function(path) return files[path] end,
+		})
+		assert.is_true(fallback.dirtyKnown)
+		assert.is_true(fallback.artifactsKnown)
+		assert.are.equal(2, #fallback.artifactManifest)
+		local byPath = { }
+		for _, entry in ipairs(fallback.artifactManifest) do byPath[entry.path] = entry end
+		assert.are.equal("working-tree", byPath["src/Ext/Engine/A.lua"].source)
+		assert.is_true(byPath["src/Ext/Engine/A.lua"].dirty)
+		assert.are.equal("filesystem", byPath["src/Ext/Engine/B.lua"].source)
+		assert.is_nil(byPath["src/Ext/Engine/B.lua"].dirty)
+		assert.is_truthy(fallback.unknownReason:find("git tree listing unavailable", 1, true))
+
+		-- The git helper itself reports a failed command as nil (unknown), not an empty successful result.
+		assert.is_nil(Inspect.RunGit("/nonexistent/path-of-slop-provenance-test", { "rev-parse", "HEAD" }))
 	end)
 end)

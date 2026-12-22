@@ -97,6 +97,8 @@ local function fallbackHash(text)
 	return string.format("%08x%08x%08x%08x", h1, h2, h3, #text % 4294967296)
 end
 
+local CONTENT_HASH_KIND = sha2Lib and "sha256" or "fallback-fnv"
+
 local function contentHash(text)
 	if text == nil then
 		return nil
@@ -175,13 +177,15 @@ local WINDOWS = package.config:sub(1, 1) == "\\"
 local function quoteArg(value)
 	value = tostring(value)
 	if WINDOWS then
-		return '"' .. value:gsub('"', '\\"') .. '"'
+		return '"' .. value:gsub('"', '""') .. '"'
 	end
 	return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 
--- Runs git through io.popen without POSIX-only redirection or quoting. A marker on stdout distinguishes a successful
--- command from a missing git binary or a failed git command; nil means the answer is unknown, not "clean".
+-- Runs git through io.popen with platform-specific quoting/redirection. A marker on stdout distinguishes a
+-- successful command from a missing git binary or a failed git command; nil means the answer is unknown, not
+-- "clean". The final marker line is matched from the end so a path containing the marker cannot be mistaken for
+-- the success marker.
 local function runGit(cwd, args)
 	if type(args) == "string" then
 		args = { args }
@@ -200,9 +204,13 @@ local function runGit(cwd, args)
 	if not ok or not pipe then
 		return nil
 	end
-	local output = pipe:read("*a") or ""
+	local readOk, output = pcall(pipe.read, pipe, "*a")
 	pcall(pipe.close, pipe)
-	local markerAt = output:find(GIT_MARKER, 1, true)
+	if not readOk then
+		return nil
+	end
+	output = output or ""
+	local markerAt = output:match("()" .. GIT_MARKER .. "%s*$")
 	if not markerAt then
 		return nil
 	end
@@ -368,7 +376,7 @@ local function collectProvenance(options)
 		dirtyKnown = false
 		noteUnknown("git provenance disabled")
 	else
-		noteUnknown("git unavailable or not a git checkout")
+		noteUnknown("git unavailable or not a git checkout (missing Git, packaged build or unavailable checkout)")
 		dirtyKnown = false
 	end
 
@@ -404,6 +412,10 @@ local function collectProvenance(options)
 			dirtyDetails[#dirtyDetails + 1] = detail
 		end
 	end
+	local dirtyByPath = { }
+	for _, detail in ipairs(dirtyDetails) do
+		dirtyByPath[detail.path] = detail
+	end
 	local dirtyDigest
 	if dirtyKnown and isDirty and dirtyComplete then
 		local lines = { }
@@ -418,14 +430,63 @@ local function collectProvenance(options)
 		dirtyDigest = contentHash(table.concat(lines, "\n") .. (diffDigest and ("\ndiff:" .. diffDigest) or ""))
 	end
 
-	-- Artifact manifest: engine Lua files from git tree metadata when available, overlaid with hashed dirty
-	-- contents; otherwise hash executing engine files on disk. Clean data is identified by HEAD plus the Data tree id.
+	-- Artifact manifest: engine Lua files from git tree metadata when the working tree status is known, overlaid
+	-- with hashed dirty contents; otherwise hash the executing engine files on disk. When git status is unavailable
+	-- the git tree is never used as the executing identity because the working tree may differ from HEAD.
 	local manifestByPath = { }
 	local manifestKnown = true
 	local function addManifest(entry)
 		manifestByPath[entry.path] = entry
 	end
-	if revisionFromGit then
+	local function manifestKind(path)
+		if path:find("^src/Data/") then
+			return "data"
+		elseif path:find("^src/Ext/Engine/") then
+			return "lua"
+		end
+		return "other"
+	end
+	local function dirtyManifestEntry(detail)
+		if detail.deleted then
+			return {
+				path = detail.path,
+				kind = manifestKind(detail.path),
+				digest = "deleted",
+				digestKind = "status",
+				available = true,
+				dirty = true,
+				deleted = true,
+				status = detail.status,
+				source = "git-status",
+			}
+		elseif detail.available then
+			return {
+				path = detail.path,
+				kind = manifestKind(detail.path),
+				digest = detail.digest,
+				digestKind = CONTENT_HASH_KIND,
+				bytes = detail.bytes,
+				available = true,
+				dirty = true,
+				status = detail.status,
+				source = "working-tree",
+			}
+		end
+		manifestKnown = false
+		return {
+			path = detail.path,
+			kind = manifestKind(detail.path),
+			digest = nil,
+			digestKind = "unknown",
+			available = false,
+			dirty = true,
+			status = detail.status,
+			source = "git-status",
+			error = detail.error,
+		}
+	end
+	local treeManifestLoaded = false
+	if revisionFromGit and dirtyKnown then
 		local lsTree = runGitFn(vcsRoot, { "ls-tree", "-r", "HEAD", "--", "src/Ext/Engine" })
 		if lsTree then
 			for _, entry in ipairs(parseLsTree(lsTree)) do
@@ -434,42 +495,71 @@ local function collectProvenance(options)
 				entry.source = "git-tree"
 				addManifest(entry)
 			end
+			treeManifestLoaded = true
 		else
 			noteUnknown("git tree listing unavailable")
 		end
+	elseif revisionFromGit then
+		noteUnknown("git tree listing unavailable while dirty state is unknown")
 	end
-	if revisionFromGit and dirtyKnown then
+	if treeManifestLoaded then
 		for _, detail in ipairs(dirtyDetails) do
-			if detail.status and detail.status:find("D", 1, true) then
-				manifestByPath[detail.path] = {
-					path = detail.path,
-					kind = detail.path:find("^src/Data/") and "data" or (detail.path:find("^src/Ext/Engine/") and "lua" or "other"),
-					digest = "deleted",
-					digestKind = "status",
-					available = true,
-					dirty = true,
-					deleted = true,
-					status = detail.status,
-					source = "git-status",
-				}
-			elseif detail.available then
-				manifestByPath[detail.path] = {
-					path = detail.path,
-					kind = detail.path:find("^src/Data/") and "data" or (detail.path:find("^src/Ext/Engine/") and "lua" or "other"),
-					digest = detail.digest,
-					digestKind = "sha256",
-					bytes = detail.bytes,
-					available = true,
-					dirty = true,
-					status = detail.status,
-					source = "working-tree",
-				}
-			else
+			addManifest(dirtyManifestEntry(detail))
+		end
+	else
+		if engineDir then
+			local list = options.artifactFiles or ENGINE_ARTIFACT_FILES
+			local readable, missing = 0, 0
+			for _, name in ipairs(list) do
+				local rel = name:find("/", 1, true) and name or ("src/Ext/Engine/" .. name)
+				local detail = dirtyByPath[rel]
+				if detail then
+					addManifest(dirtyManifestEntry(detail))
+					if detail.deleted or detail.available then
+						readable = readable + 1
+					else
+						missing = missing + 1
+					end
+				else
+					local fileName = rel:match("([^/\\]+)$") or rel
+					local fullPath = pathJoin(engineDir, fileName)
+					local data = readFileFn(fullPath)
+					if data ~= nil then
+						readable = readable + 1
+						addManifest({
+							path = rel,
+							kind = "lua",
+							digest = contentHash(data),
+							digestKind = CONTENT_HASH_KIND,
+							bytes = #data,
+							available = true,
+							source = "filesystem",
+						})
+					else
+						missing = missing + 1
+					end
+				end
+			end
+			if missing > 0 then
 				manifestKnown = false
+				noteUnknown("engine source files unavailable (" .. tostring(missing) .. " missing)")
+			end
+			if readable == 0 then
+				manifestKnown = false
+				noteUnknown("engine source files unavailable")
+			end
+		else
+			manifestKnown = false
+			noteUnknown("engine source files unavailable")
+		end
+		if dirtyKnown then
+			for _, detail in ipairs(dirtyDetails) do
+				if not manifestByPath[detail.path] then
+					addManifest(dirtyManifestEntry(detail))
+				end
 			end
 		end
 	end
-	-- If git tree listing was unavailable, or this is a packaged/no-git build, fall back to hashing engine files.
 	local hasEngineEntries = false
 	for path in pairs(manifestByPath) do
 		if path:find("^src/Ext/Engine/") then
@@ -477,37 +567,9 @@ local function collectProvenance(options)
 			break
 		end
 	end
-	if not hasEngineEntries and engineDir then
-		local list = options.artifactFiles or ENGINE_ARTIFACT_FILES
-		local readable, missing = 0, 0
-		for _, name in ipairs(list) do
-			local rel = name:find("/", 1, true) and name or ("src/Ext/Engine/" .. name)
-			local fileName = rel:match("([^/\\]+)$") or rel
-			local fullPath = pathJoin(engineDir, fileName)
-			local data = readFileFn(fullPath)
-			if data ~= nil then
-				readable = readable + 1
-				addManifest({
-					path = rel,
-					kind = "lua",
-					digest = contentHash(data),
-					digestKind = "sha256",
-					bytes = #data,
-					available = true,
-					source = "filesystem",
-				})
-			else
-				missing = missing + 1
-			end
-		end
-		if missing > 0 then
-			manifestKnown = false
-			noteUnknown("engine source files unavailable (" .. tostring(missing) .. " missing)")
-		end
-		if readable == 0 then
-			manifestKnown = false
-			noteUnknown("engine source files unavailable")
-		end
+	if not hasEngineEntries then
+		manifestKnown = false
+		noteUnknown("engine source files unavailable")
 	end
 	local manifest = { }
 	for _, entry in pairs(manifestByPath) do
@@ -516,19 +578,19 @@ local function collectProvenance(options)
 	table.sort(manifest, function(a, b)
 		return tostring(a.path) < tostring(b.path)
 	end)
-	local artifactDigest = manifestDigest(manifest)
-	local artifactsKnown = manifestKnown and #manifest > 0 and artifactDigest ~= nil
+	local artifactDigest = (manifestKnown and hasEngineEntries and manifestDigest(manifest)) or nil
+	local artifactsKnown = artifactDigest ~= nil
 
 	local contentDigest, contentSource
-	if revision and dirtyKnown then
+	if revision and dirtyKnown and artifactDigest then
 		if isDirty then
-			if dirtyComplete then
+			if dirtyComplete and dirtyDigest then
 				contentDigest = contentHash("git\0" .. revision .. "\0dirty\0" .. tostring(dirtyDigest) .. "\0"
-					.. tostring(artifactDigest or ""))
+					.. tostring(artifactDigest))
 				contentSource = "git-dirty-content"
 			end
 		else
-			contentDigest = contentHash("git\0" .. revision .. "\0clean\0" .. tostring(artifactDigest or ""))
+			contentDigest = contentHash("git\0" .. revision .. "\0clean\0" .. tostring(artifactDigest))
 			contentSource = "git-clean"
 		end
 	elseif artifactsKnown then
@@ -563,6 +625,7 @@ local function collectProvenance(options)
 	else
 		dirtyValue = "unknown"
 	end
+	local dirtyContentsKnown = dirtyKnown and (not isDirty or (dirtyComplete and dirtyDigest ~= nil and contentDigest ~= nil)) and true or false
 	local checkout = {
 		root = vcsRoot,
 		sourceRoot = sourceRoot,
@@ -578,7 +641,9 @@ local function collectProvenance(options)
 		diffDigest = diffDigest,
 		dirtyDigest = dirtyDigest,
 		dirtyComplete = (dirtyKnown and dirtyComplete) and true or false,
+		dirtyContentsKnown = dirtyContentsKnown,
 		contentDigest = contentDigest,
+		contentDigestKind = CONTENT_HASH_KIND,
 		contentSource = contentSource,
 		artifactDigest = artifactDigest,
 		artifactManifest = jsonArray(manifest),
@@ -592,6 +657,7 @@ local function collectProvenance(options)
 end
 
 Inspect.ProvenanceInfo = collectProvenance
+Inspect.RunGit = runGit
 Inspect.ContentDigest = contentHash
 Inspect.RuntimeArtifactFiles = jsonArray({ unpack(ENGINE_ARTIFACT_FILES) })
 
@@ -659,19 +725,33 @@ local function lifecycleProvenance(checkout)
 		tostring(latestTreeVersion or "unknown"),
 		tostring(checkout.contentDigest or "unknown"),
 		tostring(checkout.dirtyDigest or ""),
+		tostring(checkout.diffDigest or ""),
+		tostring(checkout.artifactDigest or ""),
 	}, "\0"))
 	return {
 		schemaVersion = 1,
+		provenanceVersion = checkout.provenanceVersion,
 		kind = "executing",
 		engineLifecycleId = LIFECYCLE.token,
 		executionId = executionId,
-		contentDigest = checkout.contentDigest,
-		dirtyDigest = checkout.dirtyDigest,
-		artifactDigest = checkout.artifactDigest,
+		revision = checkout.revision,
+		shortRevision = checkout.shortRevision,
 		dirtyKnown = checkout.dirtyKnown,
 		dirty = checkout.dirty,
-		dataTreeId = checkout.dataTreeId,
+		status = checkout.status,
+		clean = checkout.clean,
+		dirtyComplete = checkout.dirtyComplete,
+		dirtyContentsKnown = checkout.dirtyContentsKnown,
+		dirtyFiles = checkout.dirtyFiles,
+		dirtyFileDigests = checkout.dirtyFileDigests,
+		contentDigest = checkout.contentDigest,
+		contentSource = checkout.contentSource,
+		dirtyDigest = checkout.dirtyDigest,
+		diffDigest = checkout.diffDigest,
+		artifactDigest = checkout.artifactDigest,
+		artifactsKnown = checkout.artifactsKnown,
 		artifactManifest = checkout.artifactManifest,
+		dataTreeId = checkout.dataTreeId,
 		unknownReason = checkout.unknownReason,
 		hostArtifacts = {
 			known = false,
@@ -1445,7 +1525,7 @@ local COMMAND_DEFS = {
 	{ "analysis.breakpoints", "Analysis", true, "{ property? | operation?, var?, mod?, rawTemplate?, baseRaw?, baseItem?, group?, slot?, values, stat?, settings?, minDelta?, tolerance?, minChange? }" },
 	{ "analysis.search", "Analysis", true, "{ candidates?, locked?, pointLimit?, budget?, currency?, currencyRates?, prices?, objectives? | stat?, constraints?, requireConstraints?, limit?, settings?, maxEvaluations?, maxExamined?, maxOperations? }" },
 	{ "analysis.replay", "Analysis", true, "{ operations? | replay? | package?, objectives? | metric? | stat?, budget?, currency?, currencyRates?, constraints? }" },
-	{ "analysis.encounter", "Analysis", true, "{ duration, actions, enemy?, assumptions?, incomingHits?, settings?, step?, maxSegments? }" },
+	{ "analysis.encounter", "Analysis", true, "{ duration, actions, enemy?, enemyRarity?, enemyStunDuration?, monsterPower?, resources?, initialGlory?, maxGlory?, assumptions?, incomingHits?, settings?, step?, executionStep?, maxSegments? }" },
 	{ "analysis.uncertainty", "Analysis", true, "{ candidates? | operations?, inputs, metric? | stat?, samples?, seed?, settings?, threshold? }" },
 
 	-- Knowledge (Knowledge.lua)
@@ -1830,7 +1910,7 @@ local S_CRAFT_TARGET = sObj({
 local CRAFT_TARGET = S_CRAFT_TARGET
 
 local S_CRAFT_ACTION = {
-	description = "Crafting action id or object. Modeled/verified ids: quality/set_quality/quality_currency, rune/socket_rune, add_affix/add_random_affix, essence/apply_essence (hypothetical mapping from data/Essence.lua). Currency ids (transmute, alter, augment, regal, exalt, chaos, annul) and special ids (desecrate, fracture, sanctify, corrupt, runeforge, emotion, anoint) are reported as unsupported with missing evidence.",
+	description = "Crafting action id or object. Modeled/verified ids: quality/set_quality/quality_currency, rune/socket_rune, add_affix/add_random_affix, essence/apply_essence (hypothetical mapping from data/Essence.lua), anoint (verified deterministic TreeData/1_0 recipe + LiquidEmotions mapping; pass node/notable and optional enchantSlot). Currency ids (transmute, alter, augment, regal, exalt, chaos, annul) and special ids (desecrate, fracture, sanctify, corrupt, runeforge, emotion) are reported as unsupported with missing evidence.",
 	anyOf = jsonArray({
 		sStr("Action id or name.", {
 			enum = jsonArray({
@@ -1838,8 +1918,9 @@ local S_CRAFT_ACTION = {
 				"rune", "socket_rune",
 				"add_affix", "add_random_affix",
 				"essence", "apply_essence",
+				"anoint",
 				"transmute", "alter", "augment", "regal", "exalt", "chaos", "annul",
-				"desecrate", "fracture", "sanctify", "corrupt", "runeforge", "emotion", "anoint",
+				"desecrate", "fracture", "sanctify", "corrupt", "runeforge", "emotion",
 			}),
 		}),
 		sObj({
@@ -1854,6 +1935,14 @@ local S_CRAFT_ACTION = {
 			socketIndex = sInt("Alias of socket.", { minimum = 1 }),
 			essence = sStr("Essence name or metadata id for essence action."),
 			essenceName = sStr("Alias of essence."),
+			node = sStr("Notable node name/id for anoint action."),
+			nodeId = sStr("Notable node id for anoint action."),
+			notable = sStr("Alias of node/notable for anoint action."),
+			notableId = sStr("Alias of nodeId."),
+			notableName = sStr("Alias of node name."),
+			allocates = sStr("Alias for the notable anoint target."),
+			enchantSlot = sInt("Anoint enchant slot index (default 1).", { minimum = 1 }),
+			anointSlot = sInt("Alias of enchantSlot.", { minimum = 1 }),
 			quality = sNum("Current or requested quality.", { minimum = 0 }),
 			targetQuality = sNum("Target quality for quality action.", { minimum = 0 }),
 			rolls = { anyOf = jsonArray({ sStr("'mid'/'min'/'max' or a numeric roll."), sNum(), { type = "object", additionalProperties = sNum() } }), description = "Roll selection for modeled affixes." },
@@ -1881,6 +1970,14 @@ local S_CRAFT_PLAN_STEP = sObj({
 	socketIndex = sInt("Alias of socket.", { minimum = 1 }),
 	essence = sStr("Essence name or metadata id."),
 	essenceName = sStr("Alias of essence."),
+	node = sStr("Notable node name/id for anoint."),
+	nodeId = sStr("Notable node id for anoint."),
+	notable = sStr("Alias of node/notable for anoint."),
+	notableId = sStr("Alias of nodeId."),
+	notableName = sStr("Alias of node name."),
+	allocates = sStr("Alias for the notable anoint target."),
+	enchantSlot = sInt("Anoint enchant slot index.", { minimum = 1 }),
+	anointSlot = sInt("Alias of enchantSlot.", { minimum = 1 }),
 	quality = sNum("Quality.", { minimum = 0 }),
 	targetQuality = sNum("Target quality.", { minimum = 0 }),
 	material = { anyOf = jsonArray({ sBool("Whether this step consumes a material cost."), sStr("Material name."), sObj({ name = sStr(), quantity = sNum("Quantity.", { minimum = 0 }), quantityKnown = sBool() }, "Material record.") }) },
@@ -2238,6 +2335,11 @@ Spec.S_PROVENANCE_FIELDS = sObj({
 	contentDigest = sStr("Artifact/content digest when available."), dirtyDigest = sStr("Dirty-content digest when available."),
 	diffDigest = sStr("Diff digest when available."), artifactDigest = sStr("Executing artifact manifest digest."),
 	artifactManifest = sArr(Spec.S_GENERIC_OBJECT, "Artifact path/digest records."),
+	dirtyFileDigests = sArr(Spec.S_GENERIC_OBJECT, "Per-file dirty content digests."),
+	contentSource = sStr("How contentDigest was derived (git clean/dirty, engine artifacts)."),
+	dirtyComplete = sBool("True when all dirty file contents are known."),
+	dirtyContentsKnown = sBool("True when dirty content identity is known."),
+	artifactsKnown = sBool("True when the executing engine artifact manifest is complete."),
 	identity = { type = "object", additionalProperties = true },
 	identityKnown = sBool(), unknown = sBool("True when provenance is unknown; unknown is never treated as clean."),
 	unknownReason = sStr("Why provenance is unknown."),
@@ -2311,6 +2413,8 @@ local S_ACTION_ITEM = sArr(sObj({
 	casts = sNum("Alias of count.", { minimum = 0 }),
 	attacks = sNum("Alias of count.", { minimum = 0 }),
 	hits = sNum("Hit count.", { minimum = 0 }),
+	storedUses = sNum("Caller-supplied stored uses/charges override; otherwise skill data storedUses is used.", { minimum = 0 }),
+	charges = sNum("Alias of storedUses.", { minimum = 0 }),
 	multiplier = sNum("Caller-supplied damage multiplier (recorded as assumed/unsupported, not validated)."),
 	hitMultiplier = sNum("Caller-supplied per-hit multiplier."),
 	rampSeconds = sNum("Caller-supplied linear ramp duration.", { minimum = 0 }),
@@ -2319,20 +2423,37 @@ local S_ACTION_ITEM = sArr(sObj({
 	ramp = { anyOf = jsonArray({ sNum(), sObj({ seconds = sNum(), from = sNum(), to = sNum() }, "Ramp descriptor.") }) },
 	impactDelay = sNum("Caller-supplied impact delay in seconds.", { minimum = 0 }),
 	atIsImpact = sBool("Mark action.at as impact time."),
-	heavyStun = sBool("Action triggered by Heavy Stun (caller-supplied)."),
-	triggeredBy = sStr("Trigger event/action reference."),
+	heavyStun = sBool("Caller-supplied heavy-stun event at this action; executable evaluation also accumulates PoB HeavyStunBuildupAvg per hit."),
+	triggeredBy = sStr("Trigger event/action reference (e.g. heavy_stun). Omit at so a supplied trigger schedules at the qualifying event."),
+	trigger = { anyOf = jsonArray({
+		sStr("Trigger event name."),
+		sObj({
+			event = sStr("Trigger event, e.g. heavy_stun."),
+			kind = sStr("Alias of event."),
+			delay = sNum("Delay after the trigger event in seconds.", { minimum = 0 }),
+			requiresRareOrUnique = sBool("Require a Rare or Unique enemy for the trigger."),
+			enemyRarity = sStr("Expected trigger enemy rarity: normal, magic, rare or unique."),
+		}, "Trigger descriptor."),
+	}) },
+	enemyRarity = sEnum({ "normal", "magic", "rare", "unique" }, "Enemy rarity for trigger validation (overrides request.enemy.rarity)."),
+	enemyStunDuration = sNum("Caller-supplied heavy-stun window duration override in seconds.", { minimum = 0 }),
 	allowOverlap = sBool("Allow overlapping occupancy with other actions (still validated)."),
 	gloryGained = sNum("Caller-supplied Glory gained."),
 	glory = sNum("Alias of gloryGained."),
 	ignoreGloryRequirement = sBool("Ignore cited Glory requirement (reported as assumed)."),
 	cost = { type = "object", description = "Optional resource cost override." },
 	assumptions = { type = "object", additionalProperties = true },
-}, "Encounter action with caller-supplied timing; cited occupancy/cooldowns/resources are validated separately and caller multipliers stay assumed/unsupported.", { additionalProperties = true }), "Timeline actions.")
+}, "Encounter action with caller-supplied timing; cited occupancy/cooldowns/resources/Glory/triggers are validated and failed actions are excluded from executableTimeline/executableTotals while caller multipliers stay assumed/unsupported.", { additionalProperties = true }), "Timeline actions.")
 
 local S_ENEMY = {
 	type = "object",
 	additionalProperties = true,
-	description = "Enemy/configuration overrides; may include settings = { config, combat, uptimes }.",
+	description = "Enemy/configuration overrides; may include rarity = 'normal'|'magic'|'rare'|'unique', monsterPower, settings = { config, combat, uptimes }.",
+	properties = {
+		rarity = sEnum({ "normal", "magic", "rare", "unique" }, "Enemy rarity used for rare/unique trigger validation."),
+		monsterPower = sNum("Caller-supplied Monster Power for Glory generation.", { minimum = 0 }),
+		settings = S_SETTINGS,
+	},
 }
 
 local S_PATCH_RECORD = {
@@ -3108,7 +3229,7 @@ local REQUEST_SPECS = {
 		},
 	}, {
 		unsupported("currency actions (transmute/alter/augment/regal/exalt/chaos/annul)", "their outcome rules are not verified for this game version and they return unsupported with missing evidence."),
-		unsupported("special actions (desecrate/fracture/sanctify/corrupt/runeforge/emotion/anoint)", "their eligibility/outcome rules are not encoded in repo data; simulation reports them unsupported with missing evidence."),
+		unsupported("special actions (desecrate/fracture/sanctify/corrupt/runeforge/emotion)", "their eligibility/outcome rules are not encoded in repo data; simulation reports them unsupported with missing evidence."),
 		unsupported("add_affix probabilities or rolls as verified game odds", "add_affix probabilities come from PoB spawn weights and roll distributions are not modeled; results are modeled_not_verified_game_odds."),
 		unsupported("quality currency quantity/increment model", "quality sets the requested target directly; material quantity and increments are not modeled."),
 		unsupported("essence rules as fully verified", "essence actions are hypothetical experiments mapped from data/Essence.lua, not a verified currency rule set."),
@@ -3481,12 +3602,16 @@ local REQUEST_SPECS = {
 			incomingHits = sArr(sObj({ time = sNum("Hit time in seconds.", { minimum = 0 }), amount = sNum("Damage amount.", { minimum = 0 }), type = sStr("Damage type.") }, "Incoming hit.", { additionalProperties = true }), "Incoming hit assumptions."),
 		}, "Encounter assumptions.", { additionalProperties = true }),
 		incomingHits = sArr(sObj({ time = sNum("Hit time in seconds.", { minimum = 0 }), amount = sNum("Damage amount.", { minimum = 0 }), type = sStr("Damage type.") }, "Incoming hit.", { additionalProperties = true }), "Incoming hit assumptions."),
-		resources = sObj({ life = sNum("Starting life.", { minimum = 0 }), mana = sNum("Starting mana.", { minimum = 0 }), energyShield = sNum("Starting energy shield.", { minimum = 0 }), glory = sNum("Starting Glory.", { minimum = 0 }), maxGlory = sNum("Maximum Glory.", { minimum = 0 }) }, "Starting resources."),
+		resources = sObj({ life = sNum("Starting life.", { minimum = 0 }), mana = sNum("Starting mana.", { minimum = 0 }), energyShield = sNum("Starting energy shield.", { minimum = 0 }), glory = sNum("Starting Glory.", { minimum = 0 }), maxGlory = sNum("Maximum Glory.", { minimum = 0 }), monsterPower = sNum("Caller-supplied Monster Power alias.", { minimum = 0 }) }, "Starting resource overrides; applied to both approximate and executable timelines."),
 		initialGlory = sNum("Starting Glory alias.", { minimum = 0 }),
 		glory = sNum("Starting Glory alias.", { minimum = 0 }),
 		maxGlory = sNum("Maximum Glory alias.", { minimum = 0 }),
+		monsterPower = sNum("Caller-supplied Monster Power for Glory generation; default PoB unique-enemy power 20.", { minimum = 0 }),
+		enemyRarity = sEnum({ "normal", "magic", "rare", "unique" }, "Enemy rarity for rare/unique trigger validation (alias of enemy.rarity)."),
+		enemyStunDuration = sNum("Caller-supplied heavy-stun window duration override in seconds.", { minimum = 0 }),
 		settings = S_SETTINGS,
-		step = sNum("Timeline resolution in seconds.", { exclusiveMinimum = 0 }),
+		step = sNum("Approximate timeline resolution in seconds.", { exclusiveMinimum = 0 }),
+		executionStep = sNum("Executable timeline grid resolution in seconds.", { exclusiveMinimum = 0 }),
 		maxSegments = sInt("Maximum timeline segments, default 100.", { minimum = 1 }),
 	}, { "duration", "actions" }, {
 		{
@@ -3496,12 +3621,27 @@ local REQUEST_SPECS = {
 			enemy = { preset = "boss" },
 			assumptions = { incomingHits = { { time = 5, amount = 500, type = "fire" } } },
 		},
+		{
+			cmd = "analysis.encounter",
+			duration = 6,
+			enemy = { rarity = "rare" },
+			initialGlory = 20,
+			maxGlory = 100,
+			monsterPower = 20,
+			resources = { mana = 400 },
+			actions = {
+				{ skill = "Fireball", at = 0, duration = 1, occupancy = 0.5, hits = 4, heavyStun = true, name = "stun" },
+				{ skill = "Anchor Drop", duration = 2, occupancy = 0.5, triggeredBy = "heavy_stun", name = "anchor" },
+			},
+		},
 	}, {
-		unsupported("enemy AI, movement, distance, crowd control, stacking and phases", "the encounter timeline is approximate and assembled from caller timings."),
-		unsupported("overlapping actions not executable together", "overlapping intervals are validated against cited occupancy/cooldowns/resources and violations are reported; approximate totals remain separate."),
+		unsupported("enemy AI, movement, distance, crowd control, stacking and phases", "the approximate timeline is assembled from caller timings; executable evaluation resolves actions on events but still does not simulate enemy AI."),
+		unsupported("overlapping actions not executable together", "overlapping intervals are validated against cited occupancy/cooldowns/resources and failed actions are excluded from executableTimeline/executableTotals while approximate totals remain separate."),
 		unsupported("incoming mitigation derived from PoB defences", "supplied hit amounts are deducted as unmitigated approximations."),
 		unsupported("missing or non-positive duration / non-list actions", "encounter requires positive duration and an actions list."),
 		unsupported("unsupported mechanics or caller assumptions", "mechanics without evidence and non-incomingHits assumptions are listed in unsupported/assumed rather than validated."),
+		unsupported("caller multipliers/hitMultipliers/ramps claimed as validated", "they affect computed values but are listed in assumed/unsupported and make timelineValidation.validated/executableTotals.validated false."),
+		unsupported("heavy-stun buildup decay, multi-target poise and automatic companion scheduling", "buildup accumulates per hit from PoB HeavyStunBuildupAvg without decay; Squire actions are only evaluated when referenced explicitly."),
 	}),
 	["analysis.uncertainty"] = spec({
 		inputs = sArr(S_UNCERTAINTY_INPUT, "Uncertain inputs; at least one required.", { minItems = 1 }),
@@ -3727,17 +3867,74 @@ Spec.RESPONSE_SPECS = {
 	},
 	["analysis.encounter"] = {
 		timeline = sArr(Spec.S_GENERIC_OBJECT), totals = Spec.S_GENERIC_OBJECT, approximation = sBool(),
+		approximationLimits = sArr(sStr(), "Explicit limits of the approximate top-level timeline/totals."),
+		executableTimeline = sArr(sObj({
+			time = sNum(), dps = sNum(), actions = sArr(Spec.S_GENERIC_OBJECT),
+			resources = sObj({ life = sNum(), energyShield = sNum(), mana = sNum() }, "Resources at this time."),
+			manaSpent = sNum(), lifeSpent = sNum(), damage = sNum(),
+			glory = sNum(), heavyStunned = sBool(), heavyStunBuildup = sNum(),
+		}, "Executable time-resolved state point; failed/unavailable actions are excluded.")),
+		executableTotals = sObj({
+			damage = sNum(), duration = sNum(), averageDps = sNum(), manaSpent = sNum(), lifeSpent = sNum(),
+			energyShieldRecharged = sNum(), perSkill = Spec.S_GENERIC_OBJECT,
+			resourcesStart = Spec.S_GENERIC_OBJECT, resourcesMax = Spec.S_GENERIC_OBJECT, resourcesEnd = Spec.S_GENERIC_OBJECT,
+			resourceTotals = Spec.S_GENERIC_OBJECT, regenPerSecond = Spec.S_GENERIC_OBJECT,
+			glory = Spec.S_GENERIC_OBJECT, heavyStunnedSeconds = sNum(),
+			failedActionCount = sInt(), executedActionCount = sInt(),
+			validated = sBool("False when violations or unsupported caller multipliers/ramps remain."),
+			unsupported = sArr(sStr()), assumptions = sArr(sStr()),
+		}, "Executable totals excluding failed/unavailable actions with resolved resources, Glory and heavy-stun state."),
+		executableActions = sArr(sObj({
+			action = sInt(), name = sStr(), group = sInt(), status = sEnum({ "executed", "failed" }),
+			executed = sBool(), validated = sBool(), failure = sStr(), failureMessage = sStr(),
+			start = sNum(), stop = sNum(), damageStart = sNum(), damage = sNum(),
+			occupancy = sNum(), occupancyStop = sNum(), occupancySource = sStr(),
+			minChannelSeconds = sNum(), channelStartAnimationSeconds = sNum(), manaPerMinute = sNum(),
+			attackTimeSeconds = sNum(), additionalAttackTimeSeconds = sNum(),
+			averageDamageMode = sBool(), dpsSource = sStr(), impactDelay = sNum(), impactDelaySource = sStr(),
+			cooldownSeconds = sNum(), cooldownSource = sStr(), storedUses = sNum(), storedUsesSource = sStr(),
+			uses = sNum(), hits = sNum(), requiresGlory = sNum(), gloryGained = sNum(), heavyStunEvents = sInt(),
+			triggeredBy = Spec.S_ANY, triggerKind = sStr(), enemyRarity = sStr(),
+			unsupported = sArr(sStr()), states = Spec.S_GENERIC_OBJECT,
+		}, "Per-action executable result with resolved start/stop, damage, failure reason and normal/heavy-stunned PoB states.")),
+		failedActions = sArr(sObj({
+			action = sInt(), name = sStr(), group = sInt(), start = sNum(), failureAt = sNum(),
+			kind = sStr(), failure = sStr(), message = sStr(),
+		}, "Failed/unavailable action excluded from executable totals.")),
+		triggerEvents = sArr(sObj({
+			at = sNum(), kind = sStr("heavy_stun/action_trigger/heavy_stun_end."), action = sInt(),
+			actionName = sStr(), triggeredBy = sStr(), scheduledStart = sNum(), duration = sNum(),
+			source = sStr(), enemyRarity = sStr(), buildup = sNum(),
+		}, "Resolved trigger event.")),
+		heavyStun = sObj({
+			thresholdPercent = sNum(), buildupSource = sStr(), durationSource = sStr(), decayModeled = sBool(),
+			events = sArr(Spec.S_GENERIC_OBJECT), windows = sArr(Spec.S_GENERIC_OBJECT), assumptions = sArr(sStr()),
+		}, "Heavy-stun buildup/window state from PoB HeavyStunBuildupAvg/EnemyStunDuration or caller override."),
+		glory = sObj({
+			start = sNum(), ending = sNum(), spent = sNum(), gained = sNum(), max = Spec.S_NULLABLE_NUMBER,
+			monsterPower = sNum(), monsterPowerSource = sStr(), generationConstants = sArr(sStr()),
+			sources = sArr(Spec.S_GENERIC_OBJECT), events = sArr(Spec.S_GENERIC_OBJECT),
+		}, "Executable Glory pool, consumption and cited generation."),
+		execution = sObj({
+			executable = sBool(), validated = sBool(), executedActions = sInt(), failedActions = sInt(),
+			unsupportedInteractions = sArr(sStr()), approximation = sBool(),
+		}, "Executable evaluation summary separating validated rules, assumptions and unsupported interactions."),
 		metricMetadata = Spec.S_GENERIC_OBJECT,
 		supported = sArr(sStr()), unsupported = sArr(sStr()), validated = sArr(sStr()), assumed = sArr(sStr()),
 		violations = sArr(Spec.S_GENERIC_OBJECT,
 			"Occupancy/cooldown/resource/trigger violations."),
 		timelineValidation = sObj({
 			executable = sBool("True only when no occupancy/cooldown/resource/dependent violations."),
+			validated = sBool("True only when executable and no unsupported caller multipliers/ramps remain."),
 			occupancyValid = sBool(), cooldownsValid = sBool(), resourcesValid = sBool(), dependentMechanicsValid = sBool(),
 			violations = sArr(Spec.S_GENERIC_OBJECT), resourceShortfall = Spec.S_GENERIC_OBJECT,
+			executableResourceShortfall = Spec.S_GENERIC_OBJECT,
 			occupancySources = Spec.S_GENERIC_OBJECT,
 			glory = Spec.S_GENERIC_OBJECT,
-		}, "Validated occupancy/cooldown/resource/Glory/dependent-mechanic checks; executable=false when violations exist."),
+			heavyStun = Spec.S_GENERIC_OBJECT,
+			failedActions = sArr(Spec.S_GENERIC_OBJECT),
+			unsupportedInteractions = sArr(sStr()),
+		}, "Validated occupancy/cooldown/resource/Glory/heavy-stun/dependent-mechanic checks; executable=false when violations exist, validated=false when unsupported inputs remain."),
 		mechanics = sArr(sObj({
 			id = sStr(), name = sStr(), present = sBool(), status = sStr("evidence_backed_partial or unsupported."),
 			notes = Spec.S_ANY, evidence = sArr(Spec.S_GENERIC_OBJECT), sources = sArr(Spec.S_GENERIC_OBJECT),
@@ -3776,6 +3973,8 @@ Spec.RESPONSE_SPECS = {
 			}, "Reasons grouped by status dimension."),
 		}, "Item validity/uncertainty/modifiability/reachability status."),
 		warnings = sArr(sStr()),
+		enchantLines = sArr(Spec.S_GENERIC_OBJECT),
+		allocatedNotables = sArr(Spec.S_GENERIC_OBJECT),
 	},
 	["craft.actions"] = {
 		item = Spec.S_GENERIC_OBJECT, status = Spec.S_GENERIC_OBJECT,
@@ -4164,12 +4363,20 @@ function Inspect.Capabilities(build)
 		dataRevision = revision,
 		luaCheckout = checkout,
 		luaRevision = checkout.revision,
+		luaShortRevision = checkout.shortRevision,
 		luaDirty = checkout.dirty,
 		luaDirtyKnown = checkout.dirtyKnown,
+		luaDirtyComplete = checkout.dirtyComplete,
+		luaDirtyContentsKnown = checkout.dirtyContentsKnown,
+		luaDirtyFiles = checkout.dirtyFiles,
+		luaDirtyFileDigests = checkout.dirtyFileDigests,
 		luaContentDigest = checkout.contentDigest,
+		luaContentSource = checkout.contentSource,
 		luaDirtyDigest = checkout.dirtyDigest,
+		luaDiffDigest = checkout.diffDigest,
 		luaArtifactDigest = checkout.artifactDigest,
 		luaArtifactManifest = checkout.artifactManifest,
+		luaArtifactsKnown = checkout.artifactsKnown,
 		provenance = provenance,
 		buildLoaded = hasBuild() and true or false,
 		buildTreeVersion = current and current.spec and current.spec.treeVersion or nil,

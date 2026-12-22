@@ -20,6 +20,8 @@ local Work = LoadModule("Ext/Engine/Work")
 
 local Crafting = { }
 
+local materialsForAction, stepCost, stepMaterialEntries
+
 local function jsonArray(list)
 	return setmetatable(list, { __jsontype = "array" })
 end
@@ -80,14 +82,29 @@ local EVIDENCE = {
 		what = "Named currency base types exist in the 1.0 data tables; the tables do not encode crafting outcome rules or odds",
 	},
 	runeforging_existence = {
-		source = "src/Data/VerisiumCrafts.lua; src/Modules/ItemTools.lua (addRuneforgingBaseVariants)",
+		source = "src/Data/VerisiumCrafts.lua; src/Data/Bases/*.lua (Verisium bases); src/Modules/ItemTools.lua (addRuneforgingBaseVariants)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Unique runeforged/runemastered base variants exist; Verisium cost, item-level rules, Runic Ward values and conversion outcomes are not in repo data",
+		what = "Source-to-runeforged/runemastered base mappings and transformed base definitions exist; Verisium/Alloy cost, eligibility, variant selection and rules for existing item state are not in repo data",
 	},
 	emotions = {
 		source = "src/Data/LiquidEmotions.lua; src/Classes/ItemsTab.lua (EMOTION source)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Liquid emotion names and jewel colour/type modifier mappings; application rules and roll distributions are not in repo data",
+		what = "Liquid emotion names, radiusJewel flag and jewel colour/type modifier mappings; jewel-enchant eligibility, application/replacement rules, consumption and roll distributions are not in repo data",
+	},
+	anoint = {
+		source = "src/TreeData/1_0/tree.lua (node recipe); src/Export/Scripts/passivetree_ggg.lua (recipe emotion export); src/Data/LiquidEmotions.lua (emotion item names); src/Classes/ItemsTab.lua (isAnointable, anointItem, AnointDisplayItem); src/Classes/Item.lua (canBeAnointed, enchant slot flags); src/Modules/ModParser.lua (allocates)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Each recipe node lists three emotion types; every emotion type maps to one non-Ancient distilled emotion currency item; anointing consumes those emotion items, sets an Allocates <notable> enchant line in the enchant slot, and is eligible for amulets or canBeAnointed items that are not corrupted/mirrored/sanctified",
+	},
+	catalyst = {
+		source = "src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua (catalyst source); src/Data/CurrencyNames.lua (Catalyst currency names)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Catalyst types and modifier-tag scaling exist; catalyst currency increments, quantity consumed, caps, replacement and eligibility rules are not in repo data",
+	},
+	artificer = {
+		source = "src/Classes/ItemsTab.lua (socket count controls); src/Data/Bases/*.lua (socketLimit); src/Data/CurrencyNames.lua (Artificer's Orb/Shard)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Base socket limits and direct socket-count editing exist; Artificer's Orb eligibility, increment, cost and consumption rules are not in repo data",
 	},
 }
 
@@ -112,6 +129,12 @@ local function ruleCoverage(unsupportedList)
 				status = "verified",
 				evidence = copyEvidence({ "rune", "special_states" }),
 				what = "Deterministic socketing of a valid rune into an empty socket; material quantity 1 rune; effect from data/ModRunes.lua.",
+			},
+			{
+				id = "anoint",
+				status = "verified",
+				evidence = copyEvidence({ "anoint", "special_states", "emotions" }),
+				what = "Deterministic anointment of an amulet or canBeAnointed item from a TreeData/1_0 recipe; consumes the three mapped distilled emotion items and sets an Allocates <notable> enchant line in the chosen enchant slot.",
 			},
 			{
 				id = "quality",
@@ -1745,6 +1768,15 @@ local function inspectItem(item, options)
 	if not item.itemLevel then
 		t_insert(warnings, "item level is missing; spawn-level eligibility cannot be confirmed")
 	end
+	local enchantLines, allocatedNotables = { }, { }
+	for _, modLine in ipairs(item.enchantModLines or { }) do
+		if modLine.line and not modLine.disabled then
+			local text = tostring(modLine.line)
+			t_insert(enchantLines, text)
+			local allocated = text:match("^Allocates%s+(.+)$")
+			if allocated then t_insert(allocatedNotables, allocated) end
+		end
+	end
 	local itemOut = {
 		name = item.name,
 		title = item.title,
@@ -1758,6 +1790,8 @@ local function inspectItem(item, options)
 		sockets = socketCount,
 		runes = jsonArray(runes),
 		emptySockets = jsonArray(emptySockets),
+		enchantLines = jsonArray(enchantLines),
+		allocatedNotables = jsonArray(allocatedNotables),
 		capacity = capacity,
 		capacityUncertain = (#customLines > 0) and true or false,
 		occupied = occupied,
@@ -1992,37 +2026,42 @@ local SPECIAL_UNSUPPORTED_ACTIONS = {
 	{
 		id = "desecrate", name = "Desecration (Abyss)",
 		evidenceKeys = { "special_states", "affix_model" },
-		missingEvidence = "Desecrated modifier pools exist in src/Data/ModVeiled.lua, but the desecration currency item, eligibility, consumption and outcome rules are not encoded in repo data",
+		missingEvidence = "Desecrated modifier pools exist in src/Data/ModVeiled.lua and ItemsTab's DESECRATED source, but the desecration currency/source identity, item eligibility and rarity rules, consumption/cost, replacement/limit behaviour and outcome odds are not encoded in repo data",
 	},
 	{
 		id = "fracture", name = "Fracturing Orb",
-		evidenceKeys = { "special_states" },
-		missingEvidence = "Fractured modifier flags exist in Item.lua, but fracturing eligibility, selection odds and consumption rules are not encoded in repo data",
+		evidenceKeys = { "special_states", "currency_existence" },
+		missingEvidence = "Fractured modifier flags exist in Item.lua, but fracturing eligibility, which modifier is selected and with what odds, consumption/cost and success/failure outcomes are not encoded in repo data",
 	},
 	{
 		id = "sanctify", name = "Sanctification",
 		evidenceKeys = { "special_states" },
-		missingEvidence = "The sanctified flag exists in Item.lua, but sanctification eligibility, effects and consumption are not encoded in repo data",
+		missingEvidence = "The sanctified flag exists in Item.lua, but the sanctification currency/source, eligibility, effects, roll/quality rules and consumption are not encoded in repo data",
 	},
 	{
 		id = "corrupt", name = "Vaal Orb / Corruption",
-		evidenceKeys = { "special_states" },
-		missingEvidence = "The corrupted flag exists in Item.lua, but corruption outcome distribution and item-state interactions are not encoded in repo data",
+		evidenceKeys = { "special_states", "currency_existence" },
+		missingEvidence = "The corrupted flag and ModCorrupted pools exist, but ItemsTab:CorruptDisplayItem is explicitly a PoE 1 placeholder; the 1.0 corruption outcome distribution, item-state interactions and consumption rules are not encoded in repo data",
 	},
 	{
 		id = "runeforge", name = "Verisium Runeforging",
 		evidenceKeys = { "runeforging_existence", "special_states" },
-		missingEvidence = "Unique runeforged base variants exist in src/Data/VerisiumCrafts.lua, but Verisium cost, item-level rules, Runic Ward/defence conversion values and outcome rules are not encoded in repo data",
+		missingEvidence = "Source-to-runeforged/runemastered base mappings and base stats exist, but Verisium/Alloy cost and consumption, eligibility, item-level rules, deterministic vs random selection among multiple variants, and handling of existing mods/quality are not encoded in repo data",
 	},
 	{
 		id = "emotion", name = "Distilled Emotion Jewel Enchanting",
 		evidenceKeys = { "emotions" },
-		missingEvidence = "Liquid emotion mappings exist in src/Data/LiquidEmotions.lua, but jewel eligibility, application/replacement rules and consumption are not encoded in repo data",
+		missingEvidence = "LiquidEmotions.lua maps jewel colour and radiusJewel to a modifier, but jewel eligibility, application/replacement and capacity rules, exact consumption/tier rules and roll distributions are not encoded in repo data",
 	},
 	{
-		id = "anoint", name = "Anointment",
-		evidenceKeys = { "special_states" },
-		missingEvidence = "Anointment recipes/notables are not encoded in repo data; PoB's anoint picker is a display helper, not a verified crafting rule",
+		id = "catalyst", name = "Catalyst Quality",
+		evidenceKeys = { "catalyst", "currency_existence" },
+		missingEvidence = "Catalyst types and modifier-tag scaling exist, but catalyst currency increments, quantity consumed, quality caps, replacement behaviour and eligibility are not encoded in repo data",
+	},
+	{
+		id = "artificer", name = "Artificer's Orb Socket",
+		evidenceKeys = { "artificer", "special_states" },
+		missingEvidence = "Base socketLimit exists and the item viewer can edit socket count, but Artificer's Orb eligibility, socket increment cap, cost and consumption rules are not encoded in repo data",
 	},
 }
 
@@ -2073,6 +2112,168 @@ local function qualityMaterial(item)
 		return "Blacksmith's Whetstone"
 	end
 	return "quality currency"
+end
+
+-- Anointment rules from the supported passive tree and liquid emotion data. ---------------------------------
+local anointCache = nil
+
+local function normaliseEmotionShortName(name)
+	return (tostring(name)
+		:gsub("^Diluted ", "")
+		:gsub("^Concentrated ", "")
+		:gsub("^Potent ", "")
+		:gsub("^Liquid ", ""))
+end
+
+local function loadAnointData()
+	if anointCache and anointCache.version == GAME_VERSION then
+		return anointCache
+	end
+	if not data or type(data.emotions) ~= "table" then
+		return nil, "liquid emotion data is unavailable"
+	end
+	local emotionByShort = { }
+	for metadataId, emotion in pairs(data.emotions) do
+		if type(emotion) == "table" and emotion.radiusJewel == false and type(emotion.name) == "string" then
+			local short = normaliseEmotionShortName(emotion.name)
+			if short ~= "" and short ~= emotion.name and not emotionByShort[short] then
+				emotionByShort[short] = {
+					name = emotion.name,
+					metadataId = metadataId,
+					tierLevel = emotion.tierLevel,
+				}
+			end
+		end
+	end
+	local tree = main and main.tree and main.tree[GAME_VERSION]
+	if not (tree and type(tree.nodes) == "table") then
+		local loaded, treeData = pcall(LoadModule, "TreeData/" .. GAME_VERSION .. "/tree.lua")
+		if loaded and type(treeData) == "table" and type(treeData.nodes) == "table" then
+			tree = treeData
+		end
+	end
+	if not (tree and type(tree.nodes) == "table") then
+		return nil, ("passive tree data %s is unavailable"):format(GAME_VERSION)
+	end
+	local nodes, byId, byName = { }, { }, { }
+	for nodeKey, node in pairs(tree.nodes) do
+		if type(node) == "table" and type(node.recipe) == "table" and #node.recipe > 0 then
+			local id = node.id or node.skill or tonumber(nodeKey) or nodeKey
+			local name = node.dn or node.name
+			if name and id ~= nil then
+				local recipe, counts, order = { }, { }, { }
+				local valid = true
+				for _, emotionShort in ipairs(node.recipe) do
+					local short = tostring(emotionShort)
+					t_insert(recipe, short)
+					local mapped = emotionByShort[short]
+					if not mapped then
+						valid = false
+						break
+					end
+					local key = mapped.name
+					if not counts[key] then
+						counts[key] = {
+							name = mapped.name,
+							quantity = 0,
+							quantityKnown = true,
+							emotion = short,
+							metadataId = mapped.metadataId,
+							tierLevel = mapped.tierLevel,
+						}
+						t_insert(order, key)
+					end
+					counts[key].quantity = counts[key].quantity + 1
+				end
+				if valid then
+					local materials = { }
+					for _, key in ipairs(order) do
+						t_insert(materials, counts[key])
+					end
+					local lines = { }
+					for _, line in ipairs(node.sd or node.stats or { }) do
+						t_insert(lines, tostring(line))
+					end
+					local info = { id = id, name = tostring(name), recipe = recipe, materials = materials, lines = lines }
+					t_insert(nodes, info)
+					byId[tostring(id)] = info
+					byName[tostring(name):lower()] = info
+				end
+			end
+		end
+	end
+	t_sort(nodes, function(a, b)
+		local an, bn = a.name:lower(), b.name:lower()
+		if an ~= bn then return an < bn end
+		return tostring(a.id) < tostring(b.id)
+	end)
+	anointCache = {
+		version = GAME_VERSION,
+		nodes = nodes,
+		byId = byId,
+		byName = byName,
+		emotionByShort = emotionByShort,
+	}
+	return anointCache
+end
+
+local function anointNodeSelector(spec, options)
+	local keys = { "node", "nodeId", "notable", "notableId", "notableName", "allocates", "nodeName" }
+	for _, source in ipairs({ spec or { }, options or { } }) do
+		for _, key in ipairs(keys) do
+			local value = source[key]
+			if value ~= nil and value ~= false and value ~= "" then
+				if type(value) == "table" then
+					local nested = value.id or value.nodeId or value.name or value.notable
+					if nested ~= nil and nested ~= "" then return nested end
+				else
+					return value
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function resolveAnointNode(spec, options)
+	local cache, why = loadAnointData()
+	if not cache then
+		return nil, why
+	end
+	local selector = anointNodeSelector(spec, options)
+	if selector == nil then
+		return nil, "anoint action requires action.node, action.nodeId or action.notable naming a notable with a recipe in the 1_0 passive tree"
+	end
+	local key = tostring(selector):gsub("^Allocates%s+", "")
+	local node = cache.byId[key] or cache.byName[key:lower()]
+	if not node then
+		return nil, ("no anoint recipe node matches '%s' in the %s passive tree"):format(key, GAME_VERSION)
+	end
+	return node, nil, cache
+end
+
+local function enchantSlotCount(item)
+	local count = 1
+	if item.canHaveTwoEnchants then count = count + 1 end
+	if item.canHaveThreeEnchants then count = count + 1 end
+	if item.canHaveFourEnchants then count = count + 1 end
+	return count
+end
+
+local function isAnointableItem(item)
+	return item ~= nil and (item.canBeAnointed == true or (item.base and item.base.type == "Amulet"))
+end
+
+local function anointMaterialEntries(build, spec, options)
+	local node, why = resolveAnointNode(spec, options)
+	if not node then
+		return nil, why
+	end
+	local materials = { }
+	for _, entry in ipairs(node.materials) do
+		t_insert(materials, copyTableShallow(entry))
+	end
+	return materials, nil, node
 end
 
 local function validRunesFor(build, item)
@@ -2180,7 +2381,7 @@ local function openSides(inspected)
 	return m_max(0, capacity.prefixes - prefixes - unknown), m_max(0, capacity.suffixes - suffixes - unknown)
 end
 
-local function discoverActions(build, item, inspected)
+local function discoverActions(build, item, inspected, includeChoices)
 	local actions = { }
 	local unsupported = { }
 	local openPrefixes, openSuffixes = openSides(inspected)
@@ -2258,6 +2459,81 @@ local function discoverActions(build, item, inspected)
 			supported = true,
 			probabilityKnown = true,
 			notes = jsonArray({ "Use action.rune and action.socket with craft.simulate." }),
+		})
+	end
+	do
+		local reasons = { }
+		if not isAnointableItem(item) then
+			t_insert(reasons, "only amulets or items with 'This item can be anointed by Cassia' / 'Raven-touched' can be anointed")
+		end
+		if item.corrupted then t_insert(reasons, "item is corrupted") end
+		if item.mirrored then t_insert(reasons, "item is mirrored") end
+		if item.sanctified then t_insert(reasons, "item is sanctified") end
+		local anointData, anointError = loadAnointData()
+		if not anointData then
+			t_insert(reasons, anointError or "passive tree anoint recipes are unavailable")
+		elseif #anointData.nodes == 0 then
+			t_insert(reasons, "no anoint recipe nodes exist in the supported passive tree")
+		end
+		local maxSlots = enchantSlotCount(item)
+		local slots = { }
+		for index = 1, maxSlots do t_insert(slots, index) end
+		local notableChoices = { }
+		if includeChoices and anointData and isAnointableItem(item) then
+			for _, node in ipairs(anointData.nodes) do
+				local materials = { }
+				for _, entry in ipairs(node.materials) do
+					t_insert(materials, copyTableShallow(entry))
+				end
+				local recipeCopy = { }
+				for _, emotion in ipairs(node.recipe) do t_insert(recipeCopy, emotion) end
+				local linesCopy = { }
+				for _, line in ipairs(node.lines) do t_insert(linesCopy, line) end
+				t_insert(notableChoices, {
+					id = node.id,
+					name = node.name,
+					recipe = jsonArray(recipeCopy),
+					materials = jsonArray(materials),
+					lines = jsonArray(linesCopy),
+				})
+			end
+		end
+		t_insert(actions, {
+			id = "anoint",
+			name = "Anoint an item with distilled emotions",
+			kind = "anoint",
+			ruleStatus = "verified",
+			evidence = copyEvidence({ "anoint", "special_states", "emotions" }),
+			missingEvidence = jsonArray({ }),
+			eligible = #reasons == 0,
+			reasons = jsonArray(reasons),
+			materials = jsonArray({ {
+				name = "distilled emotions",
+				quantity = 3,
+				quantityKnown = true,
+				choice = "three emotion items matching the notable recipe from choices.notables",
+			} }),
+			choices = {
+				notables = jsonArray(notableChoices),
+				slots = jsonArray(slots),
+				maxSlots = maxSlots,
+			},
+			outcomeRules = {
+				deterministic = true,
+				requiresChoice = { notable = true },
+				verified = true,
+				consumesRecipeEmotions = true,
+				setsEnchant = "Allocates <notable>",
+				note = "Anointing is deterministic; it consumes the three mapped emotion items and replaces the chosen enchant slot with an Allocates <notable> line.",
+			},
+			supported = true,
+			probabilityKnown = true,
+			ruleVerified = true,
+			hypothetical = false,
+			notes = jsonArray({
+				"Pass action.node, action.nodeId or action.notable with a node from choices.notables; pass action.enchantSlot to choose an available enchant slot (default 1).",
+				"Recipes come from TreeData/1_0/tree.lua and emotion item names from Data/LiquidEmotions.lua; material prices use those exact item names.",
+			}),
 		})
 	end
 	do
@@ -2838,6 +3114,90 @@ local function computeEssence(build, item, spec, options)
 	}
 end
 
+local function computeAnoint(build, item, spec, options)
+	local slotValue = spec.enchantSlot or spec.anointSlot or options.enchantSlot or options.anointSlot
+	local enchantSlot = 1
+	if slotValue ~= nil then
+		enchantSlot = tonumber(slotValue)
+		if not enchantSlot or enchantSlot ~= m_floor(enchantSlot) or enchantSlot < 1 then
+			return nil, "enchantSlot must be a positive integer"
+		end
+	end
+	if not isAnointableItem(item) then
+		return nil, "only amulets or items with 'This item can be anointed by Cassia' / 'Raven-touched' can be anointed"
+	end
+	if item.corrupted then return nil, "item is corrupted" end
+	if item.mirrored then return nil, "item is mirrored" end
+	if item.sanctified then return nil, "item is sanctified" end
+	local maxSlots = enchantSlotCount(item)
+	if enchantSlot > maxSlots then
+		return nil, ("item has %d enchant slot(s); enchant slot %d is not available"):format(maxSlots, enchantSlot)
+	end
+	if enchantSlot > #(item.enchantModLines or { }) + 1 then
+		return nil, ("enchant slot %d requires existing enchant slots 1..%d"):format(enchantSlot, enchantSlot - 1)
+	end
+	local materials, materialError, node = anointMaterialEntries(build, spec, options)
+	if not materials then
+		return nil, materialError
+	end
+	local copy = cloneItem(item)
+	if not copy then
+		return nil, "could not copy the item"
+	end
+	copy.enchantModLines = copy.enchantModLines or { }
+	if #copy.enchantModLines >= enchantSlot then
+		t_remove(copy.enchantModLines, enchantSlot)
+	end
+	local enchantLine = "Allocates " .. node.name
+	t_insert(copy.enchantModLines, enchantSlot, { enchant = true, line = enchantLine })
+	copy:BuildAndParseRaw()
+	if not copy.base then
+		return nil, "could not apply the anoint enchant to a copy of the item"
+	end
+	local assumptions = {
+		("Anoint recipes come from src/TreeData/%s/tree.lua; each recipe ingredient maps to one non-Ancient distilled emotion currency item from src/Data/LiquidEmotions.lua."):format(GAME_VERSION),
+		"The effect sets an 'Allocates <notable>' enchant line in the chosen enchant slot, replacing that slot's enchant, as in src/Classes/ItemsTab.lua:anointItem.",
+		"Anointing is deterministic; material prices and costs come only from supplied prices.",
+	}
+	local recipeCopy = { }
+	for _, emotion in ipairs(node.recipe) do t_insert(recipeCopy, emotion) end
+	local linesCopy = { }
+	for _, line in ipairs(node.lines) do t_insert(linesCopy, line) end
+	local outcome = outcomeFor(copy, 1, nil, assumptions, {
+		notableId = node.id,
+		notableName = node.name,
+		enchantSlot = enchantSlot,
+		enchantLine = enchantLine,
+		recipe = jsonArray(recipeCopy),
+		materials = jsonArray(materials),
+		probabilityKnown = true,
+		probabilityKind = "deterministic",
+	})
+	return {
+		action = "anoint",
+		deterministic = true,
+		method = "deterministic",
+		outcomes = jsonArray({ outcome }),
+		probabilitiesKnown = true,
+		modelProbabilitiesKnown = false,
+		probabilityBasis = "deterministic",
+		samples = 1,
+		truncated = false,
+		warnings = jsonArray({ }),
+		unsupported = jsonArray({ }),
+		assumptions = jsonArray(assumptions),
+		materials = jsonArray(materials),
+		notable = {
+			id = node.id,
+			name = node.name,
+			recipe = jsonArray(recipeCopy),
+			lines = jsonArray(linesCopy),
+		},
+		enchantSlot = enchantSlot,
+		enchantLine = enchantLine,
+	}
+end
+
 local function simulateItem(build, item, spec, options, maxOutcomes)
 	options = type(options) == "table" and options or { }
 	local id = spec.id
@@ -2936,6 +3296,13 @@ local function simulateItem(build, item, spec, options, maxOutcomes)
 		local result, essenceError = computeEssence(build, item, spec, options)
 		if not result then
 			return unsupportedSimulation(id, essenceError)
+		end
+		result.action = id
+		return result
+	elseif id == "anoint" then
+		local result, anointError = computeAnoint(build, item, spec, options)
+		if not result then
+			return unsupportedSimulation(id, anointError)
 		end
 		result.action = id
 		return result
@@ -3059,7 +3426,7 @@ function Crafting.Actions(build, request)
 		error(why or "no item to discover actions for", 0)
 	end
 	local inspected = inspectItem(item)
-	local actions, unsupported = discoverActions(build, item, inspected)
+	local actions, unsupported = discoverActions(build, item, inspected, true)
 	return {
 		item = inspected.item,
 		status = inspected.status,
@@ -3078,7 +3445,7 @@ function Crafting.Simulate(build, request)
 	end
 	local spec = actionSpec(request.action)
 	local options = copyTableShallow(type(request.options) == "table" and request.options or { })
-	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed" }) do
+	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "essence", "essenceName", "node", "nodeId", "notable", "notableId", "notableName", "enchantSlot", "anointSlot" }) do
 		if request[key] ~= nil and options[key] == nil then
 			options[key] = request[key]
 		end
@@ -3087,8 +3454,19 @@ function Crafting.Simulate(build, request)
 	local result = simulateItem(build, item, spec, options, maxOutcomes)
 	result.action = spec.id or result.action
 	local inspected = inspectItem(item)
-	local actions, unsupported = discoverActions(build, item, inspected)
+	local actions, unsupported = discoverActions(build, item, inspected, false)
 	result.ruleCoverage = ruleCoverage(unsupported)
+	local actionEntry
+	for _, entry in ipairs(actions) do
+		if entry.id == result.action or entry.id == spec.id then
+			actionEntry = entry
+			break
+		end
+	end
+	if actionEntry then
+		result.evidence = actionEntry.evidence
+		result.missingEvidence = actionEntry.missingEvidence
+	end
 	local isQuality = spec.id == "quality" or spec.id == "set_quality" or spec.id == "quality_currency"
 	result.ruleStatus = result.method == "unsupported" and "unsupported"
 		or result.method == "hypothetical_experiment" and "hypothetical_experiment"
@@ -3100,6 +3478,20 @@ function Crafting.Simulate(build, request)
 		result.hypothetical = result.method == "hypothetical_experiment" and true or result.method == "unsupported" and false or (spec.id == "add_affix" or spec.id == "add_random_affix") and true or false
 	end
 	if result.ruleVerified == nil then result.ruleVerified = false end
+	if result.method ~= "unsupported" then
+		local ctx = costContext(request)
+		local costRecord = stepCost(build, item, spec, options, ctx)
+		local targetCurrency = ctx.budgetDefault or ctx.targetCurrency
+		local resolved = resolveCostWithFallback(costRecord, targetCurrency, ctx.rates)
+		result.materials = jsonArray(stepMaterialEntries(build, item, spec, options))
+		result.costKnown = resolved.known and true or false
+		result.cost = resolved.known and resolved.amount or nil
+		result.costCurrency = resolved.currency
+		result.costByCurrency = resolved.byCurrency
+		result.costUnknownReasons = jsonArray(resolved.unknownReasons)
+		result.conversions = jsonArray(resolved.conversions)
+		result.conversionProvenance = jsonArray(resolved.conversions)
+	end
 	result = publicSimulation(result)
 	local stopReason = Work.Reason()
 	if stopReason then
@@ -3170,27 +3562,50 @@ local function buildStatFor(build, item, stat, slotName)
 	return statValue(output, stat)
 end
 
-local function materialsForAction(item, spec, options)
+materialsForAction = function(build, item, spec, options)
+	options = options or { }
+	if spec.material ~= nil then
+		if type(spec.material) == "table" then
+			return { {
+				name = spec.material.name or spec.material.id or "material",
+				quantity = tonumber(spec.material.quantity) or 1,
+				quantityKnown = spec.material.quantityKnown ~= false,
+			} }
+		end
+		return { { name = tostring(spec.material), quantity = 1, quantityKnown = true } }
+	end
 	local id = spec.id
 	if id == "quality" or id == "set_quality" or id == "quality_currency" then
-		return { spec.material or (item and qualityMaterial(item)) or "quality currency" }
+		return { { name = qualityMaterial(item), quantity = nil, quantityKnown = false } }
 	elseif id == "rune" or id == "socket_rune" then
-		return { spec.rune or spec.runeName or options.rune or options.runeName or "rune" }
+		local rune = spec.rune or spec.runeName or options.rune or options.runeName or "rune"
+		return { { name = rune, quantity = 1, quantityKnown = true } }
+	elseif id == "anoint" then
+		local entries, why = anointMaterialEntries(build, spec, options)
+		if entries then
+			return entries
+		end
+		return { { name = "distilled emotions", quantity = nil, quantityKnown = false, reason = why } }
 	elseif id == "add_affix" or id == "add_random_affix" then
-		return { "add_affix" }
+		return { { name = "add_affix", quantity = 1, quantityKnown = true } }
 	elseif id == "essence" or id == "apply_essence" then
 		local essence = findEssence(spec)
-		return { essence and essence.name or "essence" }
+		return { { name = essence and essence.name or "essence", quantity = 1, quantityKnown = true } }
 	end
 	for _, currency in ipairs(CURRENCY_ACTIONS) do
 		if currency.id == id then
-			return { currency.name }
+			return { { name = currency.name, quantity = 1, quantityKnown = true } }
 		end
 	end
-	return { spec.name or tostring(id or "action") }
+	for _, entry in ipairs(SPECIAL_UNSUPPORTED_ACTIONS) do
+		if entry.id == id then
+			return { { name = entry.name, quantity = 1, quantityKnown = true } }
+		end
+	end
+	return { { name = spec.name or tostring(id or "action"), quantity = 1, quantityKnown = true } }
 end
 
-local function priceFor(prices, spec, materialName, ctx)
+local function priceFor(prices, spec, materialName, ctx, allowSpecFallback)
 	if spec.cost ~= nil then
 		local defaultCurrency = normalizeCurrency(spec.currency or (ctx and ctx.defaultCurrency))
 		local price = parsePriceValue(spec.cost, defaultCurrency, "action cost")
@@ -3201,7 +3616,12 @@ local function priceFor(prices, spec, materialName, ctx)
 		return { known = false, currency = ctx and ctx.defaultCurrency, reason = "no prices supplied" }
 	end
 	local defaultCurrency = ctx and ctx.defaultCurrency or nil
-	local keys = { spec.id, materialName, spec.name }
+	local keys
+	if allowSpecFallback == false then
+		keys = { materialName }
+	else
+		keys = { spec.id, materialName, spec.name }
+	end
 	for _, key in ipairs(keys) do
 		if key and prices[key] ~= nil then
 			local price = parsePriceValue(prices[key], defaultCurrency, "price for '" .. tostring(key) .. "'")
@@ -3216,14 +3636,14 @@ local function priceFor(prices, spec, materialName, ctx)
 	}
 end
 
-local function stepCost(item, spec, options, ctxOrPrices)
+stepCost = function(build, item, spec, options, ctxOrPrices)
 	local ctx
 	if type(ctxOrPrices) == "table" and ctxOrPrices.prices ~= nil or (type(ctxOrPrices) == "table" and ctxOrPrices.rates ~= nil) then
 		ctx = ctxOrPrices
 	else
 		ctx = { prices = ctxOrPrices, defaultCurrency = nil, rates = { }, targetCurrency = nil }
 	end
-	local materials = materialsForAction(item, spec, options)
+	local materials = materialsForAction(build, item, spec, options)
 	local cost = newCostRecord()
 	if spec.cost ~= nil then
 		local price = priceFor(ctx.prices, spec, nil, ctx)
@@ -3231,8 +3651,18 @@ local function stepCost(item, spec, options, ctxOrPrices)
 		cost = mergeCostRecords(cost, priceCost)
 		return cost, materials
 	end
-	for _, name in ipairs(materials) do
-		local price = priceFor(ctx.prices, spec, name, ctx)
+	local allowSpecFallback = not (spec.id == "anoint" or #materials > 1)
+	for _, entry in ipairs(materials) do
+		local quantity = entry.quantity
+		if entry.quantityKnown == false or type(quantity) ~= "number" or quantity <= 0 then
+			quantity = 1
+		end
+		local price = priceFor(ctx.prices, spec, entry.name, ctx, allowSpecFallback)
+		if price.known ~= false and quantity ~= 1 then
+			local scaled = copyTableShallow(price)
+			scaled.amount = price.amount * quantity
+			price = scaled
+		end
 		local priceCost = costFromPrice(price)
 		cost = mergeCostRecords(cost, priceCost)
 	end
@@ -3358,6 +3788,36 @@ local function matchesTarget(build, item, inspected, target, slotName, stat)
 			end
 			if not found then return false end
 		end
+	end
+	local wantedNotable = target.notable or target.notableName or target.allocates or target.enchant
+	if wantedNotable == nil and target.nodeId ~= nil then
+		local cache = loadAnointData()
+		local node = cache and (cache.byId[tostring(target.nodeId)] or cache.byId[tostring(tonumber(target.nodeId))])
+		if node then
+			wantedNotable = node.name
+		else
+			return false
+		end
+	end
+	if wantedNotable ~= nil then
+		local wanted = tostring(wantedNotable):gsub("^Allocates%s+", ""):lower()
+		local found = false
+		for _, allocated in ipairs(inspected.item.allocatedNotables or { }) do
+			if tostring(allocated):lower() == wanted then
+				found = true
+				break
+			end
+		end
+		if not found and #(inspected.item.allocatedNotables or { }) == 0 then
+			for _, line in ipairs(item.enchantModLines or { }) do
+				local allocated = tostring(line.line or ""):match("^Allocates%s+(.+)$")
+				if allocated and allocated:lower() == wanted then
+					found = true
+					break
+				end
+			end
+		end
+		if not found then return false end
 	end
 	if target.quality and (tonumber(inspected.item.quality) or 0) < tonumber(target.quality) then
 		return false
@@ -3486,6 +3946,8 @@ local PLAN_KEYS = {
 	currencyRates = true, conversions = true, conversionRates = true, observedRates = true,
 	baseCurrency = true, targetCurrency = true, source = true, attempt = true,
 	retry = true, retries = true, essence = true, essenceName = true,
+	node = true, nodeId = true, notable = true, notableId = true, notableName = true,
+	allocates = true, nodeName = true, enchantSlot = true, anointSlot = true,
 	salvagePrice = true, resalePrice = true, maxSpendStates = true,
 }
 
@@ -3553,47 +4015,8 @@ local function planSteps(plan)
 	return { }, nil
 end
 
-local function stepMaterialEntries(item, spec, options)
-	local entries = { }
-	local id = spec.id
-	if spec.material ~= nil then
-		if type(spec.material) == "table" then
-			t_insert(entries, {
-				name = spec.material.name or spec.material.id or "material",
-				quantity = tonumber(spec.material.quantity) or 1,
-				quantityKnown = spec.material.quantityKnown ~= false,
-			})
-		else
-			t_insert(entries, { name = tostring(spec.material), quantity = 1, quantityKnown = true })
-		end
-		return entries
-	end
-	if id == "quality" or id == "set_quality" or id == "quality_currency" then
-		t_insert(entries, { name = qualityMaterial(item), quantity = nil, quantityKnown = false })
-	elseif id == "rune" or id == "socket_rune" then
-		local rune = spec.rune or spec.runeName or options.rune or options.runeName or "rune"
-		t_insert(entries, { name = rune, quantity = 1, quantityKnown = true })
-	elseif id == "add_affix" or id == "add_random_affix" then
-		t_insert(entries, { name = "add_affix", quantity = 1, quantityKnown = true })
-	elseif id == "essence" or id == "apply_essence" then
-		local essence = findEssence(spec)
-		t_insert(entries, { name = essence and essence.name or "essence", quantity = 1, quantityKnown = true })
-	else
-		for _, currency in ipairs(CURRENCY_ACTIONS) do
-			if currency.id == id then
-				t_insert(entries, { name = currency.name, quantity = 1, quantityKnown = true })
-				return entries
-			end
-		end
-		for _, entry in ipairs(SPECIAL_UNSUPPORTED_ACTIONS) do
-			if entry.id == id then
-				t_insert(entries, { name = entry.name, quantity = 1, quantityKnown = true })
-				return entries
-			end
-		end
-		t_insert(entries, { name = spec.name or tostring(id or "action"), quantity = 1, quantityKnown = true })
-	end
-	return entries
+stepMaterialEntries = function(build, item, spec, options)
+	return materialsForAction(build, item, spec, options)
 end
 
 local function addBranchMaterials(branch, entries)
@@ -3880,7 +4303,7 @@ function Crafting.Plan(build, request)
 		error("plan needs at least one action", 0)
 	end
 	local options = copyTableShallow(type(request.options) == "table" and request.options or { })
-	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "maxOutcomes", "essence", "essenceName" }) do
+	for _, key in ipairs({ "rune", "runeName", "socket", "socketIndex", "side", "quality", "targetQuality", "rolls", "samples", "seed", "maxOutcomes", "essence", "essenceName", "node", "nodeId", "notable", "notableId", "notableName", "enchantSlot", "anointSlot" }) do
 		if request[key] ~= nil and options[key] == nil then
 			options[key] = request[key]
 		end
@@ -4014,7 +4437,7 @@ function Crafting.Plan(build, request)
 			t_insert(nextBranches, branch)
 			return nextBranches
 		end
-		local costRecord, materials = stepCost(branch.item, spec, options, ctx)
+		local costRecord, materials = stepCost(build, branch.item, spec, options, ctx)
 		local stepMaxOutcomes = options.maxOutcomes ~= nil and options.maxOutcomes or "all"
 		local sim = simulateItem(build, branch.item, spec, options, stepMaxOutcomes)
 		if sim.unsupported and #sim.unsupported > 0 then
@@ -4070,7 +4493,7 @@ function Crafting.Plan(build, request)
 			t_insert(warnings, "some outcome branches were truncated; missing probability mass is reported separately")
 		end
 		local mergedCost = mergeCostRecords(branch.cost or newCostRecord(), costRecord)
-		local materialEntries = stepMaterialEntries(branch.item, spec, options)
+		local materialEntries = stepMaterialEntries(build, branch.item, spec, options)
 		for _, outcome in ipairs(sim.outcomes) do
 			if Work.Poll() then break end
 			local newBranch = copyBranch(branch)
@@ -4589,7 +5012,7 @@ function Crafting.Plan(build, request)
 		recordConversions(resolvedResale.conversions)
 	end
 	local initialInspected = inspectItem(item)
-	local _, initialUnsupported = discoverActions(build, item, initialInspected)
+	local _, initialUnsupported = discoverActions(build, item, initialInspected, false)
 	local costCurrency = nil
 	local planCostByCurrency = { }
 	for _, branch in ipairs(branches) do
@@ -4712,6 +5135,27 @@ local function buildGraph(build, item, options)
 	local maxOutcomes = tonumber(options.maxOutcomes)
 	local maxTransitions = tonumber(options.maxTransitions) or 64
 	local maxRuneChoices = tonumber(options.maxRuneChoices) or 8
+	local maxNotableChoices = tonumber(options.maxNotableChoices) or 8
+	local wantedAnointNames = { }
+	local function collectTargetAnoint(target)
+		if type(target) ~= "table" then return end
+		for _, key in ipairs({ "notable", "notableName", "allocates", "enchant" }) do
+			if type(target[key]) == "string" then
+				wantedAnointNames[target[key]:gsub("^Allocates%s+", ""):lower()] = true
+			end
+		end
+		if target.nodeId ~= nil then
+			local cache = loadAnointData()
+			local node = cache and (cache.byId[tostring(target.nodeId)] or cache.byId[tostring(tonumber(target.nodeId))])
+			if node then wantedAnointNames[node.name:lower()] = true end
+		end
+		for _, key in ipairs({ "any", "all" }) do
+			if type(target[key]) == "table" then
+				for _, sub in ipairs(target[key]) do collectTargetAnoint(sub) end
+			end
+		end
+	end
+	collectTargetAnoint(options.target)
 	local states = { }
 	local stateOrder = { }
 	local stateBySignature = { }
@@ -4793,7 +5237,7 @@ local function buildGraph(build, item, options)
 		return id, false, inspected
 	end
 	local initialId, _, initialInspected = addState(item, 0)
-	local initialActions, initialUnsupported = discoverActions(build, item, initialInspected)
+	local initialActions, initialUnsupported = discoverActions(build, item, initialInspected, false)
 	for _, entry in ipairs(initialUnsupported) do
 		t_insert(unsupported, entry)
 	end
@@ -4801,7 +5245,7 @@ local function buildGraph(build, item, options)
 		if Work.Poll() then break end
 		local state = t_remove(queue, 1)
 		if state.depth < maxDepth then
-			local actions = discoverActions(build, state._item, state.inspected)
+			local actions = discoverActions(build, state._item, state.inspected, false)
 			local actionById = { }
 			for _, action in ipairs(actions) do
 				actionById[action.id] = action
@@ -4870,6 +5314,8 @@ local function buildGraph(build, item, options)
 						rune = outcome.rune or spec.rune,
 						socket = outcome.socket or spec.socket,
 						quality = outcome.item and outcome.item.quality,
+						notable = outcome.notableName or spec.node or spec.notable,
+						enchantSlot = outcome.enchantSlot or spec.enchantSlot,
 					})
 				end
 				return true
@@ -4972,6 +5418,39 @@ local function buildGraph(build, item, options)
 					end
 				end
 			end
+			local anointAction = actionById.anoint
+			if anointAction and anointAction.eligible then
+				local anointData = loadAnointData()
+				if anointData then
+					local ordered = { }
+					for _, node in ipairs(anointData.nodes) do
+						if wantedAnointNames[node.name:lower()] then t_insert(ordered, node) end
+					end
+					for _, node in ipairs(anointData.nodes) do
+						if not wantedAnointNames[node.name:lower()] then t_insert(ordered, node) end
+					end
+					local added = 0
+					for _, node in ipairs(ordered) do
+						if Work.Poll() then break end
+						if added >= maxNotableChoices then
+							markTruncated("maxNotableChoices")
+							omittedActions = omittedActions + 1
+							break
+						end
+						if #transitions >= maxTransitions then
+							markTruncated("maxTransitions")
+							omittedActions = omittedActions + 1
+							break
+						end
+						local spec = { id = "anoint", node = node.name }
+						if addTransition(spec, { }, { id = "anoint", node = node.name, notable = node.name, nodeId = node.id }) then
+							added = added + 1
+						else
+							break
+						end
+					end
+				end
+			end
 			local affixAction = actionById.add_affix
 			if affixAction and affixAction.eligible then
 				for _, side in ipairs(affixAction.sideChoices or { }) do
@@ -5039,7 +5518,7 @@ local function buildGraph(build, item, options)
 		t_insert(publicStates, publicState)
 	end
 	local notes = {
-		"Graph covers only supported operations: deterministic quality, deterministic rune socketing, modeled add-affix outcomes and hypothetical essence experiments.",
+		"Graph covers only supported operations: deterministic quality, deterministic rune socketing, deterministic anointment from TreeData recipes, modeled add-affix outcomes and hypothetical essence experiments.",
 		"Game currency operations are not included because their rules are not verified.",
 	}
 	if truncated then
@@ -5065,6 +5544,7 @@ local function buildGraph(build, item, options)
 			maxOutcomes = maxOutcomes or "all",
 			maxTransitions = maxTransitions,
 			maxRuneChoices = maxRuneChoices,
+			maxNotableChoices = maxNotableChoices,
 		},
 		truncationReasons = jsonArray(truncationReasons),
 		notes = jsonArray(notes),
@@ -5091,6 +5571,7 @@ function Crafting.Transitions(build, request)
 		maxOutcomes = request.maxOutcomes,
 		maxTransitions = request.maxTransitions,
 		maxRuneChoices = request.maxRuneChoices,
+		maxNotableChoices = request.maxNotableChoices,
 	}
 	local graph = buildGraph(build, item, options)
 	local unsupportedList = { }
@@ -5123,14 +5604,16 @@ function Crafting.Routes(build, request)
 		error(why or "no item to search routes for", 0)
 	end
 	local maxSteps = tonumber(request.maxSteps) or 3
+	local target = request.target
 	local graph = buildGraph(build, item, {
 		maxStates = request.maxStates,
 		maxDepth = maxSteps,
 		maxOutcomes = request.maxOutcomes,
 		maxTransitions = request.maxTransitions,
 		maxRuneChoices = request.maxRuneChoices,
+		maxNotableChoices = request.maxNotableChoices,
+		target = target,
 	})
-	local target = request.target
 	local prices = request.prices
 	local ctx = costContext(request)
 	local budget = parseBudget(request.budget, ctx.budgetDefault)
@@ -5164,8 +5647,8 @@ function Crafting.Routes(build, request)
 		if not spec.id then
 			spec.id = spec.action or "unknown"
 		end
-		local costRecord = stepCost(fromState._item, spec, { }, ctx)
-		return costRecord, stepMaterialEntries(fromState._item, spec, { })
+		local costRecord = stepCost(build, fromState._item, spec, { }, ctx)
+		return costRecord, stepMaterialEntries(build, fromState._item, spec, { })
 	end
 	local function materialsList(materials)
 		local list = { }
@@ -5351,7 +5834,7 @@ function Crafting.Routes(build, request)
 		return #a.steps < #b.steps
 	end)
 	if target ~= nil and #routes == 0 then
-		t_insert(warnings, "no supported route within maxSteps reached the target; supported operations are quality, rune, modeled add_affix and hypothetical essence")
+		t_insert(warnings, "no supported route within maxSteps reached the target; supported operations are quality, rune, modeled add_affix, hypothetical essence and verified anoint")
 	end
 	if graph.coverage.truncated then
 		t_insert(warnings, "state graph coverage is incomplete; some outcomes or routes may be missing")
@@ -5563,7 +6046,7 @@ local function predictionChangesMatch(predicted, observed)
 		return tostring(predicted) == tostring(observed)
 	end
 	local compared = false
-	for _, key in ipairs({ "field", "change", "modId", "group", "side", "after", "before", "socket" }) do
+	for _, key in ipairs({ "field", "change", "modId", "group", "side", "after", "before", "socket", "slot" }) do
 		if predicted[key] ~= nil and observed[key] ~= nil then
 			compared = true
 			if predicted[key] ~= observed[key] then
@@ -5755,6 +6238,22 @@ function Crafting.Observe(build, request)
 					local after = newRunes[index] or false
 					if before ~= after then
 						addChange("rune", before, after, ("socket %d: %s -> %s"):format(index, tostring(before or "empty"), tostring(after or "empty")), { socket = index })
+					end
+				end
+				local prevEnchants = prevInspect.item.enchantLines or { }
+				local newEnchants = newInspect.item.enchantLines or { }
+				local maxEnchants = m_max(#prevEnchants, #newEnchants)
+				for index = 1, maxEnchants do
+					local before = prevEnchants[index]
+					local after = newEnchants[index]
+					if before ~= after then
+						if not (before and not after and uncertainModifierState) then
+							local kind = not before and "added" or not after and "removed" or "changed"
+							addChange("enchant", before, after, ("enchant slot %d: %s -> %s"):format(index, tostring(before or "empty"), tostring(after or "empty")), {
+								change = kind,
+								slot = index,
+							})
+						end
 					end
 				end
 			end

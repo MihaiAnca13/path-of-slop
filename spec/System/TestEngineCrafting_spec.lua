@@ -1864,4 +1864,243 @@ describe("Engine crafting model", function()
 		assert.is_false(okEmpty)
 		assert.is_truthy(tostring(emptyError):find("observe needs", 1, true))
 	end)
+
+	it("verifies anoint recipes, materials, deterministic effect and costs from TreeData 1_0", function()
+		local amuletRaw = table.concat({
+			"Rarity: RARE",
+			"Test Amulet",
+			"Amber Amulet",
+			"Item Level: 80",
+			"--------",
+			"+15 to Strength",
+		}, "\n")
+		local discovered = Crafting.Actions(build, { raw = amuletRaw })
+		local anoint = findAction(discovered.actions, "anoint")
+		assert.is_truthy(anoint)
+		assert.is_true(anoint.supported)
+		assert.is_true(anoint.eligible)
+		assert.is_true(anoint.ruleVerified)
+		assert.are.equal("verified", anoint.ruleStatus)
+		assert.is_true(#anoint.evidence > 0)
+		assert.are.equal(1, anoint.choices.maxSlots)
+		local distilledPower, unnaturalResilience
+		for _, node in ipairs(anoint.choices.notables) do
+			if node.name == "Distilled Power" then distilledPower = node end
+			if node.name == "Unnatural Resilience" then unnaturalResilience = node end
+		end
+		assert.is_truthy(distilledPower)
+		assert.are.equal(4544, distilledPower.id)
+		assert.are.same({ "Greed", "Guilt", "Despair" }, distilledPower.recipe)
+		assert.are.equal(3, #distilledPower.materials)
+		assert.are.equal("Diluted Liquid Greed", distilledPower.materials[1].name)
+		assert.are.equal("Diluted Liquid Guilt", distilledPower.materials[2].name)
+		assert.are.equal("Liquid Despair", distilledPower.materials[3].name)
+		assert.is_truthy(unnaturalResilience)
+		assert.are.same({ "Isolation", "Isolation", "Isolation" }, unnaturalResilience.recipe)
+		assert.are.equal(1, #unnaturalResilience.materials)
+		assert.are.equal("Concentrated Liquid Isolation", unnaturalResilience.materials[1].name)
+		assert.are.equal(3, unnaturalResilience.materials[1].quantity)
+
+		local rawBefore = amuletRaw
+		local sim = Crafting.Simulate(build, {
+			raw = amuletRaw,
+			action = { id = "anoint", node = "Distilled Power" },
+			prices = {
+				["Diluted Liquid Greed"] = 1,
+				["Diluted Liquid Guilt"] = 2,
+				["Liquid Despair"] = 3,
+			},
+		})
+		assert.is_true(sim.deterministic)
+		assert.are.equal("deterministic", sim.method)
+		assert.is_true(sim.probabilitiesKnown)
+		assert.are.equal(1, #sim.outcomes)
+		assert.are.equal(1, sim.outcomes[1].probability)
+		assert.are.equal("Distilled Power", sim.notable.name)
+		assert.are.equal("Allocates Distilled Power", sim.enchantLine)
+		assert.are.equal(1, #sim.outcomes[1].item.allocatedNotables)
+		assert.are.equal("Distilled Power", sim.outcomes[1].item.allocatedNotables[1])
+		assert.matches("Allocates Distilled Power", sim.outcomes[1].item.raw)
+		assert.are.equal(3, #sim.materials)
+		assert.is_true(sim.costKnown)
+		assert.are.equal(6, sim.cost)
+		assert.is_nil(sim.costCurrency)
+
+		local repeated = Crafting.Simulate(build, {
+			raw = amuletRaw,
+			action = { id = "anoint", nodeId = 4547 },
+			prices = { ["Concentrated Liquid Isolation"] = 1.5 },
+		})
+		assert.is_true(repeated.deterministic)
+		assert.are.equal(1, #repeated.materials)
+		assert.are.equal(3, repeated.materials[1].quantity)
+		assert.is_true(repeated.costKnown)
+		assert.are.equal(4.5, repeated.cost)
+
+		local missingPrice = Crafting.Simulate(build, {
+			raw = amuletRaw,
+			action = { id = "anoint", node = "Distilled Power" },
+			prices = { ["Diluted Liquid Greed"] = 1 },
+		})
+		assert.is_false(missingPrice.costKnown)
+		assert.is_nil(missingPrice.cost)
+
+		local corruptRaw = amuletRaw .. "\nCorrupted"
+		local corruptSim = Crafting.Simulate(build, { raw = corruptRaw, action = { id = "anoint", node = "Distilled Power" } })
+		assert.are.equal("unsupported", corruptSim.method)
+		assert.matches("corrupted", table.concat(corruptSim.unsupported, "; "))
+		local nonAmulet = Crafting.Simulate(build, { raw = HYBRID_RAW, action = { id = "anoint", node = "Distilled Power" } })
+		assert.are.equal("unsupported", nonAmulet.method)
+		assert.matches("amulets", table.concat(nonAmulet.unsupported, "; "))
+		local unknownNode = Crafting.Simulate(build, { raw = amuletRaw, action = { id = "anoint", node = "Not A Real Notable" } })
+		assert.are.equal("unsupported", unknownNode.method)
+		assert.matches("no anoint recipe node", table.concat(unknownNode.unsupported, "; "))
+
+		local extraSlotsRaw = table.concat({
+			"Rarity: RARE",
+			"Test Amulet",
+			"Amber Amulet",
+			"Item Level: 80",
+			"Can have 1 additional Instilled Modifier",
+			"--------",
+			"{enchant}Allocates Distilled Power",
+			"+15 to Strength",
+		}, "\n")
+		local extraSlots = Crafting.Actions(build, { raw = extraSlotsRaw })
+		assert.are.equal(2, findAction(extraSlots.actions, "anoint").choices.maxSlots)
+		local slot2 = Crafting.Simulate(build, {
+			raw = extraSlotsRaw,
+			action = { id = "anoint", node = "Distilled Power", enchantSlot = 2 },
+		})
+		assert.is_true(slot2.deterministic)
+		assert.are.equal(2, slot2.enchantSlot)
+		assert.are.equal(2, #slot2.outcomes[1].item.allocatedNotables)
+		assert.are.equal("Distilled Power", slot2.outcomes[1].item.allocatedNotables[1])
+		assert.are.equal("Distilled Power", slot2.outcomes[1].item.allocatedNotables[2])
+		local slot3 = Crafting.Simulate(build, {
+			raw = extraSlotsRaw,
+			action = { id = "anoint", node = "Distilled Power", enchantSlot = 3 },
+		})
+		assert.are.equal("unsupported", slot3.method)
+		assert.matches("enchant slot 3", table.concat(slot3.unsupported, "; "))
+	end)
+
+	it("evaluates supplied anoint plans, target routes and observation reconciliation", function()
+		local amuletRaw = table.concat({
+			"Rarity: RARE",
+			"Test Amulet",
+			"Amber Amulet",
+			"Item Level: 80",
+			"--------",
+			"+15 to Strength",
+		}, "\n")
+		local prices = {
+			["Diluted Liquid Greed"] = 1,
+			["Diluted Liquid Guilt"] = 2,
+			["Liquid Despair"] = 3,
+		}
+		local plan = Crafting.Plan(build, {
+			raw = amuletRaw,
+			plan = { action = "anoint", node = "Distilled Power" },
+			target = { notable = "Distilled Power" },
+			prices = prices,
+			budget = 6,
+		})
+		assert.is_true(plan.probabilitiesKnown)
+		assert.are.equal("deterministic", plan.probabilityBasis)
+		assert.are.equal(1, plan.successProbability)
+		assert.is_true(plan.costKnown)
+		assert.are.equal(6, plan.expectedCost)
+		assert.is_true(plan.withinBudget)
+		local materialRows = { }
+		for _, row in ipairs(plan.materialConsumption) do materialRows[row.name] = row.expectedQuantity end
+		assert.are.equal(1, materialRows["Diluted Liquid Greed"])
+		assert.are.equal(1, materialRows["Diluted Liquid Guilt"])
+		assert.are.equal(1, materialRows["Liquid Despair"])
+
+		local over = Crafting.Plan(build, {
+			raw = amuletRaw,
+			plan = { action = "anoint", node = "Distilled Power" },
+			target = { notable = "Distilled Power" },
+			prices = prices,
+			budget = 5,
+		})
+		assert.is_true(over.costKnown)
+		assert.is_false(over.withinBudget)
+
+		local routes = Crafting.Routes(build, {
+			raw = amuletRaw,
+			target = { notable = "Distilled Power" },
+			maxSteps = 1,
+			prices = prices,
+			budget = 6,
+		})
+		assert.is_true(#routes.routes >= 1)
+		local route = routes.routes[1]
+		assert.is_true(route.meetsTarget)
+		assert.is_true(route.costKnown)
+		assert.are.equal(6, route.cost)
+		assert.are.equal(3, #route.materials)
+		local routeMaterials = { }
+		for _, row in ipairs(route.materials) do routeMaterials[row.name] = row.expectedQuantity or row.quantity end
+		assert.are.equal(1, routeMaterials["Diluted Liquid Greed"])
+		assert.are.equal(1, routeMaterials["Diluted Liquid Guilt"])
+		assert.are.equal(1, routeMaterials["Liquid Despair"])
+
+		local amuletSim = Crafting.Simulate(build, {
+			raw = amuletRaw,
+			action = { id = "anoint", node = "Distilled Power" },
+		})
+		local observedRaw = amuletSim.outcomes[1].item.raw
+		local observation = Crafting.Observe(build, {
+			previous = amuletRaw,
+			raw = observedRaw,
+			predictedChanges = {
+				{ field = "enchant", change = "added", after = "Allocates Distilled Power", slot = 1 },
+			},
+		})
+		local enchantChange
+		for _, change in ipairs(observation.observedChanges) do
+			if change.field == "enchant" then enchantChange = change end
+		end
+		assert.is_truthy(enchantChange)
+		assert.are.equal("added", enchantChange.change)
+		assert.are.equal("Allocates Distilled Power", enchantChange.after)
+		assert.are.equal(1, enchantChange.slot)
+		assert.is_true(observation.predictionComparison.matches)
+
+		local continuedPlan = Crafting.Plan(build, {
+			observed = observation.observed,
+			plan = { action = "anoint", node = "Unnatural Resilience" },
+			target = { notable = "Unnatural Resilience" },
+			prices = { ["Concentrated Liquid Isolation"] = 2 },
+		})
+		assert.are.equal(1, continuedPlan.successProbability)
+		assert.are.equal(6, continuedPlan.expectedCost)
+		assert.is_true(continuedPlan.outcomes[1].item.raw:find("Allocates Unnatural Resilience", 1, true) ~= nil)
+		assert.is_nil(continuedPlan.outcomes[1].item.raw:find("Allocates Distilled Power", 1, true))
+
+		local coverage = Crafting.Actions(build, { raw = amuletRaw }).ruleCoverage
+		local foundAnoint = false
+		for _, entry in ipairs(coverage.verified) do
+			if entry.id == "anoint" then foundAnoint = true end
+		end
+		assert.is_true(foundAnoint)
+		for _, entry in ipairs(coverage.unsupported) do
+			assert.are_not.equal("anoint", entry.id)
+		end
+		local discovered = Crafting.Actions(build, { raw = HYBRID_RAW })
+		assert.is_truthy(findAction(discovered.actions, "catalyst"))
+		assert.is_truthy(findAction(discovered.actions, "artificer"))
+		local simulateRune = Crafting.Simulate(build, {
+			raw = HYBRID_RAW,
+			action = { id = "quality" },
+			prices = { ["Armourer's Scrap"] = 0.5 },
+		})
+		assert.is_true(simulateRune.deterministic)
+		assert.is_true(simulateRune.costKnown)
+		assert.are.equal(0.5, simulateRune.cost)
+		assert.are.equal("Armourer's Scrap", simulateRune.materials[1].name)
+		assert.is_false(simulateRune.materials[1].quantityKnown)
+	end)
 end)

@@ -384,13 +384,13 @@ fn tool_definitions() -> Vec<Value> {
             "rollbackOnError": { "type": "boolean" },
             "include": include_outputs()
         }), &[]),
-        tool("inspect_item", "Identify an item's actual affixes, groups, tiers, roll ranges, occupied prefixes/suffixes, item level, special flags, sockets and legal capacity. Returns ambiguous matches explicitly; uncertainty is separate from proven illegality (provenInvalid) and reachability requires a stated startingState/initialState (reachable/reachableKnown/reachability, transitions count). Reports modifiable=false for corrupted/mirrored/sanctified items and status validity/reasons. Read-only.", merge_props(item_selector_props(true), json!({
+        tool("inspect_item", "Identify an item's actual affixes, groups, tiers, roll ranges, occupied prefixes/suffixes, item level, special flags, sockets, enchant lines/allocated notables and legal capacity. Returns ambiguous matches explicitly; uncertainty is separate from proven illegality (provenInvalid) and reachability requires a stated startingState/initialState (reachable/reachableKnown/reachability, transitions count). Reports modifiable=false for corrupted/mirrored/sanctified items and status validity/reasons. Read-only.", merge_props(item_selector_props(true), json!({
             "text": { "type": "string", "description": "Alias of raw item text" },
             "startingState": { "type": "string", "enum": ["fresh", "fresh_base", "owned", "current", "item", "as_is"], "description": "Reachability starting state: fresh base or the owned item itself" },
             "initialState": { "description": "Alias of startingState: state name, raw item text or observed item reference", "anyOf": [{ "type": "string" }, { "type": "object" }] },
             "from": { "type": "string", "description": "Alias of startingState" }
         })), &[]),
-        tool("get_crafting_actions", "Discover crafting operations applicable to an item with eligibility rules, required materials, outcome rules, ruleStatus (verified/partially_verified/modeled/hypothetical/unsupported), evidence and missingEvidence, plus ruleCoverage and explicitly named unsupported actions. spawn-weight affix probabilities are a model, not verified game odds; essence operations are hypothetical experiments mapped from data and are labelled as such. Supports startingState/initialState.", merge_props(item_selector_props(true), json!({
+        tool("get_crafting_actions", "Discover crafting operations applicable to an item with eligibility rules, required materials, outcome rules, ruleStatus (verified/partially_verified/modeled/hypothetical/unsupported), evidence and missingEvidence, plus ruleCoverage and explicitly named unsupported actions. Verified deterministic operations include quality target edits, rune socketing and Anoint (TreeData/1_0 recipes + LiquidEmotions); spawn-weight affix probabilities are a model, not verified game odds; essence operations are hypothetical experiments mapped from data and are labelled as such. Supports startingState/initialState.", merge_props(item_selector_props(true), json!({
             "text": { "type": "string", "description": "Alias of raw item text" },
             "startingState": { "type": "string", "enum": ["fresh", "fresh_base", "owned", "current", "item", "as_is"], "description": "Reachability starting state" },
             "initialState": { "description": "Alias of startingState: state name, raw item text or observed item reference", "anyOf": [{ "type": "string" }, { "type": "object" }] },
@@ -398,8 +398,8 @@ fn tool_definitions() -> Vec<Value> {
         })), &[]),
         tool("simulate_craft", "Apply one named crafting operation to an isolated item, enumerating outcomes or sampling them. Deterministic quality/rune outcomes report probabilitiesKnown=true; add-affix probabilities come from a spawn-weight model and are not verified game currency odds. Reports ruleStatus/evidence/missingEvidence, probabilityBasis/model flags, omittedOutcomes, samplingError, ruleCoverage and named unsupported actions; essence actions are hypothetical experiments. Supports startingState and typed action costs.", json!({
             "slot": { "type": "string" }, "id": { "type": ["string", "number"] }, "raw": { "type": "string" }, "text": { "type": "string" }, "item": { "anyOf": [{ "type": "string" }, { "type": "object" }] },
-            "action": { "type": ["string", "object"], "description": "Action id or { id|action|kind|name, side?, rune?, socket?, essence?, quality?, targetQuality?, rolls?, samples?, seed?, maxOutcomes?, cost?, currency?, material? }" },
-            "options": { "type": "object", "description": "Action options: { rune?, socket?, side?, essence?, quality?, targetQuality?, rolls?, samples?, seed?, maxOutcomes? }" },
+            "action": { "type": ["string", "object"], "description": "Action id or { id|action|kind|name, side?, rune?, socket?, essence?, node?/notable?/nodeId?, enchantSlot?, quality?, targetQuality?, rolls?, samples?, seed?, maxOutcomes?, cost?, currency?, material? }" },
+            "options": { "type": "object", "description": "Action options: { rune?, socket?, side?, essence?, node?/notable?, enchantSlot?, quality?, targetQuality?, rolls?, samples?, seed?, maxOutcomes? }" },
             "maxOutcomes": { "type": "number" }, "side": { "type": "string", "enum": ["Prefix", "Suffix"] },
             "rune": { "type": "string" }, "runeName": { "type": "string" },
             "socket": { "type": "number" }, "socketIndex": { "type": "number" },
@@ -428,6 +428,9 @@ fn tool_definitions() -> Vec<Value> {
             "quality": { "type": "number" }, "targetQuality": { "type": "number" },
             "rolls": {}, "samples": { "type": "number" }, "seed": { "type": "number" }, "maxOutcomes": { "type": "number" },
             "essence": { "type": "string", "description": "Hypothetical essence experiment name/id (unverified)" }, "essenceName": { "type": "string" },
+            "node": { "type": "string", "description": "Notable node name/id for verified anoint action" }, "notable": { "type": "string" },
+            "nodeId": { "type": "string" }, "notableName": { "type": "string" },
+            "enchantSlot": { "type": "number" }, "anointSlot": { "type": "number" },
             "baseCost": { "description": "Base cost: number or { amount, currency }" },
             "resetCost": { "description": "Reset cost: number or { amount, currency }" },
             "baseCostCurrency": { "type": "string" }, "resetCostCurrency": { "type": "string" },
@@ -542,7 +545,7 @@ fn tool_definitions() -> Vec<Value> {
             "maxDurationMs": { "type": "number" }, "timeoutMs": { "type": "number" },
             "snapshot": snap()
         }), &["values"]),
-        tool("search_changes", "Search combinations of caller-selected items, gems, passives, settings and crafting outcomes. Returns evaluated packages with replayable operations/replay block, metrics/deltas, typed cost/currency/costKnown/conditional/withinBudget (null when unknown)/constraintSatisfied/constraintReasons, tradeoffs, actual scope/evaluated/examined/truncation and warnings. Constraints are checked per state (constraintAggregation all/average/any; constraints.aggregation alias) and requireConstraints drops failing packages when constraints are supplied. Supports settings, typed prices/budgets and observed currencyRates/rates/conversions; unknown or mixed-currency costs stay conditional/unknown.", merge_props(json!({
+        tool("search_changes", "Search combinations of caller-selected items, gems, passives, settings and crafting outcomes. Returns evaluated packages with replayable operations/replay block and engineOperations (apply-allowlisted commands), metrics/deltas, legality/requirements reports (base/slot, item level, affix capacity, attribute/resource requirements), lostStats/lostCurrentStats/gainedStats/statChanges, typed cost/currency/costKnown/conditional/withinBudget (null when unknown)/constraintSatisfied/constraintReasons, tradeoffs, actual scope/evaluated/examined/truncation and warnings. Accepts supplied raw/owned/listing/crafting-outcome items and coordinates item/tree/gem/config changes; candidate generation and repair choice stay with the caller. Constraints are checked per state (constraintAggregation all/average/any; constraints.aggregation alias) and requireConstraints drops failing packages when constraints are supplied. Supports settings, typed prices/budgets and observed currencyRates/rates/conversions; unknown or mixed-currency costs stay conditional/unknown.", merge_props(json!({
             "candidates": { "type": "object", "description": "Pools: { items?, gems?, nodes?, settings?, crafting? }" },
             "locked": { "description": "Locked categories: array of names or map name to boolean" },
             "pointLimit": { "type": "number" },
@@ -594,14 +597,18 @@ fn tool_definitions() -> Vec<Value> {
             "planPrediction": {}, "plan": { "type": "object", "description": "Plan metadata that may carry predictedChanges/prediction/expectedChanges/expected" },
             "snapshot": snap()
         }), &[]),
-        tool("simulate_encounter", "Evaluate a caller-defined encounter duration and action sequence with enemy states and caller assumptions using optional analysis settings (config/combat/uptimes; engine operations are rejected). Calculates on the build using the shared combat profile and build uptimes per the analysis contract, reports scenario/coverage/metricMetadata, timelineValidation (executable=false when occupancy/cooldown/resource/trigger/dependent violations exist), mechanics with evidence/missingEvidence, validated/assumed/unsupported separately, and labels timing beyond PoB's calculations as approximate (approximation=true). Supports maxDurationMs/timeoutMs cooperative cancellation.", json!({
+        tool("simulate_encounter", "Evaluate a caller-defined combo/rotation: duration and supplied action sequence with enemy states, optional analysis settings (config/combat/uptimes; engine operations are rejected), and caller assumptions. Calculates on the build using the shared combat profile and build uptimes, reports scenario/coverage/metricMetadata, timelineValidation, mechanics with evidence/missingEvidence, validated/assumed/unsupported separately, and approximationLimits. Keeps approximate timeline/totals separate from executableTimeline/executableTotals/executableActions/failedActions using supported occupancy, cooldowns/storedUses charges, resource use/recovery, Glory generation/requirements, heavy-stun buildup/windows (PoB HeavyStunBuildupAvg/EnemyStunDuration and conditionEnemyHeavyStunned recalculation), trigger order and enemy rarity; reports triggerEvents/heavyStun/glory/execution state. Failed/unavailable actions are excluded from executable results; unsupported mechanics and caller multipliers stay unvalidated. Supports maxDurationMs/timeoutMs cooperative cancellation.", json!({
             "duration": { "type": "number" },
-            "actions": { "type": "array", "items": { "type": "object", "description": "Action: { skill, group?, slot?, at?, until?, duration?, count?, cooldown?, occupancy?, ramp?, triggeredBy?, heavyStun?, gloryGained?, assumptions? }" } },
-            "enemy": { "type": "object" }, "assumptions": {},
+            "actions": { "type": "array", "items": { "type": "object", "description": "Action: { skill, group?, slot?, at?, until?, duration?, count?, uses?/casts?/attacks?, hits?, cooldown?, storedUses?/charges?, occupancy?, ramp?/rampSeconds?, impactDelay?, atIsImpact?, triggeredBy?, trigger?, heavyStun?, gloryGained?/glory?, requiresGlory?, ignoreGloryRequirement?, enemyRarity?, enemyStunDuration?, allowOverlap?, multiplier?, hitMultiplier?, assumptions? }" } },
+            "enemy": { "type": "object", "description": "Enemy settings/options: { settings?, rarity? (normal/magic/rare/unique/boss), monsterPower? }" }, "assumptions": {},
             "incomingHits": { "type": "array", "items": { "type": "object" } },
-            "resources": { "type": "object", "description": "{ life?, mana?, energyShield?, glory?, maxGlory? }" },
+            "resources": { "type": "object", "description": "{ life?, mana?, energyShield?, glory?, maxGlory?, monsterPower? }" },
             "initialGlory": { "type": "number" }, "glory": { "type": "number" }, "maxGlory": { "type": "number" },
+            "enemyRarity": { "type": "string", "description": "Enemy rarity for trigger validation (e.g. rare/unique); default unknown" },
+            "enemyStunDuration": { "type": "number", "description": "Caller override for heavy-stun window seconds; otherwise PoB EnemyStunDuration output" },
+            "monsterPower": { "type": "number", "description": "Monster Power for Glory generation; defaults to build monsterPower option or PoB unique-enemy default 20" },
             "settings": analysis_settings_prop(), "step": { "type": "number" }, "maxSegments": { "type": "number" },
+            "executionStep": { "type": "number", "description": "Time grid step for executable timeline evaluation" },
             "maxDurationMs": { "type": "number" }, "timeoutMs": { "type": "number" },
             "snapshot": snap()
         }), &["duration", "actions"]),
@@ -1507,7 +1514,12 @@ fn evaluation_cache_key(
                 "luaDirtyDigest": identity.lua_dirty_digest,
                 "luaDiffDigest": identity.lua_diff_digest,
                 "luaArtifactDigest": identity.lua_artifact_digest,
+                "luaArtifactManifest": identity.lua_artifact_manifest,
+                "luaDirtyFiles": identity.lua_dirty_files,
+                "luaDirtyFileDigests": identity.lua_dirty_file_digests,
                 "luaCheckout": identity.lua_checkout,
+                "dirtyContentsKnown": identity.dirty_contents_known,
+                "identityKnown": identity.identity_known,
                 "hostArtifactDigest": identity.host_artifact_digest,
                 "forkVersion": identity.fork_version,
                 "forkRevision": identity.fork_revision,
@@ -6172,8 +6184,20 @@ mod tests {
             assert!(search["properties"].get(key).is_some(), "search_changes missing {key}");
         }
         let encounter = schema_of("simulate_encounter");
-        for key in ["incomingHits", "resources", "step", "maxSegments", "maxDurationMs", "timeoutMs"] {
+        for key in ["incomingHits", "resources", "step", "maxSegments", "maxDurationMs", "timeoutMs", "enemyRarity", "enemyStunDuration", "monsterPower", "executionStep"] {
             assert!(encounter["properties"].get(key).is_some(), "simulate_encounter missing {key}");
+        }
+        let encounter_description = description("simulate_encounter");
+        for phrase in ["executableTimeline", "executableTotals", "failedActions", "heavyStun", "glory", "triggerEvents"] {
+            assert!(encounter_description.contains(phrase), "simulate_encounter description missing {phrase}");
+        }
+        let search_description = description("search_changes");
+        for phrase in ["legality", "requirements", "lostStats", "engineOperations"] {
+            assert!(search_description.contains(phrase), "search_changes description missing {phrase}");
+        }
+        let plan = schema_of("evaluate_crafting_plan");
+        for key in ["node", "notable", "enchantSlot"] {
+            assert!(plan["properties"].get(key).is_some(), "evaluate_crafting_plan missing {key}");
         }
         for tool_name in ["measure_sensitivity", "find_breakpoints"] {
             for key in ["maxDurationMs", "timeoutMs", "settings", "values"] {
@@ -7103,6 +7127,17 @@ mod tests {
         let caps_data_revision = caps["dataRevision"].as_str().expect("capabilities expose dataRevision").to_string();
         assert_ne!(caps_data_revision, "1_0");
         assert!(caps_data_revision.contains("checkout="), "{caps_data_revision}");
+        let assert_executing_data_revision = |value: &str| {
+            assert!(value.contains(&format!("checkout={}", &lua_revision[..7])), "{value}");
+            if lua_dirty {
+                // Dirty source files can legitimately change while the test runs; the content digest must still
+                // identify the dirty checkout that actually executed.
+                assert!(value.contains("+dirty"), "{value}");
+                assert!(value.contains("content="), "{value}");
+            } else {
+                assert_eq!(value, caps_data_revision);
+            }
+        };
 
         let caps_response = capabilities(&shared);
         assert_eq!(caps_response["dataRevision"], json!(caps_data_revision));
@@ -7159,21 +7194,24 @@ mod tests {
         assert_eq!(good_eval["success"], json!(true), "{good_eval}");
         assert_eq!(good_eval["versions"]["executing"]["luaRevision"], json!(lua_revision));
         assert_eq!(good_eval["versions"]["executing"]["luaDirty"], json!(lua_dirty));
-        assert_eq!(good_eval["versions"]["executing"]["dataRevision"], json!(caps_data_revision));
+        let good_data_revision = good_eval["versions"]["executing"]["dataRevision"].as_str().expect("executing dataRevision").to_string();
+        assert_executing_data_revision(&good_data_revision);
         assert_eq!(good_eval["snapshot"]["luaRevision"], json!(lua_revision));
         assert_eq!(good_eval["snapshot"]["luaDirty"], json!(lua_dirty));
+        assert_eq!(good_eval["snapshot"]["dataRevision"], json!(good_data_revision));
         assert!(good_eval["snapshot"]["luaCheckout"].is_object());
         let good_snapshot_id = good_eval["snapshotId"].as_str().unwrap();
         let good_snapshot = assistant_state::load_snapshot(good_snapshot_id).unwrap();
         assert_eq!(good_snapshot.lua_revision.as_deref(), Some(lua_revision.as_str()));
         assert_eq!(good_snapshot.lua_dirty, json!(lua_dirty));
+        assert_eq!(good_snapshot.data_revision.as_deref(), Some(good_data_revision.as_str()));
         assert!(good_snapshot.lua_checkout.is_some());
         let good_experiment_id = good_eval["experimentId"].as_str().unwrap();
         let good_experiment = assistant_state::read(|workspace| workspace.experiment(good_experiment_id).cloned()).unwrap();
         assert_eq!(good_experiment.lua_revision.as_deref(), Some(lua_revision.as_str()));
         assert_eq!(good_experiment.lua_dirty, json!(lua_dirty));
         assert!(good_experiment.lua_checkout.is_some());
-        assert_eq!(good_experiment.data_revision.as_deref(), Some(caps_data_revision.as_str()));
+        assert_eq!(good_experiment.data_revision.as_deref(), Some(good_data_revision.as_str()));
 
         // A failed evaluation records the scratch engine's actual versions and fork metadata.
         let evaluation = evaluate_changes(&shared, &json!({
@@ -7196,7 +7234,8 @@ mod tests {
         assert_eq!(evaluation["versions"]["executing"]["luaRevision"], json!(lua_revision));
         assert_eq!(evaluation["versions"]["executing"]["luaDirty"], json!(lua_dirty));
         assert!(evaluation["versions"]["executing"]["luaCheckout"].is_object());
-        assert_eq!(evaluation["versions"]["executing"]["dataRevision"], json!(caps_data_revision));
+        let evaluation_data_revision = evaluation["versions"]["executing"]["dataRevision"].as_str().expect("executing dataRevision").to_string();
+        assert_executing_data_revision(&evaluation_data_revision);
         assert!(evaluation["versions"]["baseline"].get("engineVersion").is_some());
         assert_eq!(evaluation["versions"]["baseline"]["luaRevision"], json!(lua_revision));
         assert_eq!(evaluation["versions"]["baseline"]["luaDirty"], json!(lua_dirty));
@@ -7216,7 +7255,7 @@ mod tests {
         assert_eq!(summary["luaDirtyKnown"], json!(true));
         assert!(summary["luaContentDigest"].is_string());
         assert!(summary["provenance"].is_object());
-        assert_eq!(record.data_revision.as_deref(), Some(caps_data_revision.as_str()));
+        assert_eq!(record.data_revision.as_deref(), Some(evaluation_data_revision.as_str()));
         assert_eq!(record.engine_version, evaluation["versions"]["executing"]["engineVersion"].as_str().map(str::to_string).or_else(|| record.engine_version.clone()));
         assert_eq!(
             open_xml_unchanged(&shared, &initial_xml),
@@ -7954,6 +7993,58 @@ mod tests {
             "luaRevision": "def", "luaDirty": false, "luaCheckout": { "revision": "def", "dirty": false }
         });
         assert_ne!(key, evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &revised));
+        // Engine/game/data revisions invalidate reuse.
+        for (field, value) in [
+            ("engineVersion", "0.28"),
+            ("gameVersion", "0.4"),
+            ("dataRevision", "data2"),
+        ] {
+            let mut changed = info.clone();
+            changed[field] = json!(value);
+            assert_ne!(
+                key,
+                evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &changed),
+                "changing {field} must invalidate the cache"
+            );
+        }
+        // Dirty content/diff/artifact digests distinguish two edits with the same revision and filenames.
+        let dirty_with_digests = |content: &str, diff: &str, artifact: &str| {
+            json!({
+                "engineVersion": "0.27", "gameVersion": "0.3", "dataRevision": "data1",
+                "luaRevision": "abc", "luaDirty": true, "luaDirtyKnown": true,
+                "luaContentDigest": content, "luaDirtyDigest": content,
+                "luaDiffDigest": diff, "luaArtifactDigest": artifact,
+                "luaCheckout": {
+                    "revision": "abc", "dirty": true, "dirtyKnown": true, "status": "dirty",
+                    "dirtyFiles": ["src/Ext/Engine/Inspect.lua"],
+                    "contentDigest": content, "dirtyDigest": content,
+                    "diffDigest": diff, "artifactDigest": artifact
+                }
+            })
+        };
+        let dirty_a = dirty_with_digests("content-a", "diff-a", "artifact-a");
+        let dirty_b = dirty_with_digests("content-b", "diff-a", "artifact-a");
+        let dirty_c = dirty_with_digests("content-a", "diff-b", "artifact-a");
+        let dirty_d = dirty_with_digests("content-a", "diff-a", "artifact-b");
+        let key_a = evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &dirty_a);
+        assert_ne!(key_a, evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &dirty_b));
+        assert_ne!(key_a, evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &dirty_c));
+        assert_ne!(key_a, evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &dirty_d));
+        // Host artifact digest changes invalidate reuse too.
+        let mut host_a = info.clone();
+        host_a["hostArtifactDigest"] = json!("host-a");
+        host_a["hostArtifacts"] = json!({ "known": true, "digest": "host-a" });
+        let mut host_b = host_a.clone();
+        host_b["hostArtifactDigest"] = json!("host-b");
+        host_b["hostArtifacts"] = json!({ "known": true, "digest": "host-b" });
+        assert_ne!(
+            evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &host_a),
+            evaluation_cache_key(&baseline, &operations, &settings_ops, &requested, &host_b)
+        );
+        // Baseline identity (not only its XML) is part of the key.
+        let mut baseline_identity_changed = fake_baseline();
+        baseline_identity_changed.identity.lua_revision = Some("old-revision".to_string());
+        assert_ne!(key, evaluation_cache_key(&baseline_identity_changed, &operations, &settings_ops, &requested, &info));
     }
 
     #[test]
