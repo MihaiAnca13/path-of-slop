@@ -8,6 +8,8 @@ on:
   workflow_dispatch:
 jobs:
   push-beta:
+    # Fork: beta releases are upstream's; Path of Slop ships its own releases via slop-release.yml.
+    if: github.repository == 'PathOfBuildingCommunity/PathOfBuilding-PoE2'
     runs-on: ubuntu-22.04
     steps:
             - name: Set line endings
