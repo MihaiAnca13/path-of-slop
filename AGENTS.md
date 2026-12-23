@@ -47,6 +47,7 @@ or anything the user asked for. Preserve saved builds, settings and unrelated lo
 
 ## Working together
 
+- If the app is not running, start it first; prefer headless mode when available.
 - The user's request defines the task. An issue, draft PR or separate maintainer sign-off is not a prerequisite.
   Investigate and implement within the authorized scope; ask only when missing information blocks the work.
 - Work on the current branch by default; direct commits to `main` are allowed in this personal fork.
@@ -62,6 +63,14 @@ or anything the user asked for. Preserve saved builds, settings and unrelated lo
   known failure only after reproducing it on the matching clean upstream revision and recording the cause.
   Keep the fork's own regressions failing normally; remove exceptions when upstream fixes them.
 - Finish with a brief account of what changed, how it was checked, and any material limits or remaining work.
+
+## Answering app queries
+
+- Use the running app's assistant/engine tools for build, character and item queries instead of re-fetching data, refreshing tokens or re-implementing its API paths yourself, and reuse that app for the whole query.
+- When testing hypothetical item or build edits, start from the build's existing raw item text and verify that an unchanged variant reproduces the baseline before trusting any deltas.
+- Prefer the project's data tables and engine commands for modifier and game-data lookups over many ad-hoc search calls.
+- Batch engine requests or call the local assistant endpoint directly instead of spawning `pob-engine` once per lookup.
+- Run live trade or market searches only when prices affect the answer, and do not wait serially on rate limits for data that will not change the recommendation.
 
 ## Project rules
 
