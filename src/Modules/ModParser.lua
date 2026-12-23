@@ -1943,9 +1943,9 @@ local modTagList = {
 	["during any mana flask effect"] = { tag = { type = "Condition", var = "UsingManaFlask" } },
 	["during effect of any life flask"] = { tag = { type = "Condition", var = "UsingLifeFlask" } },
 	["during any life flask effect"] = { tag = { type = "Condition", var = "UsingLifeFlask" } },
-	["if you[' ]h?a?ve used a flask in the past %d+ seconds?"] = { tag = { type = "Condition", var = "UsingFlask" } },
+	["if you[' ]h?a?ve used a flask in the past %d+ seconds?"] = { tag = { type = "Condition", varList = { "UsingFlask", "UsedManaFlaskInPast8Sec" } } },
 	["if you[' ]h?a?ve used a life flask in the past %d+ seconds?"] = { tag = { type = "Condition", var = "UsingLifeFlask" } },
-	["if you[' ]h?a?ve used a mana flask in the past %d+ seconds?"] = { tag = { type = "Condition", var = "UsingManaFlask" } },
+	["if you[' ]h?a?ve used a mana flask in the past %d+ seconds?"] = { tag = { type = "Condition", varList = { "UsingManaFlask", "UsedManaFlaskInPast8Sec" } } },
 	["if you[' ]h?a?ve used a mana flask recently"] = { tag = { type = "Condition", var = "UsingManaFlask" } },
 	["while you have no life flask uses left"] = { tag = { type = "Condition", var = "NoLifeFlaskUsesLeft" } },
 	["during effect of any life or mana flask"] = { tag = { type = "Condition", varList = { "UsingManaFlask", "UsingLifeFlask" } } },
@@ -2270,6 +2270,13 @@ for _, gem in ipairs(gems) do
 		gemIdLookup[gemName] = grantedEffect.id
 	end
 end
+-- Some item skills have no gem entry. Keep only unambiguous item effects.
+local itemSkillByName = { }
+for id, effect in pairs(data.skills) do
+	if effect.fromItem and not effect.support then
+		itemSkillByName[effect.name] = itemSkillByName[effect.name] == nil and id or false
+	end
+end
 local function grantedExtraSkill(name, level, noSupports)
 	name = name:gsub(" skill","")
 	local skillId = gemIdLookup[name]
@@ -2279,6 +2286,11 @@ local function grantedExtraSkill(name, level, noSupports)
 		if ammoId and data.skills[ammoId].baseTypeName and data.skills[ammoId].baseTypeName:lower() == name then
 			skillId = ammoId
 		end
+	end
+	if skillId and data.skills[skillId].support then
+		-- Bone Shrapnel's active effect is named Bone Shrapnel Explosion.
+		local gem = data.gems[data.gemForSkill[data.skills[skillId]]]
+		skillId = itemSkillByName[gem.secondaryEffectName or gem.name]
 	end
 	if skillId then
 		return {
@@ -5640,6 +5652,9 @@ local specialModList = {
 		mod("EnemyModifier", "LIST", { mod = flag("Condition:Intimidated") }, { type = "MultiplierThreshold", var = "RageStack", threshold = 1 })
 	},
 	-- Flasks
+	["no mana recovery"] = { mod("FlaskRecovery", "MORE", -100) },
+	["requires no charge to use"] = { },
+	["consumes all charges when used to grant bloodwell for (%d+) seconds"] = { flag("Bloodwell") },
 	["flasks do not apply to you"] = { flag("FlasksDoNotApplyToPlayer") },
 	["flasks apply to your zombies and spectres"] = { flag("FlasksApplyToMinion", { type = "SkillName", skillNameList = { "Raise Zombie", "Raise Spectre" }, includeTransfigured = true }) },
 	["flasks apply to your raised zombies and spectres"] = { flag("FlasksApplyToMinion", { type = "SkillName", skillNameList = { "Raise Zombie", "Raise Spectre" }, includeTransfigured = true }) },
