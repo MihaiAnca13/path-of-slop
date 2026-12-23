@@ -22,7 +22,7 @@ mod tools;
 mod updater;
 mod tree_specs;
 
-pub use pob_tools::{assistant_state, market, provenance};
+pub use pob_tools::{assistant_state, comparison, engine, market, provenance};
 use pob_engine::GemOptions;
 use session::{Edited, GemRanking, Opened, Power, PowerPart, Shared, Status, UptimeNumbers};
 use std::path::PathBuf;

@@ -2248,6 +2248,8 @@ describe("Engine crafting model", function()
 		assert.are.equal(0, #catalyst.unsupported)
 		assert.is_true(catalyst.outcomes[1].properties.raw:find("Catalyst: Flesh", 1, true) ~= nil)
 		assert.is_true(catalyst.outcomes[1].properties.raw:find("CatalystQuality: 20", 1, true) ~= nil)
+		assert.are.equal("Flesh Catalyst", catalyst.materials[1].name)
+		assert.is_false(catalyst.materials[1].quantityKnown)
 		assert.are.equal("partially_verified", catalyst.ruleStatus)
 
 		local artificer = Crafting.Simulate(build, { raw = HYBRID_RAW, action = { id = "artificer" } })
@@ -2272,6 +2274,86 @@ describe("Engine crafting model", function()
 		assert.is_true(#runeforge.outcomes == 1)
 		assert.are.equal("Runeforged Pointed Maul", runeforge.outcomes[1].properties.base)
 		assert.are.equal("partially_verified", runeforge.ruleStatus)
+	end)
+
+	it("uses distinct catalyst currency names and enforces crafted and sanctified state rules", function()
+		local ringRaw = table.concat({
+			"Rarity: RARE",
+			"Test Ring",
+			"Ruby Ring",
+			"Item Level: 80",
+			"--------",
+			"+15 to Strength",
+		}, "\n")
+		local jewelRaw = table.concat({
+			"Rarity: RARE",
+			"Emotion Jewel",
+			"Ruby",
+			"Item Level: 80",
+			"--------",
+			"15% increased Armour",
+		}, "\n")
+		local ringActions = Crafting.Actions(build, { raw = ringRaw })
+		local ringCatalyst = findAction(ringActions.actions, "catalyst")
+		assert.are.equal("Catalyst", ringCatalyst.materials[1].name)
+		assert.is_false(ringCatalyst.materials[1].quantityKnown)
+		local jewelActions = Crafting.Actions(build, { raw = jewelRaw })
+		local jewelCatalyst = findAction(jewelActions.actions, "catalyst")
+		assert.are.equal("Refined Catalyst", jewelCatalyst.materials[1].name)
+		assert.is_false(jewelCatalyst.materials[1].quantityKnown)
+
+		local ringSim = Crafting.Simulate(build, {
+			raw = ringRaw,
+			action = { id = "catalyst", catalyst = "Flesh", quality = 20 },
+		})
+		assert.are.equal("Flesh Catalyst", ringSim.materials[1].name)
+		local jewelSim = Crafting.Simulate(build, {
+			raw = jewelRaw,
+			action = { id = "catalyst", catalyst = "Flesh", quality = 20 },
+		})
+		assert.are.equal(0, #jewelSim.unsupported)
+		assert.are.equal("Refined Flesh Catalyst", jewelSim.materials[1].name)
+		assert.is_true(jewelSim.outcomes[1].properties.raw:find("Catalyst: Flesh", 1, true) ~= nil)
+
+		local craftedRingRaw = "Rarity: RARE\nTest Ring\nRuby Ring\nItem Level: 80\nCrafted: true\n--------\n+15 to Strength"
+		local craftedCatalyst = Crafting.Simulate(build, {
+			raw = craftedRingRaw,
+			action = { id = "catalyst", catalyst = "Flesh", quality = 10 },
+		})
+		assert.are.equal("unsupported", craftedCatalyst.method)
+		assert.matches("crafted", table.concat(craftedCatalyst.unsupported, "; "))
+
+		local craftedBodyRaw = "Rarity: RARE\nTest Plate\nFur Plate\nItem Level: 80\nCrafted: true\nQuality: 0\nSockets: S\nRune: None\n--------\n17% increased Armour"
+		local craftedArtificer = Crafting.Simulate(build, { raw = craftedBodyRaw, action = { id = "artificer" } })
+		assert.are.equal("unsupported", craftedArtificer.method)
+		assert.matches("crafted", table.concat(craftedArtificer.unsupported, "; "))
+
+		local craftedUniqueRaw = table.concat({
+			"Rarity: UNIQUE",
+			"Tidebreaker",
+			"Pointed Maul",
+			"Crafted: true",
+			"Implicits: 1",
+			"Grants Skill: Level 20 Anchor Drop",
+		}, "\n")
+		-- Item.lua clears the crafted flag for non-MAGIC/RARE rarities while parsing,
+		-- so set it on the parsed unique item to cover the defensive simulation guard.
+		local craftedUnique = rawItem(craftedUniqueRaw)
+		assert.is_false(craftedUnique.crafted)
+		craftedUnique.crafted = true
+		local craftedRuneforge = Crafting.Simulate(build, {
+			item = craftedUnique,
+			action = { id = "runeforge", baseTypeId = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMaceVerisium9" },
+		})
+		assert.are.equal("unsupported", craftedRuneforge.method)
+		assert.matches("crafted", table.concat(craftedRuneforge.unsupported, "; "))
+
+		local sanctifiedQuality = Crafting.Simulate(build, {
+			raw = HYBRID_RAW .. "\nSanctified",
+			action = "quality",
+		})
+		assert.are.equal("unsupported", sanctifiedQuality.method)
+		assert.matches("sanctified", table.concat(sanctifiedQuality.unsupported, "; "))
 	end)
 
 	it("quotes caller-supplied legal and illegal crafting routes without probabilities", function()
@@ -2569,6 +2651,59 @@ describe("Engine crafting model", function()
 		assert.is_true(sequential.costKnown)
 		assert.are.equal(3, sequential.costPerAttempt.amount)
 		assertNoProbabilityFields(sequential)
+	end)
+
+	it("prefers an explicit base over the comparison slot and validates transmute without item level", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nEquipped Ring\nSapphire Ring\nImplicits: 0", slot = "Ring 1" })
+		local quote = Crafting.Quote(build, {
+			base = "Gold Ring",
+			itemLevel = 80,
+			slot = "Ring 1",
+			route = { { id = "transmute" } },
+			prices = { ["Gold Ring"] = 1, ["Orb of Transmutation"] = 1 },
+			currency = "exalted",
+		})
+		assert.are.equal("Gold Ring", quote.item.base)
+		assert.are.equal("NORMAL", quote.item.rarity)
+		assert.is_true(quote.route.valid)
+		assert.is_true(quote.steps[1].legal)
+		assert.is_true(quote.costKnown)
+		assert.are.equal(2, quote.costPerAttempt.amount)
+		assertNoProbabilityFields(quote)
+
+		local noLevel = Crafting.Quote(build, {
+			base = "Gold Ring",
+			route = { { id = "transmute" } },
+			prices = {
+				["Gold Ring"] = { amount = 1.5, currency = "exalted" },
+				["Orb of Transmutation"] = { amount = 0.5, currency = "exalted" },
+			},
+			currency = "exalted",
+		})
+		assert.is_nil(noLevel.item.itemLevel)
+		assert.is_true(noLevel.route.valid)
+		assert.is_true(noLevel.steps[1].legal)
+		assert.is_true(noLevel.steps[1].supported)
+		assert.are.equal(0, #noLevel.steps[1].reasons)
+		assert.is_true(noLevel.costKnown)
+		assert.are.equal(2, noLevel.costPerAttempt.amount)
+		assertNoProbabilityFields(noLevel)
+
+		local noLevelAffix = Crafting.Quote(build, {
+			base = "Gold Ring",
+			rarity = "RARE",
+			route = { { id = "add_affix", side = "Prefix" } },
+			prices = { ["Gold Ring"] = 1, add_affix = 2 },
+			currency = "exalted",
+		})
+		assert.is_nil(noLevelAffix.item.itemLevel)
+		assert.is_true(noLevelAffix.route.valid)
+		assert.is_true(noLevelAffix.steps[1].legal)
+		assert.is_true(noLevelAffix.steps[1].supported)
+		assert.are.equal("modeled_not_verified_game_odds", noLevelAffix.steps[1].ruleStatus)
+		assert.is_true(noLevelAffix.costKnown)
+		assert.are.equal(3, noLevelAffix.costPerAttempt.amount)
+		assertNoProbabilityFields(noLevelAffix)
 	end)
 
 	it("prices omen and currency materials in lightweight quotes", function()

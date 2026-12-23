@@ -26,6 +26,17 @@ pub use uptime::{UptimePlan, Weighted};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+/// Lets shared assistant/offline tool code treat a [`Pool`] as a scratch engine link.
+impl pob_tools::engine::EngineLink for Pool {
+    fn load(&mut self, xml: &str, name: &str) -> std::result::Result<serde_json::Value, String> {
+        self.load_build(xml, name).map_err(|error| error.to_string())
+    }
+
+    fn call(&mut self, request: &serde_json::Value) -> std::result::Result<serde_json::Value, String> {
+        self.request(0, request).map_err(|error| error.to_string())
+    }
+}
+
 /// Anything that went wrong, as a message for a person.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Error(String);

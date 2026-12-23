@@ -10,6 +10,7 @@ local m_abs = math.abs
 local m_floor = math.floor
 local m_max = math.max
 local m_min = math.min
+local m_modf = math.modf
 local t_insert = table.insert
 local t_remove = table.remove
 local t_sort = table.sort
@@ -3473,6 +3474,26 @@ local function resolveSkillGroup(build, skill)
 	error("unknown encounter skill '" .. tostring(skill) .. "'", 0)
 end
 
+local MINION_OUTPUT_FIELDS = {
+	"CombinedDPS", "TotalDPS", "AverageHit", "Speed", "Life", "EnergyShield", "Armour", "Evasion",
+	"Str", "Dex", "Int", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+}
+
+local function summarizeMinionOutput(output)
+	local tableValue = type(output) == "table" and type(output.Minion) == "table" and output.Minion or nil
+	if not tableValue then
+		return nil
+	end
+	local summary = { }
+	for _, field in ipairs(MINION_OUTPUT_FIELDS) do
+		local value = tonumber(tableValue[field])
+		if isFinite(value) then
+			summary[field] = value
+		end
+	end
+	return next(summary) ~= nil and summary or nil
+end
+
 local function groupOutput(build, profile, groupIndex, cache)
 	if cache[groupIndex] then
 		return cache[groupIndex]
@@ -3515,9 +3536,121 @@ local function groupOutput(build, profile, groupIndex, cache)
 		lifePerSecond = tonumber(output.LifePerSecondCost) or ((tonumber(output.LifeCost) or 0) * (tonumber(output.Speed) or tonumber(output.HitSpeed) or 0)),
 		heavyStunBuildupAvg = tonumber(output.HeavyStunBuildupAvg) or 0,
 		enemyStunDuration = tonumber(output.EnemyStunDuration) or 0,
+		minion = summarizeMinionOutput(output),
+		minionRevivalSpeed = tonumber(output.MinionRevivalSpeed),
 	}
 	cache[groupIndex] = info
 	return info
+end
+
+-- Mirrors Modules/CalcTools.lua buildSkillInstanceStats: qualityStats always apply at quality > 0, altQualityStats
+-- only with GemlingQuality, each stat is math.modf(coefficient * quality) and repeated stats are summed.
+local function qualityGloryChances(effect, quality, includeAltQualityStats)
+	local retain40, notConsume = 0, 0
+	if not effect or quality <= 0 then
+		return retain40, notConsume
+	end
+	local function add(list)
+		for _, stat in ipairs(list or { }) do
+			if type(stat) == "table" and type(stat[1]) == "string" and tonumber(stat[2]) then
+				local value = m_modf(tonumber(stat[2]) * quality)
+				if stat[1] == "chance_to_retain_40%_of_glory_on_use_%" then
+					retain40 = retain40 + value
+				elseif stat[1] == "chance_to_not_consume_glory_%" then
+					notConsume = notConsume + value
+				end
+			end
+		end
+	end
+	add(effect.qualityStats)
+	if includeAltQualityStats then
+		add(effect.altQualityStats)
+	end
+	return retain40, notConsume
+end
+
+local function squireCompanionInfo(build, group)
+	if not group then
+		return nil
+	end
+	local gemIndex, squireGem
+	for index, gem in ipairs(group.gemList or { }) do
+		if gem.enabled ~= false then
+			local gemData = gem.gemData or (build.data.gems and (build.data.gems[gem.gemId] or (gem.id and build.data.gems[gem.id])))
+			local effectId = gem.grantedEffectId or (gemData and gemData.grantedEffectId) or gem.skillId
+			local effect = (effectId and build.data.skills and build.data.skills[effectId]) or gem.grantedEffect or (gemData and gemData.grantedEffect)
+			if effect and effect.id == "SquireCompanionPlayer" then
+				gemIndex, squireGem = index, gem
+				break
+			end
+		end
+	end
+	if not squireGem then
+		return nil
+	end
+	local itemsTab = build.itemsTab or { }
+	local setId = squireGem.skillMinionItemSet or squireGem.skillMinionItemSetCalcs
+	local set = setId and itemsTab.itemSets and itemsTab.itemSets[setId]
+	if not set and itemsTab.itemSets then
+		for _, id in ipairs(itemsTab.itemSetOrderList or { }) do
+			local candidate = itemsTab.itemSets[id]
+			if candidate and candidate.title == "Squire" then
+				set, setId = candidate, id
+				break
+			end
+		end
+	end
+	local slotNames = { }
+	for _, slot in ipairs(itemsTab.orderedSlots or { }) do
+		t_insert(slotNames, slot.slotName)
+	end
+	if #slotNames == 0 then
+		slotNames = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots" }
+	end
+	local equipment = { }
+	if set then
+		for _, slotName in ipairs(slotNames) do
+			local entry = set[slotName]
+			local item = entry and itemsTab.items and itemsTab.items[entry.selItemId]
+			if item then
+				t_insert(equipment, {
+					slot = slotName,
+					name = item.name or item.title or item.baseName,
+					base = item.baseName or (item.base and item.base.name),
+					rarity = item.rarity,
+				})
+			end
+		end
+	end
+	local socketedSkills = { }
+	for index, gem in ipairs(group.gemList or { }) do
+		if index ~= gemIndex and gem.enabled ~= false then
+			local gemData = gem.gemData or (build.data.gems and (build.data.gems[gem.gemId] or (gem.id and build.data.gems[gem.id])))
+			local name = (gem.nameSpec ~= nil and gem.nameSpec ~= "" and gem.nameSpec)
+				or (gemData and gemData.name)
+				or (gem.grantedEffect and gem.grantedEffect.name)
+			if name then
+				t_insert(socketedSkills, name)
+			end
+		end
+	end
+	local gemName = (squireGem.nameSpec ~= nil and squireGem.nameSpec ~= "" and squireGem.nameSpec)
+		or (squireGem.gemData and squireGem.gemData.name) or "Summon Squire"
+	return {
+		present = true,
+		gem = {
+			slot = gemIndex,
+			name = gemName,
+			level = tonumber(squireGem.level),
+			quality = tonumber(squireGem.quality) or 0,
+		},
+		itemSetId = set and setId or nil,
+		itemSetTitle = set and set.title or nil,
+		equipment = jsonArray(equipment),
+		socketedSkills = jsonArray(socketedSkills),
+		level = m_max(1, m_min(100, (tonumber(build.characterLevel) or 1) - 1)),
+		levelSource = "SquireCompanionPlayer mercenary_companion_level_equals_player_level_minus_1 and Ext/Fixes/Squire.lua Squire.MinionLevel (character level - 1)",
+	}
 end
 
 -- Evidence-backed encounter mechanics. The rules below quote the generated game data and fork/upstream
@@ -3581,21 +3714,30 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 		id = "glory",
 		name = "Glory",
 		sources = {
-			{ path = "src/Data/Skills/act_str.lua", role = "Hammer of the Gods Glory requirement/generation constants" },
+			{ path = "src/Data/Skills/act_str.lua", role = "Hammer of the Gods Glory requirement/generation constants and Walking Calamity alt quality" },
+			{ path = "src/Data/Skills/act_int.lua", role = "Eclipse quality retain-40% chance" },
+			{ path = "src/Data/Skills/act_dex.lua", role = "Spear of Solaris quality retain-40% chance" },
 			{ path = "src/Data/Skills/other.lua", role = "Liberator's Chariot Glory requirement/generation constants" },
-			{ path = "src/Data/StatDescriptions/skill_stat_descriptions.lua", role = "Glory requirement and generation stat descriptions" },
+			{ path = "src/Data/StatDescriptions/skill_stat_descriptions.lua", role = "Glory requirement/generation and retain-40% stat descriptions" },
+			{ path = "src/Data/StatDescriptions/stat_descriptions.lua", role = "chance to not consume Glory stat description" },
+			{ path = "src/Modules/CalcTools.lua", role = "gem quality/alt-quality stat application (buildSkillInstanceStats)" },
+			{ path = "src/Modules/CalcSetup.lua", role = "GemlingQuality flag selects altQualityStats" },
 		},
 		evidence = {
 			"src/Data/Skills/act_str.lua: HammerOfTheGodsPlayer statSet constant active_skill_requires_X_glory = 20 and active_skill_generates_mp_%_glory_per_heavy_stun = 100.",
 			"src/Data/Skills/other.lua: MountedChargePlayer (Liberator's Chariot) statSets have active_skill_requires_X_glory = 100, active_skill_generates_mp_%_glory_per_attack_hit = 100 and glory_generated_from_unique_monsters_+%_final = -50.",
 			"src/Data/StatDescriptions/skill_stat_descriptions.lua: skill stat descriptions say the skill generates {0}% of Monster Power as Glory when you Hit with an Attack or Heavy Stun a target; active_skill_requires_X_glory says Requires {0} Glory to use.",
 			"src/Modules/ConfigOptions.lua: monsterPower defaultPlaceholderState = 20; src/Modules/CalcSetup.lua: Base MonsterPower = 20 for a Unique enemy.",
+			"src/Data/Skills/act_int.lua EclipsePlayer and src/Data/Skills/act_dex.lua SpearOfSolarisPlayer qualityStats have chance_to_retain_40%_of_glory_on_use_% = 1.25 per quality; src/Data/StatDescriptions/skill_stat_descriptions.lua describes it as '{0}% chance to retain 40% of Glory on use'.",
+			"src/Data/Skills/act_str.lua HammerOfTheGodsPlayer and WalkingCalamityPlayer altQualityStats have chance_to_not_consume_glory_% = 1 per quality; src/Data/StatDescriptions/stat_descriptions.lua describes it as 'Skills have a {0}% chance to not consume Glory'.",
+			"src/Modules/CalcTools.lua buildSkillInstanceStats applies qualityStats at quality > 0 and altQualityStats only when includeAltQualityStats is true (env.useAltGemQualityStats from GemlingQuality in src/Modules/CalcSetup.lua), using math.modf(coefficient * quality) and summing repeated stats; these two stats have no calc consumer, so PoB output does not expose them and Analysis reads them from skill data with the same rule.",
 		},
 		missingEvidence = {
-			"Full Game Glory pool/cap and retain/not-consume chances are not established by evaluated PoB output; initialGlory/maxGlory and explicit gloryGained stay caller-supplied assumptions.",
+			"Full Game Glory pool/cap is not established by evaluated PoB data (no max-Glory constant in src/Data/Misc.lua or skill data); initialGlory/maxGlory stay caller-supplied assumptions.",
+			"Glory retain/not-consume chances are applied as deterministic expected values from skill quality data (chance clamped to 0-100%); actual random roll outcomes are not sampled.",
 			"Monster rarity-to-Power rules beyond the config tooltip and the unique -50% constant are not inferred.",
 		},
-		notes = "Glory requirements, all skill-data generation constants (per-hit/per-heavy-stun/per-ailment/per-resource/flat events) with caller-supplied event counts, cited Monster Power default/override, and insufficient-Glory action failures are validated; cap and retain chance stay caller-supplied.",
+		notes = "Glory requirements, all skill-data generation constants (per-hit/per-heavy-stun/per-ailment/per-resource/flat events) with caller-supplied event counts, cited Monster Power default/override, insufficient-Glory action failures, and quality-derived retain-40%/not-consume chances (deterministic expected cost, not sampled rolls) are validated; the game pool cap stays caller-supplied.",
 	},
 	hammer_of_the_gods = {
 		id = "hammer_of_the_gods",
@@ -3620,16 +3762,21 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 		sources = {
 			{ path = "src/Data/Skills/other.lua", role = "MountedChargePlayer generated skill data" },
 			{ path = "src/Data/Gems.lua", role = "Liberator's Chariot gem metadata" },
+			{ path = "src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/mounted_charge_statset_2.lua", role = "banner radius metres conversion and aura grant descriptions" },
 		},
 		evidence = {
 			"src/Data/Skills/other.lua: MountedChargePlayer description builds Glory by Attacking and channels at maximum Glory; speed is affected by movement speed instead of Attack speed; constantStats include base_minimum_channel_time_ms = 500, channel_skill_start_animation_duration_override_ms = 500, active_skill_requires_X_glory = 100, active_skill_generates_mp_%_glory_per_attack_hit = 100, active_skill_hit_damage_stun_multiplier_+%_final = 400 and mounted_charge_movement_speed_+% = 30.",
 			"src/Data/Skills/other.lua: MountedChargePlayer levels have attackTime = 500 and cost ManaPerMinute = 432; skillTypes include Channel, Travel, Banner and CanGainGlory.",
+			"src/Data/Skills/other.lua: MountedChargePlayer Explosion statSet has active_skill_base_area_of_effect_radius = 24 and shield_charge_extra_distance = 80; Banners statSet has base_skill_effect_duration = 10000, active_skill_base_area_of_effect_radius = 45, mounted_charge_banner_stun_threshold_+% = 50, mounted_charge_banner_base_movement_velocity_+% = 10 and mounted_charge_banner_hit_damage_stun_multiplier_+% = 50.",
+			"src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/mounted_charge_statset_2.lua describes the banner aura radius with divide_by_ten_1dp_if_required ('Banner Aura radius is {0} metres', 45 -> 4.5m), duration after Charge, and aura grants: {0}% increased Movement Speed, {0}% increased Stun Threshold and {0}% increased Stun Buildup.",
+			"src/Modules: no mounted_charge_banner_* stat is consumed by a calculation module, so banner aura effect recalculation is not available from PoB output.",
 		},
 		missingEvidence = {
-			"Obstacle geometry/damage path and banner aura effect recalculation are not simulated; collision and banner placement are emitted as timeline events from caller collision flags and cited duration/radius.",
+			"Obstacle geometry/damage path is not encoded in MountedChargePlayer data beyond shield_charge_extra_distance = 80 and Explosion radius = 24; collision remains a caller flag and obstacle placements are not simulated.",
+			"Banner aura effect recalculation is not performed because PoB calculation modules do not consume mounted_charge_banner_* stats; the cited aura grants, 4.5m radius and 10s duration are reported as banner_placed event/action metadata, not applied to player/minion output or timeline stats.",
 			"Automatic Monster Power-to-Glory accrual from rarity is not inferred beyond the cited MonsterPower default/override and per-attack-hit constant.",
 		},
-		notes = "Minimum channel time, start animation, mana-per-minute channel cost, attackTime, movement-speed charge travel time from base_speed and PoB movement speed, collision/banner events, per-attack-hit Glory constant and Glory requirement are cited; occupancy below the minimum channel or computed travel time is rejected.",
+		notes = "Minimum channel time, start animation, mana-per-minute channel cost, attackTime, movement-speed charge travel time from base_speed and PoB movement speed, collision/banner events with cited banner duration/radius/aura grants, per-attack-hit Glory constant and Glory requirement are cited; occupancy below the minimum channel or computed travel time is rejected. Banner aura effects are declared metadata, not applied calculations.",
 	},
 	squire = {
 		id = "squire",
@@ -3638,16 +3785,24 @@ local ENCOUNTER_MECHANIC_EVIDENCE = {
 			{ path = "src/Data/Skills/other.lua", role = "SquireCompanionPlayer generated skill data" },
 			{ path = "src/Data/Gems.lua", role = "Summon Squire gem and support metadata" },
 			{ path = "src/Ext/Fixes/Squire.lua", role = "fork companion item set/socketed skill hooks" },
+			{ path = "src/Data/Misc.lua", role = "global_companion_resummon_time_ms = 15000" },
+			{ path = "src/Modules/CalcOffence.lua", role = "MinionRevivalSpeed output for RevivingMinion skills" },
+			{ path = "src/Modules/Data.lua", role = "CompanionRevivalTimeBase from global_companion_resummon_time_ms" },
+			{ path = "src/Modules/CalcPerform.lua", role = "minion calculation with Squire hooks/output" },
 		},
 		evidence = {
-			"src/Data/Skills/other.lua: SquireCompanionPlayer description says Summon Squire summons a Reviving Companion whose equipment is set in the Skills Panel and which uses socketed Skills; statSet constants include mercenary_companion_attributes_per_socketed_gem_of_attribute = 25 and dynamic_minion_skills_used_in_8_seconds_damage_+%_final = 20.",
-			"src/Data/Skills/other.lua: SquireCompanionSupport requires Melee/Warcry/Mark and excludes InbuiltTrigger/SummonsTotem; src/Ext/Fixes/Squire.lua hooks companion item sets and socketed skills into PoB calculations.",
+			"src/Data/Skills/other.lua: SquireCompanionPlayer description says Summon Squire summons a Reviving Companion whose equipment is set in the Skills Panel and which uses socketed Skills; statSet constants include mercenary_companion_attributes_per_socketed_gem_of_attribute = 25, dynamic_minion_skills_used_in_8_seconds_damage_+%_final = 20, active_skill_minion_damage_taken_+%_final = -80 and mercenary_companion_level_equals_player_level_minus_1.",
+			"src/Data/Skills/other.lua: SquireCompanionSupport requires Melee/Warcry/Mark and excludes InbuiltTrigger/SummonsTotem; src/Ext/Fixes/Squire.lua hooks companion item sets, socketed skills, MinionLevel (character level - 1) and MinionModDB attribute/aura mods into PoB calculations.",
+			"src/Ext/Fixes/Squire.lua: the Summon Squire gem selects the Squire item set (skillMinionItemSet/skillMinionItemSetCalcs), Squire.MinionSkills creates the minion active skills from non-support socketed gems, and Squire.MinionModDB applies +25 per attribute gem (doubled for single-attribute gems).",
+			"src/Modules/CalcOffence.lua: RevivingMinion skills output MinionRevivalSpeed = base * (1 / MinionRevivalSpeed). src/Modules/Data.lua sets CompanionRevivalTimeBase from src/Data/Misc.lua global_companion_resummon_time_ms = 15000 -> 15s.",
 			"src/Ext/Engine/Knowledge.lua reports the Squire companion as supported via fork fixes and dependent on character API importing companion items separately.",
 		},
 		missingEvidence = {
-			"Companion AI decision timing, revive events and companion equipment stat derivation are not derived; callers supply a squireSchedule interval/template for periodic scheduling.",
+			"Companion AI decision timing, positioning and automatic action scheduling are not simulated; callers supply explicit actions or a squireSchedule interval/template.",
+			"Revive events are not scheduled automatically; the deterministic PoB MinionRevivalSpeed duration is reported, but when a downed companion revives remains caller timing.",
+			"Companion equipment/minion stats come from PoB's Squire item-set and minion calculation outputs rather than an independent stat re-derivation; without those outputs only selected set/items/socketed skills are reported.",
 		},
-		notes = "When a Squire skill/group is present its PoB minion output can be referenced like any skill group; request.squireSchedule/autoSquire auto-expands a caller-supplied interval/template into encounter actions.",
+		notes = "When a Squire skill/group is present its PoB minion output and revival speed can be referenced, and the selected Squire item set/equipment/socketed skills/companion level are reported alongside minion output stats; request.squireSchedule/autoSquire still auto-expands a caller-supplied interval/template into encounter actions.",
 	},
 }
 
@@ -3674,14 +3829,34 @@ local function groupMechanicInfo(build, groupIndex)
 		gloryHundredTimesEvents = { },
 		gloryFlatEvents = { },
 		gloryResourcePercent = { },
+		gloryRetain40ChancePercent = 0,
+		gloryNotConsumeChancePercent = 0,
 		chargeSpeedPercent = 0,
 		chargeExtraDistance = nil,
+		explosionRadius = nil,
 		bannerDurationSeconds = nil,
 		bannerRadius = nil,
+		bannerMovementSpeedPercent = nil,
+		bannerStunThresholdPercent = nil,
+		bannerStunBuildupPercent = nil,
+		bannerAura = nil,
+		squireAttributesPerGem = nil,
+		squireDynamicMinionDamageFinal = nil,
+		squireMinionDamageTakenFinal = nil,
+		squireCompanion = nil,
 		evidence = { },
 	}
 	if not group then
 		return info
+	end
+	local mainEnv = build.calcsTab and build.calcsTab.mainEnv
+	local includeAltQualityStats = false
+	if mainEnv then
+		if mainEnv.useAltGemQualityStats ~= nil then
+			includeAltQualityStats = mainEnv.useAltGemQualityStats and true or false
+		elseif mainEnv.modDB and type(mainEnv.modDB.Flag) == "function" then
+			includeAltQualityStats = mainEnv.modDB:Flag(nil, "GemlingQuality") and true or false
+		end
 	end
 	local function addMechanic(id)
 		if not info.mechanics[id] then
@@ -3762,6 +3937,20 @@ local function groupMechanicInfo(build, groupIndex)
 				if effect.castTime and tonumber(effect.castTime) then
 					info.castTimeSeconds = tonumber(effect.castTime)
 				end
+				local quality = tonumber(gem.quality) or 0
+				local retain40, notConsume = qualityGloryChances(effect, quality, includeAltQualityStats)
+				if retain40 > 0 then
+					info.gloryRetain40ChancePercent = m_max(info.gloryRetain40ChancePercent or 0, retain40)
+					addMechanic("glory")
+					addEvidence(("qualityStats chance_to_retain_40%%_of_glory_on_use_%%=%s at quality %s on %s (src/Modules/CalcTools.lua buildSkillInstanceStats floor(coef*quality))"):format(
+						tostring(retain40), tostring(quality), tostring(effect.id or name)))
+				end
+				if notConsume > 0 then
+					info.gloryNotConsumeChancePercent = m_max(info.gloryNotConsumeChancePercent or 0, notConsume)
+					addMechanic("glory")
+					addEvidence(("altQualityStats chance_to_not_consume_glory_%%=%s at quality %s on %s with includeAltQualityStats=%s (GemlingQuality; src/Modules/CalcTools.lua buildSkillInstanceStats)"):format(
+						tostring(notConsume), tostring(quality), tostring(effect.id or name), tostring(includeAltQualityStats)))
+				end
 				for _, statSet in ipairs(effect.statSets or { }) do
 					for _, constant in ipairs(statSet.constantStats or { }) do
 						if type(constant) == "table" and type(constant[1]) == "string" then
@@ -3826,11 +4015,34 @@ local function groupMechanicInfo(build, groupIndex)
 							elseif key == "shield_charge_extra_distance" and value then
 								info.chargeExtraDistance = value
 								addEvidence("statSet constant shield_charge_extra_distance=" .. tostring(value))
+							elseif key == "mounted_charge_banner_stun_threshold_+%" and value then
+								info.bannerStunThresholdPercent = value
+								addEvidence("statSet constant mounted_charge_banner_stun_threshold_+%=" .. tostring(value))
+							elseif key == "mounted_charge_banner_base_movement_velocity_+%" and value then
+								info.bannerMovementSpeedPercent = value
+								addEvidence("statSet constant mounted_charge_banner_base_movement_velocity_+%=" .. tostring(value))
+							elseif key == "mounted_charge_banner_hit_damage_stun_multiplier_+%" and value then
+								info.bannerStunBuildupPercent = value
+								addEvidence("statSet constant mounted_charge_banner_hit_damage_stun_multiplier_+%=" .. tostring(value))
 							elseif key == "base_skill_effect_duration" and value and info.mechanics and info.mechanics.chariot then
 								info.bannerDurationSeconds = value / 1000
 								addEvidence("statSet constant base_skill_effect_duration=" .. tostring(value))
 							elseif key == "active_skill_base_area_of_effect_radius" and value and info.mechanics and info.mechanics.chariot then
-								info.bannerRadius = value
+								if statSet.label == "Banners" then
+									info.bannerRadius = value
+									addEvidence("Banners statSet active_skill_base_area_of_effect_radius=" .. tostring(value) .. " (4.5m via divide_by_ten_1dp_if_required description)")
+								elseif statSet.label == "Explosion" then
+									info.explosionRadius = value
+								end
+							elseif key == "mercenary_companion_attributes_per_socketed_gem_of_attribute" and value then
+								info.squireAttributesPerGem = value
+								addEvidence("statSet constant mercenary_companion_attributes_per_socketed_gem_of_attribute=" .. tostring(value))
+							elseif key == "dynamic_minion_skills_used_in_8_seconds_damage_+%_final" and value then
+								info.squireDynamicMinionDamageFinal = value
+								addEvidence("statSet constant dynamic_minion_skills_used_in_8_seconds_damage_+%_final=" .. tostring(value))
+							elseif key == "active_skill_minion_damage_taken_+%_final" and value then
+								info.squireMinionDamageTakenFinal = value
+								addEvidence("statSet constant active_skill_minion_damage_taken_+%_final=" .. tostring(value))
 							end
 						end
 					end
@@ -3846,6 +4058,27 @@ local function groupMechanicInfo(build, groupIndex)
 		end
 	end
 	info.mechanicsList = info.mechanicsList or { }
+	if info.bannerMovementSpeedPercent or info.bannerStunThresholdPercent or info.bannerStunBuildupPercent then
+		info.bannerAura = {
+			movementSpeedPercent = info.bannerMovementSpeedPercent,
+			stunThresholdPercent = info.bannerStunThresholdPercent,
+			stunBuildupPercent = info.bannerStunBuildupPercent,
+			durationSeconds = info.bannerDurationSeconds,
+			radius = info.bannerRadius,
+			radiusMeters = info.bannerRadius and info.bannerRadius / 10 or nil,
+			source = "MountedChargePlayer Banners statSet constants and mounted_charge_statset_2.lua stat descriptions; reported metadata only, not applied to PoB output",
+		}
+	end
+	if info.mechanics.squire then
+		info.squireCompanion = squireCompanionInfo(build, group)
+		if info.squireCompanion then
+			info.squireCompanion.constants = {
+				attributesPerSocketedGem = info.squireAttributesPerGem,
+				dynamicMinionSkillDamageFinalPercent = info.squireDynamicMinionDamageFinal,
+				minionDamageTakenFinalPercent = info.squireMinionDamageTakenFinal,
+			}
+		end
+	end
 	return info
 end
 
@@ -3902,6 +4135,39 @@ local function detectBuildMechanics(build, groupInfos)
 		end
 	end
 	return present
+end
+
+local INCOMING_ROLL_CHANCE_FIELDS = {
+	"EvadeChance", "MeleeEvadeChance", "ProjectileEvadeChance", "SpellEvadeChance", "SpellProjectileEvadeChance",
+	"ConfiguredEvadeChance", "DeflectChance", "DeflectEffect",
+	"BlockChance", "ProjectileBlockChance", "SpellBlockChance", "SpellProjectileBlockChance",
+	"EffectiveBlockChance", "EffectiveProjectileBlockChance", "EffectiveSpellBlockChance", "EffectiveSpellProjectileBlockChance",
+	"BlockEffect", "SpellSuppressionChance", "EffectiveSpellSuppressionChance", "SpellSuppressionEffect",
+	"AttackDodgeChance", "SpellDodgeChance", "EffectiveAttackDodgeChance", "EffectiveSpellDodgeChance",
+	"AvoidAllDamageFromHitsChance", "AvoidProjectilesChance",
+	"MeleeNotHitChance", "ProjectileNotHitChance", "SpellNotHitChance", "SpellProjectileNotHitChance", "UntypedNotHitChance",
+}
+
+local function incomingRollChances(actorOutput)
+	if type(actorOutput) ~= "table" then
+		return nil
+	end
+	local chances = { }
+	for _, field in ipairs(INCOMING_ROLL_CHANCE_FIELDS) do
+		local value = tonumber(actorOutput[field])
+		if isFinite(value) then
+			chances[field] = value
+		end
+	end
+	if next(chances) == nil then
+		return nil
+	end
+	return {
+		sampled = false,
+		applied = false,
+		chances = chances,
+		source = "PoB CalcDefence output probability fields (evasion/block/deflect/dodge/suppression/avoidance); not sampled or applied, each supplied hit is deducted as not evaded/blocked/deflected/suppressed unless PoB's 100% deterministic avoidance is part of takenHitFromDamage",
+	}
 end
 
 function Analysis.Encounter(build, request)
@@ -3980,7 +4246,7 @@ function Analysis.Encounter(build, request)
 	local unsupported = {
 		"enemy AI, movement and distance are not simulated; action timings are caller-supplied",
 		"general stuns/crowd control, damage-over-time ramp on enemies, buff/debuff stacking across actions and boss phase changes are not simulated",
-		"incoming hits without a damage type (or with mitigation disabled) are deducted unmitigated; evasion/block rolls are not sampled",
+		"incoming hits without a damage type (or with mitigation disabled) are deducted unmitigated; PoB evasion/block/deflect rolls are reported as chances but not sampled",
 	}
 	local assumptions = {
 		"Timeline is an approximation assembled from PoB's per-skill sustained outputs and caller-supplied action timings; action occupancy, cooldowns, resources and dependent mechanics are validated separately from these approximate totals.",
@@ -4024,6 +4290,7 @@ function Analysis.Encounter(build, request)
 					local mitigated = false
 					local effective = rawAmount
 					local damages = nil
+					local rollChances = incomingRollChances(actor and actor.output)
 					if rawAmount > 0 and damageType and hit.mitigate ~= false then
 						if calcs and type(calcs.takenHitFromDamage) == "function" and actor and actor.output then
 							local ok, total, parts = pcall(calcs.takenHitFromDamage, rawAmount, damageType, actor)
@@ -4048,6 +4315,7 @@ function Analysis.Encounter(build, request)
 						mitigated = mitigated,
 						mitigationSource = mitigated and "PoB CalcDefence.takenHitFromDamage" or "caller-supplied unmitigated amount",
 						damages = damages,
+						rollChances = rollChances,
 					})
 				end
 			end
@@ -4374,6 +4642,7 @@ function Analysis.Encounter(build, request)
 				travelSeconds = travelSeconds,
 				bannerDurationSeconds = mechanics.bannerDurationSeconds,
 				bannerRadius = mechanics.bannerRadius,
+				bannerAura = mechanics.bannerAura,
 				collision = raw.collision == true or (tonumber(raw.collisions) or 0) > 0,
 				target = resolveTargetId(raw),
 				explicitTarget = raw.target ~= nil or raw.targetId ~= nil or type(raw.enemy) == "string",
@@ -4385,6 +4654,9 @@ function Analysis.Encounter(build, request)
 				gloryPercentHeavyStun = mechanics.gloryPercentHeavyStun or 0,
 				gloryPercentAttackHit = mechanics.gloryPercentAttackHit or 0,
 				gloryUniqueMonsterFinal = mechanics.gloryUniqueMonsterFinal or 0,
+				gloryRetain40ChancePercent = mechanics.gloryRetain40ChancePercent or 0,
+				gloryNotConsumeChancePercent = mechanics.gloryNotConsumeChancePercent or 0,
+				squireCompanion = mechanics.squireCompanion,
 				allowOverlap = raw.allowOverlap == true,
 			}
 			if action.hits and (stop - at) <= 0 then
@@ -4402,6 +4674,13 @@ function Analysis.Encounter(build, request)
 			t_insert(boundaries, stop)
 			t_insert(boundaries, m_min(duration, m_max(0, action.damageStart)))
 			t_insert(boundaries, m_min(duration, m_max(0, at + occupancy)))
+		end
+		local groupMaxCharges = { }
+		for _, action in ipairs(actions) do
+			local stored = action.storedUses and m_max(1, m_floor(action.storedUses)) or 1
+			if (groupMaxCharges[action.group] or 0) < stored then
+				groupMaxCharges[action.group] = stored
+			end
 		end
 		if type(hitList) == "table" then
 			for _, hit in ipairs(hitList) do
@@ -4473,10 +4752,9 @@ function Analysis.Encounter(build, request)
 			if action.hits then
 				local window = m_max(1e-9, stop - activeStart)
 				base = (action.hits * info.hitDamage * action.hitMultiplier) / window
-			else
-				base = info.dps
+				return base * action.multiplier * factor
 			end
-			return base * action.multiplier * factor * rateFactorFor(action, info)
+			return info.dps * action.multiplier * factor * rateFactorFor(action, info)
 		end
 		local function costRateAt(info, action, activeStart, stop, t)
 			if action.ignored or t < activeStart or t > stop then
@@ -4761,29 +5039,41 @@ function Analysis.Encounter(build, request)
 				t_insert(byGroupActions[action.group], action)
 			end
 		end
-		for _, groupActions in pairs(byGroupActions) do
-			for index, action in ipairs(groupActions) do
+		for group, groupActions in pairs(byGroupActions) do
+			local maxCharges = groupMaxCharges[group] or 1
+			local charges = maxCharges
+			local nextRechargeAt = nil
+			local groupCooldown = 0
+			for _, action in ipairs(groupActions) do
 				local cooldown = action.explicitCooldown or action.cooldownSeconds
 				if cooldown and cooldown > 0 then
-					for previousIndex = 1, index - 1 do
-						local previous = groupActions[previousIndex]
-						local previousCooldown = previous.explicitCooldown or previous.cooldownSeconds or 0
-						local gap = action.at - previous.at
-						if gap + 1e-9 < previousCooldown then
-							addViolation(action, "cooldown_spacing",
-								("action %d starts %.3fs after action %d but cooldown is %.3fs"):format(
-									action.index, gap, previous.index, previousCooldown),
-								{ previousAction = previous.index, gap = gap, cooldown = previousCooldown })
-						end
+					groupCooldown = m_max(groupCooldown, cooldown)
+					while nextRechargeAt and charges < maxCharges and nextRechargeAt <= action.at + 1e-9 do
+						charges = charges + 1
+						nextRechargeAt = nextRechargeAt + groupCooldown
 					end
+					if charges >= maxCharges then nextRechargeAt = nil end
 					if action.uses and action.uses > 0 then
 						local window = m_max(0, action.stop - action.at)
-						local allowed = m_floor(window / cooldown + 1e-9) + 1
+						local allowed = maxCharges + m_floor(window / cooldown + 1e-9)
 						if action.uses > allowed then
 							addViolation(action, "cooldown_uses",
 								("action %d requests %d uses in %.3fs but a %.3fs cooldown allows at most %d"):format(
 									action.index, action.uses, window, cooldown, allowed),
-								{ uses = action.uses, allowed = allowed, cooldown = cooldown, window = window })
+								{ uses = action.uses, allowed = allowed, cooldown = cooldown, window = window, maxCharges = maxCharges })
+						end
+					end
+					if charges <= 0 then
+						local kind = maxCharges > 1 and "cooldown_charges" or "cooldown_spacing"
+						addViolation(action, kind,
+							("action %d has no cooldown charge at t=%.3f (cooldown %.3fs, storedUses %d)"):format(
+								action.index, action.at, cooldown, maxCharges),
+							{ cooldown = cooldown, maxCharges = maxCharges, nextRechargeAt = nextRechargeAt })
+					else
+						local uses = action.uses and m_max(1, m_floor(action.uses)) or 1
+						charges = charges - m_min(uses, charges)
+						if charges < maxCharges and not nextRechargeAt then
+							nextRechargeAt = action.at + cooldown
 						end
 					end
 				end
@@ -4950,9 +5240,10 @@ function Analysis.Encounter(build, request)
 			local totalDamage = 0
 			local perSkill = { }
 			local glory = startingGlory
-			local glorySpent, gloryGained = 0, 0
+			local glorySpent, gloryGained, gloryRetained = 0, 0, 0
 			local glorySources = { }
 			local gloryEvents = { }
+			local gloryConsumption = { }
 			local localHeavyEvents = { }
 			local localHeavyWindows = { }
 			local localTriggerEvents = { }
@@ -5279,24 +5570,25 @@ function Analysis.Encounter(build, request)
 				end
 				local cooldown = action.explicitCooldown or action.cooldownSeconds
 				if cooldown and cooldown > 0 then
-					if action.uses and action.uses > 0 then
-						local window = m_max(0, stop - start)
-						local allowed = m_floor(window / cooldown + 1e-9) + 1
-						if action.uses > allowed then
-							failRecord(rec, start, "cooldown_uses",
-								("action %d requests %d uses in %.3fs but a %.3fs cooldown allows at most %d"):format(
-									rec.index, action.uses, window, cooldown, allowed),
-								{ uses = action.uses, allowed = allowed, cooldown = cooldown, window = window })
-							return
-						end
-					end
 					local gs = groupStates[action.group]
 					if not gs then
-						local maxCharges = action.storedUses and m_max(1, m_floor(action.storedUses)) or 1
+						local maxCharges = groupMaxCharges[action.group]
+							or (action.storedUses and m_max(1, m_floor(action.storedUses)) or 1)
 						gs = { cooldown = cooldown, maxCharges = maxCharges, charges = maxCharges, nextRechargeAt = nil }
 						groupStates[action.group] = gs
 					else
 						gs.cooldown = m_max(gs.cooldown or 0, cooldown)
+					end
+					if action.uses and action.uses > 0 then
+						local window = m_max(0, stop - start)
+						local allowed = gs.maxCharges + m_floor(window / cooldown + 1e-9)
+						if action.uses > allowed then
+							failRecord(rec, start, "cooldown_uses",
+								("action %d requests %d uses in %.3fs but a %.3fs cooldown allows at most %d"):format(
+									rec.index, action.uses, window, cooldown, allowed),
+								{ uses = action.uses, allowed = allowed, cooldown = cooldown, window = window, maxCharges = gs.maxCharges })
+							return
+						end
 					end
 					updateCharges(start)
 					if gs.charges <= 0 then
@@ -5307,7 +5599,8 @@ function Analysis.Encounter(build, request)
 							{ cooldown = cooldown, maxCharges = gs.maxCharges, nextRechargeAt = gs.nextRechargeAt })
 						return
 					end
-					gs.charges = gs.charges - 1
+					local chargeUses = action.uses and m_max(1, m_floor(action.uses)) or 1
+					gs.charges = gs.charges - m_min(chargeUses, gs.charges)
 					if gs.charges < gs.maxCharges and not gs.nextRechargeAt then
 						gs.nextRechargeAt = start + cooldown
 					end
@@ -5343,15 +5636,53 @@ function Analysis.Encounter(build, request)
 					end
 				end
 				if action.requiresGlory and action.requiresGlory > 0 then
-					if glory + 1e-6 < action.requiresGlory then
+					local required = action.requiresGlory
+					if glory + 1e-6 < required then
 						failRecord(rec, start, "insufficient_glory",
 							("action %d requires %.2f Glory at t=%.3f but only %.2f is available"):format(
-								rec.index, action.requiresGlory, start, glory),
-							{ required = action.requiresGlory, available = glory, source = "statSet constant active_skill_requires_X_glory" })
+								rec.index, required, start, glory),
+							{ required = required, available = glory, source = "statSet constant active_skill_requires_X_glory" })
 						return
 					end
-					glory = glory - action.requiresGlory
-					glorySpent = glorySpent + action.requiresGlory
+					local notConsumeChance = m_min(100, m_max(0, action.gloryNotConsumeChancePercent or 0))
+					local retain40Chance = m_min(100, m_max(0, action.gloryRetain40ChancePercent or 0))
+					local expectedSpent = required
+					local basis = "full required cost"
+					if notConsumeChance > 0 and retain40Chance > 0 then
+						addLocalAssumption(("action %d has both not-consume and retain-40%% Glory chances; their interaction is not established, so full required Glory %.2f is charged"):format(
+							rec.index, required))
+						basis = "full required cost; combined chance interaction not established"
+					elseif notConsumeChance > 0 then
+						expectedSpent = required * (1 - notConsumeChance / 100)
+						basis = "expected cost from chance_to_not_consume_glory_%"
+					elseif retain40Chance > 0 then
+						expectedSpent = required * (1 - 0.4 * retain40Chance / 100)
+						basis = "expected cost from chance_to_retain_40%_of_glory_on_use_%"
+					end
+					local retained = m_max(0, required - expectedSpent)
+					rec.gloryRequired = required
+					rec.glorySpent = expectedSpent
+					rec.gloryRetainedByChance = retained
+					rec.gloryNotConsumeChancePercent = notConsumeChance
+					rec.gloryRetain40ChancePercent = retain40Chance
+					if retained > 1e-9 then
+						addLocalAssumption(("action %d Glory cost is deterministic expected value %.2f of %.2f required (not-consume %.2f%%, retain-40%% %.2f%%; %s); random rolls are not sampled"):format(
+							rec.index, expectedSpent, required, notConsumeChance, retain40Chance, basis))
+						t_insert(gloryConsumption, {
+							action = rec.index,
+							name = action.name,
+							required = required,
+							expectedSpent = expectedSpent,
+							retainedByChance = retained,
+							notConsumeChancePercent = notConsumeChance,
+							retain40ChancePercent = retain40Chance,
+							basis = basis,
+							sampled = false,
+						})
+					end
+					glory = glory - expectedSpent
+					glorySpent = glorySpent + expectedSpent
+					gloryRetained = gloryRetained + retained
 				end
 				if action.gloryGained and action.gloryGained > 0 then
 					addLocalAssumption(("action %d gloryGained=%.2f is caller-supplied"):format(rec.index, action.gloryGained))
@@ -5452,9 +5783,17 @@ function Analysis.Encounter(build, request)
 						action = rec.index,
 						actionName = action.name,
 						radius = action.bannerRadius,
+						radiusMeters = action.bannerAura and action.bannerAura.radiusMeters
+							or (action.bannerRadius and action.bannerRadius / 10 or nil),
 						durationSeconds = action.bannerDurationSeconds,
 						stop = stop + action.bannerDurationSeconds,
-						source = "MountedChargePlayer base_skill_effect_duration and active_skill_base_area_of_effect_radius",
+						grants = action.bannerAura and {
+							movementSpeedPercent = action.bannerAura.movementSpeedPercent,
+							stunThresholdPercent = action.bannerAura.stunThresholdPercent,
+							stunBuildupPercent = action.bannerAura.stunBuildupPercent,
+						} or nil,
+						applied = false,
+						source = "MountedChargePlayer Banners statSet base_skill_effect_duration/active_skill_base_area_of_effect_radius and mounted_charge_statset_2.lua aura descriptions; aura effects reported as metadata, not applied to PoB output",
 					})
 				end
 				if action.heavyStun then
@@ -5870,6 +6209,8 @@ function Analysis.Encounter(build, request)
 				glory = glory,
 				glorySpent = glorySpent,
 				gloryGained = gloryGained,
+				gloryRetained = gloryRetained,
+				gloryConsumption = gloryConsumption,
 				glorySources = glorySources,
 				gloryEvents = gloryEvents,
 				heavyEvents = localHeavyEvents,
@@ -5987,6 +6328,8 @@ function Analysis.Encounter(build, request)
 					manaPerSecond = info.manaPerSecond,
 					lifePerSecond = info.lifePerSecond,
 					showAverageMode = info.showAverageMode,
+					minion = info.minion,
+					minionRevivalSpeed = info.minionRevivalSpeed,
 				}
 			end
 			local row = {
@@ -6024,6 +6367,10 @@ function Analysis.Encounter(build, request)
 				lifeSpent = rec.lifeSpent or 0,
 				target = action.target,
 				requiresGlory = action.requiresGlory,
+				glorySpent = rec.glorySpent,
+				gloryRetainedByChance = rec.gloryRetainedByChance,
+				gloryNotConsumeChancePercent = action.gloryNotConsumeChancePercent or 0,
+				gloryRetain40ChancePercent = action.gloryRetain40ChancePercent or 0,
 				gloryGained = rec.generatedGlory or 0,
 				heavyStunEvents = rec.heavyStunEvents or 0,
 				chargeDistance = action.chargeDistance,
@@ -6031,6 +6378,9 @@ function Analysis.Encounter(build, request)
 				travelSeconds = action.travelSeconds,
 				bannerDurationSeconds = action.bannerDurationSeconds,
 				bannerRadius = action.bannerRadius,
+				bannerAura = action.bannerAura,
+				minion = action.info.minion,
+				minionRevivalSpeed = action.info.minionRevivalSpeed,
 				collision = action.collision,
 				triggeredBy = action.triggeredBy,
 				triggerKind = action.triggerKind,
@@ -6089,15 +6439,19 @@ function Analysis.Encounter(build, request)
 			end
 		end
 		t_sort(generationConstants)
+		local gloryConsumptionRows = copyPlain(execResult.gloryConsumption or { })
 		local glorySummary = {
 			start = startingGlory,
 			ending = execResult.glory,
 			spent = execResult.glorySpent,
+			retainedByChance = execResult.gloryRetained or 0,
+			expectedValueAccounting = #gloryConsumptionRows > 0,
 			gained = execResult.gloryGained,
 			max = maxGlory,
 			monsterPower = monsterPower,
 			monsterPowerSource = monsterPowerSource,
 			generationConstants = jsonArray(generationConstants),
+			consumption = jsonArray(gloryConsumptionRows),
 			sources = jsonArray(glorySourceRows),
 			events = jsonArray(execResult.gloryEvents or { }),
 		}
@@ -6177,6 +6531,9 @@ function Analysis.Encounter(build, request)
 			if execResult.gloryGained and execResult.gloryGained > 0 then
 				validated[#validated + 1] = ("Glory generation %.2f was computed from cited skill constants and Monster Power (%s)."):format(execResult.gloryGained, monsterPowerSource)
 			end
+			if (execResult.gloryRetained or 0) > 1e-9 then
+				validated[#validated + 1] = ("Glory consumption uses cited quality chance data as deterministic expected value (%.2f retained); actual rolls are not sampled."):format(execResult.gloryRetained)
+			end
 		else
 			warnings[#warnings + 1] = "Executable evaluation is not fully validated: unresolved violations or unsupported caller multipliers/ramps remain (see violations, assumed and unsupported)."
 		end
@@ -6238,12 +6595,48 @@ function Analysis.Encounter(build, request)
 				end
 			end
 		end
+		local companionSummary = nil
 		if presentMechanics.squire then
-			addAssumed("Summon Squire companion actions are not scheduled automatically; companion/Squire skill groups are only evaluated when referenced as actions.")
-			unsupported[#unsupported + 1] = "Summon Squire: automatic companion AI/action scheduling, revive timing and companion equipment derivation are not modeled in the encounter timeline."
+			local squireIndex
+			for index in pairs(groupMechanicCache) do
+				if groupMechanicCache[index].squireCompanion then
+					squireIndex = index
+					break
+				end
+			end
+			if not squireIndex then
+				for index, group in ipairs(build.skillsTab.socketGroupList or { }) do
+					if squireCompanionInfo(build, group) then
+						squireIndex = index
+						break
+					end
+				end
+			end
+			if squireIndex then
+				local group = build.skillsTab.socketGroupList[squireIndex]
+				local cached = groupMechanicCache[squireIndex] or groupMechanicInfo(build, squireIndex)
+				local base = squireCompanionInfo(build, group) or cached.squireCompanion
+				if base then
+					local info = groupOutput(build, profile, squireIndex, outputCache)
+					companionSummary = copyPlain(base)
+					companionSummary.equipment = jsonArray(copyPlain(base.equipment or { }))
+					companionSummary.socketedSkills = jsonArray(copyPlain(base.socketedSkills or { }))
+					companionSummary.minion = info.minion and copyPlain(info.minion) or nil
+					companionSummary.reviveSeconds = tonumber(info.minionRevivalSpeed)
+						or tonumber(info.minion and info.minion.MinionRevivalSpeed)
+					companionSummary.reviveSource = companionSummary.reviveSeconds ~= nil
+						and "PoB output MinionRevivalSpeed (CompanionRevivalTimeBase 15s from src/Data/Misc.lua global_companion_resummon_time_ms and MinionRevivalSpeed modifiers; src/Modules/CalcOffence.lua)"
+						or "PoB output did not expose MinionRevivalSpeed for this Squire group"
+					if base.constants then
+						companionSummary.constants = copyPlain(base.constants)
+					end
+				end
+			end
+			addAssumed("Summon Squire companion actions are not scheduled automatically; companion/Squire skill groups are only evaluated when referenced as actions. Selected equipment/socketed skills, minion output and MinionRevivalSpeed are read from PoB's Squire item set and minion calculation.")
+			unsupported[#unsupported + 1] = "Summon Squire: automatic companion AI/action scheduling, revive event timing and positioning are not modeled; equipment/companion stats and revival duration are reported from PoB's Squire hooks and outputs."
 		end
 		if presentMechanics.glory then
-			addAssumed("Glory starts from caller-supplied initialGlory/resources.glory (" .. tostring(startingGlory) .. "); generation uses cited skill constants and Monster Power " .. tostring(monsterPower) .. " (" .. tostring(monsterPowerSource) .. ").")
+			addAssumed("Glory starts from caller-supplied initialGlory/resources.glory (" .. tostring(startingGlory) .. "); generation uses cited skill constants and Monster Power " .. tostring(monsterPower) .. " (" .. tostring(monsterPowerSource) .. "); quality-derived retain/not-consume chances use deterministic expected cost.")
 		end
 		local function anyViolation(prefix, kinds)
 			for _, entry in ipairs(violations) do
@@ -6335,6 +6728,8 @@ function Analysis.Encounter(build, request)
 				speedNote = action.mechanics and action.mechanics.mechanics and action.mechanics.mechanics.chariot
 					and "skill data: channel speed is affected by movement speed instead of attack speed; PoB Speed used" or nil,
 				requiresGlory = action.requiresGlory,
+				gloryNotConsumeChancePercent = action.gloryNotConsumeChancePercent or 0,
+				gloryRetain40ChancePercent = action.gloryRetain40ChancePercent or 0,
 				gloryGained = action.gloryGained,
 				heavyStun = action.heavyStun,
 				explicitCooldown = action.explicitCooldown,
@@ -6353,7 +6748,10 @@ function Analysis.Encounter(build, request)
 				travelSeconds = action.travelSeconds,
 				bannerDurationSeconds = action.bannerDurationSeconds,
 				bannerRadius = action.bannerRadius,
+				bannerAura = action.bannerAura,
 				collision = action.collision,
+				minion = action.info.minion,
+				minionRevivalSpeed = action.info.minionRevivalSpeed,
 				heavyStunBuildupAvg = action.info.heavyStunBuildupAvg,
 				enemyStunDuration = action.info.enemyStunDuration,
 				gloryPercentHeavyStun = action.gloryPercentHeavyStun,
@@ -6365,8 +6763,11 @@ function Analysis.Encounter(build, request)
 			"per-skill DPS, hit damage, speed, cooldown, mana/life cost from PoB outputs",
 			"action occupancy, cooldown, resource, Glory and trigger constraints checked against cited skill data, PoB outputs and caller timing inputs; per-action sources distinguish them",
 			"resource spend and net life/mana regeneration from PoB outputs, clamped to maximum unreserved pools",
-			"caller-supplied incoming hits mitigated through PoB CalcDefence.takenHitFromDamage when a damage type is supplied, then deducted from energy shield and life (untyped hits remain unmitigated approximations)",
+			"caller-supplied incoming hits mitigated through PoB CalcDefence.takenHitFromDamage when a damage type is supplied, then deducted from energy shield and life (untyped hits remain unmitigated approximations; PoB evade/block/deflect/dodge/suppression chances are reported as unsampled rollChances)",
 		}
+		if companionSummary then
+			t_insert(supported, "Squire selected item set/equipment, socketed skills, companion level and PoB minion outputs including MinionRevivalSpeed are reported; AI scheduling and revive events remain caller timing")
+		end
 		if esRechargeEnabled then
 			t_insert(supported, "linear energy shield recharge after PoB's EnergyShieldRechargeDelay using EnergyShieldRecharge output")
 		end
@@ -6402,7 +6803,7 @@ function Analysis.Encounter(build, request)
 			for _, hit in ipairs(resolvedHits) do
 				if hit.mitigated then mitigatedCount = mitigatedCount + 1 else unmitigatedCount = unmitigatedCount + 1 end
 			end
-			assumptions[#assumptions + 1] = ("Incoming hits: %d mitigated with PoB CalcDefence.takenHitFromDamage (damage type supplied) and %d deducted unmitigated against energy shield then life."):format(
+			assumptions[#assumptions + 1] = ("Incoming hits: %d mitigated with PoB CalcDefence.takenHitFromDamage (damage type supplied) and %d deducted unmitigated against energy shield then life. PoB evade/block/deflect/dodge/suppression/avoidance probabilities are reported per hit as rollChances but are not sampled or applied (deterministic 100%% avoidance already embedded in takenHitFromDamage remains)."):format(
 				mitigatedCount, unmitigatedCount)
 		end
 		for _, message in ipairs(extraUnsupported) do
@@ -6443,9 +6844,11 @@ function Analysis.Encounter(build, request)
 			executableActions = jsonArray(executableActions),
 			failedActions = jsonArray(failedActions),
 			triggerEvents = jsonArray(execResult.triggerEvents),
+			incomingHits = jsonArray(copyPlain(resolvedHits)),
 			heavyStun = heavyStunSummary,
 			targets = jsonArray(targetSummary),
 			glory = glorySummary,
+			companion = companionSummary,
 			execution = executionSummary,
 			metricMetadata = metricSemantics(build, "TotalDPS", { group = build.mainSocketGroup }),
 			supported = jsonArray(supported),

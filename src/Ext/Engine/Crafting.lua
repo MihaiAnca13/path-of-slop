@@ -60,9 +60,9 @@ local EVIDENCE = {
 		what = "latestTreeVersion is the supported game data version for this repository",
 	},
 	quality = {
-		source = "src/Classes/Item.lua (NormaliseQuality, SetBase)",
+		source = "src/Classes/Item.lua (NormaliseQuality, SetBase); src/Data/Bases/*.lua (quality)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Quality is a local item property; charms and corrupted/mirrored items are not quality-modified",
+		what = "Quality is a local item property with per-base maximum from src/Data/Bases/*.lua (20% for bases that define quality); charms and corrupted/mirrored items are not quality-modified, and sanctified items are blocked under sanctified crafting limits",
 	},
 	rune = {
 		source = "src/Data/ModRunes.lua; src/Classes/ItemsTab.lua (GetValidRunesForItem); src/Classes/Item.lua (UpdateRunes)",
@@ -90,9 +90,9 @@ local EVIDENCE = {
 		what = "Named currency base types exist in the 1.0 data tables; the tables do not encode crafting outcome rules or odds",
 	},
 	runeforging_existence = {
-		source = "src/Data/VerisiumCrafts.lua; src/Data/Bases/*.lua (Verisium bases); src/Modules/ItemTools.lua (addRuneforgingBaseVariants)",
+		source = "src/Data/VerisiumCrafts.lua; src/Data/Bases/*.lua (Verisium bases); src/Modules/ItemTools.lua (addRuneforgingBaseVariants); src/Data/CurrencyNames.lua (Verisium and Alloy names)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Source-to-runeforged/runemastered base mappings and transformed base definitions exist; Verisium/Alloy cost, eligibility, variant selection and rules for existing item state are not in repo data",
+		what = "Source-to-runeforged/runemastered base mappings and transformed base definitions exist for unique base types (ItemTools applies them only to UNIQUE items); named Verisium/Alloy currencies exist in CurrencyNames.lua, but the exact cost table, non-unique transformation rules and some state eligibility rules are not in repo data",
 	},
 	emotions = {
 		source = "src/Data/LiquidEmotions.lua; src/Classes/ItemsTab.lua (EMOTION source)",
@@ -105,14 +105,14 @@ local EVIDENCE = {
 		what = "Each recipe node lists three emotion types; every emotion type maps to one non-Ancient distilled emotion currency item; anointing consumes those emotion items, sets an Allocates <notable> enchant line in the enchant slot, and is eligible for amulets or canBeAnointed items that are not corrupted/mirrored/sanctified",
 	},
 	catalyst = {
-		source = "src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua (catalyst source); src/Data/CurrencyNames.lua (Catalyst currency names)",
+		source = "src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua (catalyst source and default quality 50 for Breach Ring, otherwise 20); src/Data/CurrencyNames.lua (JewelleryQuality <Type> Catalyst and JewelQuality Refined <Type> Catalyst names)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Catalyst types and modifier-tag scaling exist; catalyst currency increments, quantity consumed, caps, replacement and eligibility rules are not in repo data",
+		what = "Catalyst types, modifier-tag scaling and the distinct jewellery (<Type> Catalyst) versus jewel (Refined <Type> Catalyst) currency names exist; currency increments, quantity consumed, caps beyond item viewer defaults, replacement and eligibility rules are not in repo data",
 	},
 	artificer = {
-		source = "src/Classes/ItemsTab.lua (socket count controls); src/Data/Bases/*.lua (socketLimit); src/Data/CurrencyNames.lua (Artificer's Orb/Shard)",
+		source = "src/Classes/ItemsTab.lua (socket count controls capped at 6); src/Data/Bases/*.lua (socketLimit 3 or 4); src/Data/CurrencyNames.lua (Artificer's Orb/Shard)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Base socket limits and direct socket-count editing exist; Artificer's Orb eligibility, increment, cost and consumption rules are not in repo data",
+		what = "Base socket limits (socketLimit 3 or 4) and direct socket-count editing (up to 6) exist; Artificer's Orb item-text eligibility/increment and one-orb cost are modeled, while special base exceptions and any consumption rules beyond one orb are not in repo data",
 	},
 	currency_rules = {
 		source = "PoE2DB item text (https://poe2db.tw/us/Orb_of_Transmutation, Orb_of_Alteration, Orb_of_Augmentation, Regal_Orb, Exalted_Orb, Chaos_Orb, Orb_of_Annulment, Fracturing_Orb; retrieved 2026-12-22); src/Data/ModItem.lua spawn weights",
@@ -125,14 +125,14 @@ local EVIDENCE = {
 		what = "Omen of Sanctification makes the next Divine Orb used on a Rare item Sanctify it; Sanctifying multiplies each modifier value by a random 78%-122% value and marks the item Sanctified, preventing most further crafting",
 	},
 	desecrate_rules = {
-		source = "PoE2DB Desecrated Modifiers (https://poe2db.tw/us/Desecrated_Modifiers; retrieved 2026-12-22); src/Data/ModVeiled.lua; src/Classes/ItemsTab.lua (DESECRATED source)",
+		source = "PoE2DB Desecrated Modifiers (https://poe2db.tw/us/Desecrated_Modifiers; retrieved 2026-12-22); src/Data/ModVeiled.lua; src/Modules/Data.lua (Desecrated = ModVeiled); src/Classes/ItemsTab.lua (DESECRATED source); src/Data/CurrencyNames.lua (AbyssalBenchTicket* material names)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Desecrating adds an Unrevealed Desecrated modifier, removing a random modifier when full; items with Desecrated modifiers cannot be Desecrated again and Desecrated modifiers cannot be Fractured; the source item identity/cost is not in repo data",
+		what = "Desecrating adds an Unrevealed Desecrated modifier, removing a random modifier when full; items with Desecrated modifiers cannot be Desecrated again and Desecrated modifiers cannot be Fractured; AbyssalBenchTicket* currency names (Preserved Rib, Ancient Collarbone, etc.) exist in CurrencyNames.lua, but the mapping to desecration material, exact cost/quantity and odds are not in repo data",
 	},
 	runeforge_rules = {
-		source = "PoE2DB Runeforging and Verisium (https://poe2db.tw/us/Runeforging, https://poe2db.tw/us/Verisium; retrieved 2026-12-22); src/Data/VerisiumCrafts.lua; src/Modules/ItemTools.lua",
+		source = "PoE2DB Runeforging and Verisium (https://poe2db.tw/us/Runeforging, https://poe2db.tw/us/Verisium; retrieved 2026-12-22); src/Data/VerisiumCrafts.lua; src/Modules/ItemTools.lua; src/Data/CurrencyNames.lua (Verisium and Alloy currencies)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Verisium Runeforging transforms matching bases to runeforged/runemastered base variants and unique runeforging upgrades lower-level unique bases; base mappings are in repo data, while exact Verisium/Alloy cost table and some eligibility/state rules are not",
+		what = "Verisium Runeforging transforms matching bases to runeforged/runemastered base variants and unique runeforging upgrades lower-level unique bases; base mappings are in repo data, while the exact Verisium/Alloy cost table, non-unique transformation rules and some eligibility/state rules are not",
 	},
 	emotion_rules = {
 		source = "PoE2DB Liquid Emotions (https://poe2db.tw/us/Liquid_Emotions; retrieved 2026-12-22); src/Data/LiquidEmotions.lua; src/Classes/ItemsTab.lua (EMOTION source)",
@@ -140,14 +140,19 @@ local EVIDENCE = {
 		what = "A distilled emotion removes a random modifier and augments a Rare Basic Jewel (or Time-Lost Jewel for Ancient emotions) with a guaranteed Crafted modifier mapped by jewel colour; the mapped modifiers are in LiquidEmotions.lua",
 	},
 	catalyst_rules = {
-		source = "PoE2DB Flesh Catalyst / Refined Flesh Catalyst (https://poe2db.tw/us/Flesh_Catalyst; retrieved 2026-12-22); src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua",
+		source = "PoE2DB Flesh Catalyst / Refined Flesh Catalyst (https://poe2db.tw/us/Flesh_Catalyst; retrieved 2026-12-22); src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar); src/Classes/ItemsTab.lua (default catalyst quality 50 for Breach Ring, otherwise 20); src/Data/CurrencyNames.lua (JewelleryQuality <Type> Catalyst, JewelQuality Refined <Type> Catalyst)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Catalysts add quality enhancing matching modifiers on rings/amulets or jewels and replace other quality types; the item model scales matching modifier values, while exact currency increment/quantity and caps beyond the item viewer defaults are not in repo data",
+		what = "Catalysts add quality enhancing matching modifiers on rings/amulets or jewels and replace other quality types; jewellery uses <Type> Catalyst and jewels use Refined <Type> Catalyst in repo data; the item model scales matching modifier values, while exact currency increment/quantity and caps beyond the item viewer defaults are not in repo data",
 	},
 	artificer_rules = {
-		source = "PoE2DB Artificer's Orb (https://poe2db.tw/us/Artificers_Orb; retrieved 2026-12-22); src/Classes/ItemsTab.lua; src/Data/Bases/*.lua (socketLimit)",
+		source = "PoE2DB Artificer's Orb (https://poe2db.tw/us/Artificers_Orb; retrieved 2026-12-22); src/Classes/ItemsTab.lua (socket count controls capped at 6); src/Data/Bases/*.lua (socketLimit 3 or 4)",
 		version = GAME_VERSION_DISPLAY,
-		what = "Artificer's Orb adds one Augment Socket to a Martial Weapon, wand, staff or Armour; base socketLimit and the item viewer socket count edit are in repo data",
+		what = "Artificer's Orb adds one Augment Socket to a Martial Weapon, wand, staff or Armour; base socketLimit 3 or 4 and the item viewer socket count edit (up to 6) are in repo data; special base exceptions and consumption rules beyond one orb are not",
+	},
+	corruption = {
+		source = "src/Data/ModCorrupted.lua; src/Export/Scripts/ScriptResources/CorruptedModWeights.lua; src/Classes/ItemsTab.lua (CorruptDisplayItem, corruptible); src/Classes/Item.lua (corrupted, doubleCorrupted, corruptible, corruptedRange)",
+		version = GAME_VERSION_DISPLAY,
+		what = "Corrupted/SpecialCorrupted pools, corrupted/doubleCorrupted flags, a corruptible UI flag and a PoE 1 placeholder editor exist; CorruptDisplayItem is explicitly marked as a PoE 1 placeholder with manual enchant/range controls, and CorruptedModWeights.lua is an export-script whitelist/blacklist resource, so 1.0 corruption eligibility, material/cost, consumption and outcome distribution are not encoded in repo data",
 	},
 }
 
@@ -195,13 +200,13 @@ local function ruleCoverage(unsupportedList)
 				id = "artificer",
 				status = "partially_verified",
 				evidence = copyEvidence({ "artificer_rules", "artificer", "special_states" }),
-				what = "Adding one Augment Socket to eligible martial weapons/armour with base socketLimit is verified from game item text and repo data; cost is one Artificer's Orb.",
+				what = "Adding one Augment Socket to eligible martial weapons/wands/staves/sceptres/armour with base socketLimit is verified from game item text and repo data; special base exceptions and consumption rules beyond one Artificer's Orb are not in repo data.",
 			},
 			{
 				id = "runeforge",
 				status = "partially_verified",
 				evidence = copyEvidence({ "runeforge_rules", "runeforging_existence", "special_states" }),
-				what = "Unique runeforging base-variant transformation is deterministic from VerisiumCrafts/base data; exact Verisium/Alloy cost and non-unique/state eligibility rules are not in repo data.",
+				what = "Unique runeforging base-variant transformation is deterministic from VerisiumCrafts/base data; exact Verisium/Alloy cost, non-unique transformation and some state eligibility rules are not in repo data.",
 			},
 		}),
 		modeled = jsonArray({
@@ -244,7 +249,7 @@ local function ruleCoverage(unsupportedList)
 				id = "desecrate",
 				status = "modeled_not_verified_game_odds",
 				evidence = copyEvidence({ "desecrate_rules", "affix_model", "special_states" }),
-				what = "Desecrated modifier pools come from ModVeiled/PoB data and effect/limit text from game text; material identity/cost and selection odds are modeled/unknown.",
+				what = "Desecrated modifier pools come from ModVeiled/PoB data and effect/limit text from game text; CurrencyNames.lua has AbyssalBenchTicket* material names but their mapping to desecration material/cost and selection odds are not verified.",
 				unverifiedAssumptions = jsonArray({ "Desecration material identity/cost and selection odds are not verified from repo data." }),
 			},
 			{
@@ -2145,7 +2150,7 @@ local SPECIAL_MODELED_ACTIONS = {
 		id = "desecrate", name = "Desecration (Abyssal material)", kind = "special",
 		ruleStatus = "modeled_not_verified_game_odds",
 		evidenceKeys = { "desecrate_rules", "affix_model", "special_states" },
-		missingEvidence = "Desecration material/bone identity, exact cost and selection odds are not in repo data; pools and spawn weights come from src/Data/ModVeiled.lua and PoB spawn-weight data",
+		missingEvidence = "AbyssalBenchTicket* material names exist in src/Data/CurrencyNames.lua, but their mapping to desecration material/cost and selection odds are not in repo data; pools and spawn weights come from src/Data/ModVeiled.lua and PoB spawn-weight data",
 	},
 	{
 		id = "runeforge", name = "Verisium Runeforging", kind = "special",
@@ -2163,21 +2168,21 @@ local SPECIAL_MODELED_ACTIONS = {
 		id = "catalyst", name = "Catalyst Quality", kind = "special",
 		ruleStatus = "partially_verified",
 		evidenceKeys = { "catalyst_rules", "catalyst", "special_states" },
-		missingEvidence = "Exact catalyst currency increment/quantity and caps beyond item viewer defaults are not in repo data; direct catalyst quality property edit is verified from item data",
+		missingEvidence = "src/Data/CurrencyNames.lua distinguishes jewellery (<Type> Catalyst) and jewel (Refined <Type> Catalyst) currencies, but exact catalyst currency increment/quantity and caps beyond item viewer defaults are not in repo data; direct catalyst quality property edit is verified from item data",
 	},
 	{
 		id = "artificer", name = "Artificer's Orb Socket", kind = "special",
 		ruleStatus = "partially_verified",
 		evidenceKeys = { "artificer_rules", "artificer", "special_states" },
-		missingEvidence = "Exact cost beyond one Artificer's Orb and any special base eligibility beyond socketLimit/martial tags are not in repo data; adding one augment socket is verified from game text and repo data",
+		missingEvidence = "Base socketLimit 3 or 4 and item viewer cap 6 are in repo data; special base eligibility beyond socketLimit/martial tags and consumption rules beyond one Artificer's Orb are not; adding one augment socket is verified from game text and repo data",
 	},
 }
 
 local SPECIAL_UNSUPPORTED_ACTIONS = {
 	{
 		id = "corrupt", name = "Vaal Orb / Corruption",
-		evidenceKeys = { "special_states", "currency_existence" },
-		missingEvidence = "The corrupted flag and ModCorrupted pools exist, but ItemsTab:CorruptDisplayItem is explicitly a PoE 1 placeholder; the 1.0 corruption outcome distribution, item-state interactions and consumption rules are not encoded in repo data",
+		evidenceKeys = { "corruption", "special_states", "currency_existence" },
+		missingEvidence = "The corrupted flag, ModCorrupted pools and a PoE 1 placeholder ItemsTab:CorruptDisplayItem exist, and CorruptedModWeights.lua lists whitelist/blacklist resources, but the 1.0 corruption eligibility, material/cost, outcome distribution, item-state interactions and consumption rules are not encoded in repo data",
 	},
 }
 
@@ -2654,6 +2659,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 	end
 	do
 		local reasons = { }
+		local modelReasons = { }
 		if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
 			t_insert(reasons, "only magic and rare items have random affixes")
 		end
@@ -2667,7 +2673,9 @@ local function discoverActions(build, item, inspected, includeChoices)
 			t_insert(reasons, "custom modifier lines are not verified game affixes; affix capacity is uncertain")
 		end
 		if not item.itemLevel then
-			t_insert(reasons, "item level is missing, so affix spawn eligibility and probabilities are unknown")
+			local reason = "item level is missing, so affix spawn eligibility and probabilities are unknown"
+			t_insert(reasons, reason)
+			t_insert(modelReasons, reason)
 		end
 		local sideChoices = { }
 		if openPrefixes > 0 then t_insert(sideChoices, "Prefix") end
@@ -2681,7 +2689,9 @@ local function discoverActions(build, item, inspected, includeChoices)
 				end
 			end
 			if not hasEligible then
-				t_insert(reasons, "no eligible affixes at this item level and base")
+				local reason = "no eligible affixes at this item level and base"
+				t_insert(reasons, reason)
+				t_insert(modelReasons, reason)
 			end
 		end
 		t_insert(actions, {
@@ -2698,6 +2708,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 			ruleVerified = false,
 			eligible = #reasons == 0,
 			reasons = jsonArray(reasons),
+			modelReasons = #modelReasons > 0 and jsonArray(modelReasons) or nil,
 			materials = jsonArray({ { name = "add_affix", quantity = 1 } }),
 			sideChoices = jsonArray(sideChoices),
 			outcomeRules = {
@@ -2724,6 +2735,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 	end
 	do
 		local reasons = { }
+		local modelReasons = { }
 		if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
 			t_insert(reasons, "only magic and rare items can receive random/essence modifiers in this experiment")
 		end
@@ -2737,7 +2749,9 @@ local function discoverActions(build, item, inspected, includeChoices)
 			t_insert(reasons, "custom modifier lines are not verified game affixes; affix capacity is uncertain")
 		end
 		if not item.itemLevel then
-			t_insert(reasons, "item level is missing, so modifier eligibility cannot be checked")
+			local reason = "item level is missing, so modifier eligibility cannot be checked"
+			t_insert(reasons, reason)
+			t_insert(modelReasons, reason)
 		end
 		local essenceChoices = { }
 		local seenEssence = { }
@@ -2796,6 +2810,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 			ruleVerified = false,
 			eligible = #reasons == 0 and #essenceChoices > 0,
 			reasons = jsonArray(reasons),
+			modelReasons = #modelReasons > 0 and jsonArray(modelReasons) or nil,
 			materials = jsonArray({ { name = "essence", quantity = 1, choice = "a matching essence" } }),
 			choices = { essences = jsonArray(essenceChoices) },
 			outcomeRules = {
@@ -2818,6 +2833,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 	end
 	for _, currency in ipairs(CURRENCY_ACTIONS) do
 		local reasons = { }
+		local modelReasons = { }
 		if item.corrupted then t_insert(reasons, "item is corrupted") end
 		if item.mirrored then t_insert(reasons, "item is mirrored") end
 		if item.sanctified then t_insert(reasons, "item is sanctified") end
@@ -2854,7 +2870,11 @@ local function discoverActions(build, item, inspected, includeChoices)
 			for _, affix in ipairs(inspected.item.affixes or { }) do if not affix.fractured then removable = removable + 1 end end
 			if removable == 0 then t_insert(reasons, "item has no removable modifier") end
 		end
-		if not item.itemLevel then t_insert(reasons, "item level is missing, so affix spawn eligibility and probabilities are unknown") end
+		if not item.itemLevel then
+			local reason = "item level is missing, so affix spawn eligibility and probabilities are unknown"
+			t_insert(reasons, reason)
+			t_insert(modelReasons, reason)
+		end
 		t_insert(actions, {
 			id = currency.id,
 			name = currency.name,
@@ -2864,6 +2884,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 			missingEvidence = jsonArray({ currency.missingEvidence }),
 			eligible = #reasons == 0,
 			reasons = jsonArray(reasons),
+			modelReasons = #modelReasons > 0 and jsonArray(modelReasons) or nil,
 			materials = jsonArray({ { name = currency.name, quantity = 1, quantityKnown = true } }),
 			outcomeRules = {
 				verified = true,
@@ -2886,6 +2907,7 @@ local function discoverActions(build, item, inspected, includeChoices)
 	end
 	for _, entry in ipairs(SPECIAL_MODELED_ACTIONS) do
 		local reasons = { }
+		local modelReasons = { }
 		if item.corrupted then t_insert(reasons, "item is corrupted") end
 		if item.mirrored then t_insert(reasons, "item is mirrored") end
 		if item.sanctified then t_insert(reasons, "item is sanctified") end
@@ -2906,7 +2928,11 @@ local function discoverActions(build, item, inspected, includeChoices)
 			if item.rarity ~= "RARE" then t_insert(reasons, "desecration requires a Rare item") end
 			if item.desecrated then t_insert(reasons, "items with Desecrated modifiers cannot be Desecrated again") end
 			if inspected.item.capacityUncertain then t_insert(reasons, "custom modifier lines are not verified game affixes; desecration eligibility is uncertain") end
-			if not item.itemLevel then t_insert(reasons, "item level is missing, so desecrated modifier eligibility is unknown") end
+			if not item.itemLevel then
+				local reason = "item level is missing, so desecrated modifier eligibility is unknown"
+				t_insert(reasons, reason)
+				t_insert(modelReasons, reason)
+			end
 		elseif entry.id == "runeforge" then
 			local crafts = data.runeforgingCrafts and data.runeforgingCrafts[item.baseName]
 			if not crafts or #crafts == 0 then t_insert(reasons, "no runeforging base mapping for this base in src/Data/VerisiumCrafts.lua") end
@@ -2973,8 +2999,9 @@ local function discoverActions(build, item, inspected, includeChoices)
 			missingEvidence = jsonArray({ entry.missingEvidence }),
 			eligible = #reasons == 0,
 			reasons = jsonArray(reasons),
+			modelReasons = #modelReasons > 0 and jsonArray(modelReasons) or nil,
 			choices = #choices > 0 and { variants = jsonArray(choices) } or nil,
-			materials = jsonArray({ { name = entry.name, quantity = 1, quantityKnown = entry.id ~= "runeforge" and entry.id ~= "desecrate" } }),
+			materials = jsonArray(materialsForAction(build, item, { id = entry.id }, { })),
 			outcomeRules = {
 				verified = entry.id ~= "emotion" and entry.id ~= "desecrate" and entry.id ~= "fracture",
 				modeledOdds = entry.id == "emotion" or entry.id == "desecrate" or entry.id == "fracture",
@@ -4276,6 +4303,7 @@ local function computeRuneforge(build, item, spec, options)
 	if item.corrupted then return nil, "item is corrupted" end
 	if item.mirrored then return nil, "item is mirrored" end
 	if item.sanctified then return nil, "item is sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by runeforge simulation" end
 	if item.rarity ~= "UNIQUE" then
 		return nil, "this runeforging model supports unique base variants from src/Data/VerisiumCrafts.lua; non-unique base transformation rules are not verified"
 	end
@@ -4370,10 +4398,17 @@ local function findCatalyst(value)
 	return nil
 end
 
+local function catalystCurrencyName(item, name)
+	local base = name and (name .. " Catalyst") or "Catalyst"
+	local isJewel = item and (item.type == "Jewel" or (item.base and item.base.type == "Jewel"))
+	return isJewel and ("Refined " .. base) or base
+end
+
 local function computeCatalyst(build, item, spec, options)
 	if item.corrupted then return nil, "item is corrupted" end
 	if item.mirrored then return nil, "item is mirrored" end
 	if item.sanctified then return nil, "item is sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by catalyst simulation" end
 	local catalystValue = spec.catalyst or spec.catalystType or options.catalyst or options.catalystType
 	local index, name, descriptor = findCatalyst(catalystValue)
 	if not index then
@@ -4396,9 +4431,10 @@ local function computeCatalyst(build, item, spec, options)
 	copy.catalystQuality = target
 	copy:BuildAndParseRaw()
 	if not copy.base then return nil, "could not parse the catalyst item" end
+	local materialName = catalystCurrencyName(item, name)
 	local assumptions = {
 		"Catalyst type and modifier-tag scaling come from src/Classes/Item.lua (catalystList, catalystTags, getCatalystScalar) and src/Classes/ItemsTab.lua.",
-		"PoE2DB item text confirms catalysts add matching-modifier quality on rings/amulets or jewels and replace other quality types.",
+		("PoE2DB item text confirms catalysts add matching-modifier quality on rings/amulets or jewels and replace other quality types; src/Data/CurrencyNames.lua names this material %s."):format(materialName),
 		"The exact per-currency quality increment/quantity and caps beyond the item viewer default are not in repo data; simulation sets the requested catalyst quality directly.",
 	}
 	local outcome = outcomeFor(copy, 1, nil, assumptions, {
@@ -4422,7 +4458,7 @@ local function computeCatalyst(build, item, spec, options)
 		warnings = jsonArray({ "Catalyst effect is from item data; exact currency increment/quantity is not modeled, so quality is set directly." }),
 		unsupported = jsonArray({ }),
 		assumptions = jsonArray(assumptions),
-		materials = jsonArray({ { name = name .. " Catalyst", quantity = nil, quantityKnown = false, note = "exact catalyst quantity/cap rules are not in repo data" } }),
+		materials = jsonArray({ { name = materialName, quantity = nil, quantityKnown = false, note = "exact catalyst quantity/cap rules are not in repo data" } }),
 	}
 end
 
@@ -4430,6 +4466,7 @@ local function computeArtificer(build, item, spec, options)
 	if item.corrupted then return nil, "item is corrupted" end
 	if item.mirrored then return nil, "item is mirrored" end
 	if item.sanctified then return nil, "item is sanctified" end
+	if item.crafted then return nil, "crafted item editor items are not supported by artificer simulation" end
 	local base = item.base
 	if not base then return nil, "item base is missing" end
 	local tags = base.tags or { }
@@ -4497,6 +4534,7 @@ local function simulateItem(build, item, spec, options, maxOutcomes)
 		end
 		if item.corrupted then return unsupportedSimulation(id, "item is corrupted") end
 		if item.mirrored then return unsupportedSimulation(id, "item is mirrored") end
+		if item.sanctified then return unsupportedSimulation(id, "item is sanctified") end
 		if item.type == "Charm" then return unsupportedSimulation(id, "charms cannot be modified by quality currency") end
 		local current = tonumber(item.quality) or 0
 		local target = tonumber(spec.quality or spec.targetQuality or options.quality or options.targetQuality) or maxQuality
@@ -4931,7 +4969,7 @@ materialsForAction = function(build, item, spec, options)
 	elseif id == "catalyst" then
 		local catalystValue = spec.catalyst or spec.catalystType or options.catalyst or options.catalystType
 		local _, name = findCatalyst(catalystValue)
-		return { { name = name and (name .. " Catalyst") or "Catalyst", quantity = nil, quantityKnown = false } }
+		return { { name = catalystCurrencyName(item, name), quantity = nil, quantityKnown = false } }
 	elseif id == "artificer" then
 		return { { name = "Artificer's Orb", quantity = 1, quantityKnown = true } }
 	elseif id == "runeforge" then
@@ -7309,13 +7347,9 @@ local function canonicalCraftActionId(id)
 end
 
 local function quoteItemFromRequest(build, request)
-	local item, why = itemFromRequest(build, request)
-	if item then
-		return item
-	end
 	local selector = request.base or request.baseName or request.baseType
 	if selector == nil then
-		return nil, why
+		return itemFromRequest(build, request)
 	end
 	local baseName, rarity, itemLevel, quality
 	if type(selector) == "table" then
@@ -7463,6 +7497,29 @@ local function quoteStepCost(build, item, spec, options, ctx)
 	return cost, materials, pricedMaterials, nil
 end
 
+local function quoteSimulationModelLimited(simulation)
+	local simReasons = simulation.unsupported or { }
+	if #simReasons == 0 then
+		return false
+	end
+	for _, reason in ipairs(simReasons) do
+		if type(reason) ~= "string" then return false end
+		local limited = reason:find("item level is missing", 1, true) ~= nil
+			or reason:find("probabilities are unknown", 1, true) ~= nil
+			or reason:find("side-selection probability is not modeled", 1, true) ~= nil
+			or reason:find("eligible affix weights sum to zero", 1, true) ~= nil
+			or reason:find("no modeled chaos outcomes", 1, true) ~= nil
+			or reason:find("no modeled desecration outcomes", 1, true) ~= nil
+			or reason:find("could not apply any eligible affix outcome", 1, true) ~= nil
+			or (reason:find("no eligible", 1, true) ~= nil
+				and (reason:find("affix", 1, true) ~= nil or reason:find("Desecrated modifier", 1, true) ~= nil))
+		if not limited then
+			return false
+		end
+	end
+	return true
+end
+
 local function quoteValidateStep(build, item, spec, options)
 	local canonical = canonicalCraftActionId(spec.id)
 	local inspected = inspectItem(item)
@@ -7521,31 +7578,37 @@ local function quoteValidateStep(build, item, spec, options)
 			for _, reason in ipairs(missingEvidence) do
 				if type(reason) == "string" then addReason(reason) end
 			end
-		elseif action.eligible == false then
-			for _, reason in ipairs(action.reasons or { }) do addReason(reason) end
-			if #reasons == 0 then
-				addReason(("action '%s' is not eligible on this item"):format(tostring(action.id)))
-			end
 		else
-			simulation = simulateItem(build, item, spec, options, 1)
-			if simulation.method == "unsupported" then
-				local simReasons = simulation.unsupported or { }
-				if #simReasons > 0 then
-					for _, reason in ipairs(simReasons) do addReason(reason) end
-				else
-					addReason(("action '%s' is not supported on this item"):format(tostring(action.id)))
-				end
+			local modelReasonSet = { }
+			for _, reason in ipairs(action.modelReasons or { }) do modelReasonSet[reason] = true end
+			local ruleReasons = { }
+			for _, reason in ipairs(action.reasons or { }) do
+				if not modelReasonSet[reason] then t_insert(ruleReasons, reason) end
+			end
+			if #ruleReasons > 0 then
+				for _, reason in ipairs(ruleReasons) do addReason(reason) end
 			else
-				public.legal = true
-				public.supported = true
-				public.ruleStatus = action.ruleStatus or public.ruleStatus
-				public.ruleVerified = action.ruleVerified
-				public.hypothetical = action.hypothetical
-				public.deterministic = simulation.deterministic and true or false
-				if simulation.outcomes and #simulation.outcomes >= 1 and simulation.outcomes[1]._item then
-					nextItem = simulation.outcomes[1]._item
-					public.stateAdvanced = true
-					public.stateBasis = public.deterministic and "deterministic_result" or "first_simulated_outcome"
+				simulation = simulateItem(build, item, spec, options, 1)
+				if simulation.method == "unsupported" and not quoteSimulationModelLimited(simulation) then
+					local simReasons = simulation.unsupported or { }
+					if #simReasons > 0 then
+						for _, reason in ipairs(simReasons) do addReason(reason) end
+					else
+						addReason(("action '%s' is not supported on this item"):format(tostring(action.id)))
+					end
+				else
+					public.legal = true
+					public.supported = true
+					public.ruleStatus = action.ruleStatus or public.ruleStatus
+					public.ruleVerified = action.ruleVerified
+					public.hypothetical = action.hypothetical
+					public.deterministic = simulation.deterministic and true or false
+					if simulation.method ~= "unsupported" and simulation.outcomes
+						and #simulation.outcomes >= 1 and simulation.outcomes[1]._item then
+						nextItem = simulation.outcomes[1]._item
+						public.stateAdvanced = true
+						public.stateBasis = public.deterministic and "deterministic_result" or "first_simulated_outcome"
+					end
 				end
 			end
 		end

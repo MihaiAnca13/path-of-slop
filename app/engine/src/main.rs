@@ -26,8 +26,8 @@ pob-engine: Path of Building's node power, calculated on every CPU core
   pob-engine mem <build.xml> [options]      print each engine's memory as the system counts it, next to its Lua heap
   pob-engine ask <build.xml> <json>...      send Lua engine requests to one engine and print its answers,
                                             for example '{\"cmd\":\"tree.state\"}' (see src/Ext/Engine/Engine.lua)
-  pob-engine tool [options] <name> [<json>] call a Rust-owned assistant tool (market, workspace, comparisons...)
-                                            args are one JSON object, for example:
+  pob-engine tool [options] <name> [<json>] call a Rust-owned assistant tool (market, workspace, comparisons,
+                                            snapshot engine tools...). args are one JSON object, for example:
                                             tool get_market_prices '{\"pasted\":\"...\",\"rates\":[...]}'
                                             tool list_experiments '{\"limit\":5}'
                                             tool present_comparison '{\"experiments\":[\"exp_...\"],\"metrics\":[\"Life\"]}'
@@ -35,7 +35,8 @@ pob-engine: Path of Building's node power, calculated on every CPU core
                                             Needs the Path of Slop app running: pass --url or set
                                             PATH_OF_SLOP_ASSISTANT_URL (http://127.0.0.1:<port>)
   pob-engine tool --list [--json]           list assistant tools (with schemas when --json)
-  pob-engine tool --offline <name> [<json>] run supported workspace/market tools without the app server
+  pob-engine tool --offline <name> [<json>] run supported workspace, market, comparison and snapshot
+                                            engine tools directly against the workspace file/PoB checkout
   pob-engine tool --offline --list [--json] list offline-supported tools
 
 Options:
@@ -47,7 +48,8 @@ Options:
   --max-depth <n>    only nodes at most n points away from your tree
   --json             power, gems, tool: print everything as JSON instead of a table
   --url <url>        tool: assistant server URL (default: PATH_OF_SLOP_ASSISTANT_URL)
-  --offline          tool: run workspace/market tools directly without the assistant server
+  --offline          tool: run supported workspace/market/comparison and snapshot engine tools directly
+                     without the assistant server (PoB engine is started only when needed)
   --list             tool: list the assistant's tools and exit
   --group <n|new>    gems: the skill group, counted from 1, or 'new' for a new group (default: the main one)
   --slot <n>         gems: the socket in the group, counted from 1; one past its last gem is a new socket

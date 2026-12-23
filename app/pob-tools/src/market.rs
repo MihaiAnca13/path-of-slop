@@ -7,10 +7,12 @@ use crate::MarketHost;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
+use std::io::Write;
 use std::ops::Deref;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_TRADE_API: &str = "https://www.pathofexile.com/api/trade2";
 const TRADE_SITE: &str = "https://www.pathofexile.com/trade2/search";
@@ -563,6 +565,82 @@ fn update_saved_login_xml(xml: &str, access: &str, refresh: Option<&str>, expiry
     replace_xml_attribute(&updated, "tokenExpiry", &expiry.to_string())
 }
 
+static SETTINGS_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn replace_file_with(
+    path: &Path,
+    contents: &str,
+    rename: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| format!("can't save {}: the file has no parent folder", path.display()))?;
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("Settings.xml");
+    let counter = SETTINGS_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temporary = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), counter));
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        if let Ok(metadata) = std::fs::metadata(path) {
+            std::fs::set_permissions(&temporary, metadata.permissions())?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!("can't write saved Path of Exile settings {}: {error}", path.display()));
+    }
+    let result = match rename(&temporary, path) {
+        Ok(()) => Ok(()),
+        Err(first_error) => {
+            if !path.exists() {
+                Err(format!("can't save Path of Exile settings {}: {first_error}", path.display()))
+            } else {
+                let backup = parent.join(format!(".{name}.{}.{}.bak", std::process::id(), counter));
+                match rename(path, &backup) {
+                    Err(error) => Err(format!(
+                        "can't save Path of Exile settings {}: {first_error}; can't move the existing file aside: {error}",
+                        path.display()
+                    )),
+                    Ok(()) => match rename(&temporary, path) {
+                        Ok(()) => {
+                            let _ = std::fs::remove_file(&backup);
+                            Ok(())
+                        }
+                        Err(second_error) => match rename(&backup, path) {
+                            Ok(()) => Err(format!(
+                                "can't save Path of Exile settings {}: {second_error}; the existing file was kept",
+                                path.display()
+                            )),
+                            Err(restore_error) => Err(format!(
+                                "can't save Path of Exile settings {}: {second_error}; restoring the existing file failed: {restore_error}",
+                                path.display()
+                            )),
+                        },
+                    },
+                }
+            }
+        }
+    };
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn replace_file_safely(path: &Path, contents: &str) -> Result<(), String> {
+    replace_file_with(path, contents, &mut |from, to| std::fs::rename(from, to))
+}
+
+fn persist_saved_login(file: &Path, access: &str, refresh: Option<&str>, expiry: u64) -> Result<(), String> {
+    let xml = std::fs::read_to_string(file)
+        .map_err(|error| format!("can't read Path of Exile settings {}: {error}", file.display()))?;
+    let updated = update_saved_login_xml(&xml, access, refresh, expiry);
+    replace_file_safely(file, &updated)
+}
+
 fn poe_settings_file(shared: &dyn MarketHost) -> Option<PathBuf> {
     let documents = shared.documents_dir();
     let installed = documents.map(|dir| dir.join("Path of Building (PoE2)").join("Settings.xml"));
@@ -831,18 +909,45 @@ struct HostRateState {
     last_rate: Option<Value>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PendingReservation {
+    id: u64,
+    acquired_at: u64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct RateCoordinator {
     hosts: HashMap<String, HostRateState>,
+    pending: HashMap<String, Vec<PendingReservation>>,
+    #[serde(skip)]
+    local_pending: HashMap<String, Vec<PendingReservation>>,
+    #[serde(skip)]
+    dirty: bool,
 }
 
 #[derive(Clone, Debug)]
 struct RateReservation {
     key: String,
+    id: u64,
 }
 
 static RATE_COORDINATOR: OnceLock<Mutex<RateCoordinator>> = OnceLock::new();
+
+const RATE_STATE_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+const RATE_STATE_LOCK_POLL: Duration = Duration::from_millis(5);
+/// In-flight request reservations older than this are treated as abandoned (for example after a crash).
+const RATE_RESERVATION_TTL_SECS: u64 = 300;
+
+struct RateStateLock {
+    file: std::fs::File,
+}
+
+impl Drop for RateStateLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
 
 fn rate_state_path() -> Option<PathBuf> {
     if let Ok(value) = std::env::var("PATH_OF_SLOP_MARKET_RATE_STATE") {
@@ -861,26 +966,96 @@ fn rate_state_path() -> Option<PathBuf> {
     }
 }
 
+fn rate_lock_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "market-rate-limits.json".to_string());
+    let lock_name = format!(".{name}.lock");
+    match path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        Some(parent) => parent.join(lock_name),
+        None => PathBuf::from(lock_name),
+    }
+}
+
+/// OS advisory locks are released by the kernel when a process exits, so a crashed holder never leaves a
+/// stale lock behind. The sidecar lock file itself is kept in place to avoid unlinking a lock another
+/// process is waiting on.
+fn lock_rate_state(path: &Path) -> Option<RateStateLock> {
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .open(rate_lock_path(path))
+        .ok()?;
+    let deadline = Instant::now() + RATE_STATE_LOCK_TIMEOUT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(RateStateLock { file }),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(RATE_STATE_LOCK_POLL);
+            }
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
+}
+
 fn load_rate_state_from(path: &std::path::Path) -> Option<RateCoordinator> {
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<RateCoordinator>(&text).ok()
 }
 
-fn save_rate_state_to(path: &std::path::Path, coordinator: &RateCoordinator) {
-    let Ok(text) = serde_json::to_string(coordinator) else { return; };
-    if let Some(parent) = path.parent() {
+fn save_rate_state_to(path: &std::path::Path, coordinator: &RateCoordinator) -> bool {
+    let Ok(text) = serde_json::to_string(coordinator) else {
+        return false;
+    };
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         let _ = std::fs::create_dir_all(parent);
     }
-    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-    if std::fs::write(&temp, text).is_ok() {
-        let _ = std::fs::rename(&temp, path);
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "market-rate-limits.json".to_string());
+    let temp = parent.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        SETTINGS_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return false;
     }
+    if std::fs::rename(&temp, path).is_err() {
+        let _ = std::fs::remove_file(&temp);
+        return false;
+    }
+    true
 }
 
-fn persist_rate_coordinator(coordinator: &RateCoordinator) {
-    if let Some(path) = rate_state_path() {
-        save_rate_state_to(&path, coordinator);
-    }
+fn next_reservation_id() -> u64 {
+    static NEXT_RESERVATION_ID: AtomicU64 = AtomicU64::new(0);
+    let counter = NEXT_RESERVATION_ID.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0);
+    nanos.rotate_left(17) ^ ((std::process::id() as u64) << 32) ^ counter
 }
 
 fn rate_coordinator() -> &'static Mutex<RateCoordinator> {
@@ -902,47 +1077,149 @@ fn rate_limit_host_key(url: &str) -> String {
 }
 
 impl RateCoordinator {
-    fn merge_disk(&mut self) {
-        let Some(path) = rate_state_path() else { return; };
-        let Some(disk) = load_rate_state_from(&path) else { return; };
-        for (key, incoming) in disk.hosts {
-            match self.hosts.get_mut(&key) {
+    fn prune_pending(&mut self, now: u64) {
+        fn retain_fresh(map: &mut HashMap<String, Vec<PendingReservation>>, now: u64) {
+            for entries in map.values_mut() {
+                entries.retain(|entry| now.saturating_sub(entry.acquired_at) <= RATE_RESERVATION_TTL_SECS);
+            }
+            map.retain(|_, entries| !entries.is_empty());
+        }
+        retain_fresh(&mut self.pending, now);
+        retain_fresh(&mut self.local_pending, now);
+    }
+
+    fn union_local_pending(&mut self) {
+        for (key, entries) in &self.local_pending {
+            let target = self.pending.entry(key.clone()).or_default();
+            for entry in entries {
+                if !target.iter().any(|existing| existing.id == entry.id) {
+                    target.push(entry.clone());
+                }
+            }
+        }
+    }
+
+    fn sync_pending_counts(&mut self) {
+        let counts: HashMap<String, u64> = self
+            .pending
+            .iter()
+            .map(|(key, entries)| (key.clone(), entries.len() as u64))
+            .collect();
+        for (key, host) in &mut self.hosts {
+            host.pending = counts.get(key).copied().unwrap_or(0);
+        }
+    }
+
+    fn remove_reservation(&mut self, reservation: &RateReservation) {
+        fn remove_from(map: &mut HashMap<String, Vec<PendingReservation>>, key: &str, id: u64) {
+            if let Some(entries) = map.get_mut(key) {
+                entries.retain(|entry| entry.id != id);
+            }
+            if map.get(key).map(|entries| entries.is_empty()).unwrap_or(false) {
+                map.remove(key);
+            }
+        }
+        remove_from(&mut self.pending, &reservation.key, reservation.id);
+        remove_from(&mut self.local_pending, &reservation.key, reservation.id);
+    }
+
+    fn merge_hosts_from(&mut self, disk: &RateCoordinator) {
+        for (key, incoming) in &disk.hosts {
+            match self.hosts.get_mut(key) {
                 None => {
-                    self.hosts.insert(key, incoming);
+                    self.hosts.insert(key.clone(), incoming.clone());
                 }
                 Some(current) => {
-                    if incoming.retry_at.unwrap_or(0) > current.retry_at.unwrap_or(0) {
+                    if current.policy.is_none() {
+                        current.policy = incoming.policy.clone();
+                    }
+                    let current_retry = current.retry_at.unwrap_or(0);
+                    let incoming_retry = incoming.retry_at.unwrap_or(0);
+                    if incoming_retry > current_retry
+                        || (incoming_retry == current_retry && current.last_rate.is_none())
+                    {
+                        if incoming.last_rate.is_some() {
+                            current.last_rate = incoming.last_rate.clone();
+                        }
+                    }
+                    if incoming_retry > current_retry {
                         current.retry_at = incoming.retry_at;
                     }
-                    if current.last_rate.is_none() && incoming.last_rate.is_some() {
-                        current.last_rate = incoming.last_rate;
-                    }
-                    if current.policy.is_none() {
-                        current.policy = incoming.policy;
-                    }
-                    for bucket in incoming.buckets {
+                    for bucket in &incoming.buckets {
                         if let Some(existing) = current
                             .buckets
                             .iter_mut()
                             .find(|entry| entry.rule.eq_ignore_ascii_case(&bucket.rule) && entry.window == bucket.window)
                         {
-                            existing.limit = bucket.limit.or(existing.limit);
-                            existing.used = existing.used.max(bucket.used);
-                            existing.remaining = match (existing.remaining, bucket.remaining) {
-                                (Some(a), Some(b)) => Some(a.min(b)),
-                                (Some(a), None) => Some(a),
-                                (None, Some(b)) => Some(b),
-                                (None, None) => None,
-                            };
-                            existing.reset_at = existing.reset_at.max(bucket.reset_at);
-                            existing.penalty_timeout = existing.penalty_timeout.max(bucket.penalty_timeout);
+                            let limit = existing.limit.or(bucket.limit);
+                            let penalty = existing.penalty_timeout.max(bucket.penalty_timeout);
+                            if bucket.reset_at > existing.reset_at {
+                                *existing = bucket.clone();
+                                existing.limit = limit;
+                                existing.penalty_timeout = penalty;
+                            } else if bucket.reset_at == existing.reset_at {
+                                existing.limit = limit;
+                                existing.used = existing.used.max(bucket.used);
+                                existing.remaining = match (existing.remaining, bucket.remaining) {
+                                    (Some(a), Some(b)) => Some(a.min(b)),
+                                    (Some(a), None) => Some(a),
+                                    (None, Some(b)) => Some(b),
+                                    (None, None) => None,
+                                };
+                                existing.penalty_timeout = penalty;
+                            } else {
+                                existing.limit = limit;
+                                existing.penalty_timeout = penalty;
+                            }
                         } else {
-                            current.buckets.push(bucket);
+                            current.buckets.push(bucket.clone());
                         }
                     }
                 }
             }
         }
+    }
+
+    fn sync_from_disk(&mut self, path: &Path, now: u64) {
+        if let Some(mut disk) = load_rate_state_from(path) {
+            disk.prune_pending(now);
+            if self.dirty {
+                self.merge_hosts_from(&disk);
+            } else {
+                self.hosts = disk.hosts;
+            }
+            self.pending = disk.pending;
+            self.prune_pending(now);
+            self.union_local_pending();
+        } else {
+            self.prune_pending(now);
+            self.union_local_pending();
+        }
+    }
+
+    fn with_shared_state<T>(
+        &mut self,
+        path: Option<&Path>,
+        now: u64,
+        op: impl FnOnce(&mut Self, u64) -> T,
+    ) -> T {
+        let Some(path) = path else {
+            self.prune_pending(now);
+            self.union_local_pending();
+            let result = op(self, now);
+            self.prune_pending(now);
+            self.union_local_pending();
+            self.sync_pending_counts();
+            return result;
+        };
+        let _lock = lock_rate_state(path);
+        self.sync_from_disk(path, now);
+        let result = op(self, now);
+        self.prune_pending(now);
+        self.union_local_pending();
+        self.sync_pending_counts();
+        self.dirty = !save_rate_state_to(path, self);
+        result
     }
 
     fn snapshot(host: &HostRateState, now: u64) -> Value {
@@ -1012,8 +1289,16 @@ impl RateCoordinator {
     }
 
     fn acquire(&mut self, key: &str) -> Result<RateReservation, MarketError> {
-        self.merge_disk();
-        let now = now_secs();
+        let path = rate_state_path();
+        self.acquire_at(key, path.as_deref())
+    }
+
+    fn acquire_at(&mut self, key: &str, path: Option<&Path>) -> Result<RateReservation, MarketError> {
+        self.with_shared_state(path, now_secs(), |coordinator, now| coordinator.acquire_local(key, now))
+    }
+
+    fn acquire_local(&mut self, key: &str, now: u64) -> Result<RateReservation, MarketError> {
+        let pending = self.pending.get(key).map(|entries| entries.len() as u64).unwrap_or(0);
         let host = self.hosts.entry(key.to_string()).or_default();
         Self::prune(host, now);
         if let Some(retry_at) = host.retry_at.filter(|retry_at| *retry_at > now) {
@@ -1032,7 +1317,7 @@ impl RateCoordinator {
                 continue;
             };
             let effective_remaining = if bucket.reset_at > 0 && now >= bucket.reset_at { limit } else { remaining };
-            if effective_remaining.saturating_sub(host.pending) == 0 {
+            if effective_remaining.saturating_sub(pending) == 0 {
                 let reset_at = if bucket.reset_at > now {
                     bucket.reset_at
                 } else {
@@ -1057,20 +1342,53 @@ impl RateCoordinator {
                 return Err(error);
             }
         }
-        host.pending += 1;
-        Ok(RateReservation { key: key.to_string() })
+        let reservation = RateReservation {
+            key: key.to_string(),
+            id: next_reservation_id(),
+        };
+        let entry = PendingReservation {
+            id: reservation.id,
+            acquired_at: now,
+        };
+        self.pending.entry(key.to_string()).or_default().push(entry.clone());
+        self.local_pending.entry(key.to_string()).or_default().push(entry);
+        Ok(reservation)
     }
 
     fn release(&mut self, reservation: RateReservation) {
-        if let Some(host) = self.hosts.get_mut(&reservation.key) {
-            host.pending = host.pending.saturating_sub(1);
-        }
+        let path = rate_state_path();
+        self.release_at(reservation, path.as_deref());
     }
 
-    fn record(&mut self, key: &str, _reservation: RateReservation, headers: &HashMap<String, String>, status: u16, now: u64) {
+    fn release_at(&mut self, reservation: RateReservation, path: Option<&Path>) {
+        self.with_shared_state(path, now_secs(), |coordinator, _now| {
+            coordinator.remove_reservation(&reservation);
+        });
+    }
+
+    fn record(&mut self, key: &str, reservation: RateReservation, headers: &HashMap<String, String>, status: u16, now: u64) {
+        let path = rate_state_path();
+        self.record_at(key, reservation, headers, status, now, path.as_deref());
+    }
+
+    fn record_at(
+        &mut self,
+        key: &str,
+        reservation: RateReservation,
+        headers: &HashMap<String, String>,
+        status: u16,
+        now: u64,
+        path: Option<&Path>,
+    ) {
+        self.with_shared_state(path, now, |coordinator, _now| {
+            coordinator.record_local(key, reservation, headers, status, now);
+        });
+    }
+
+    fn record_local(&mut self, key: &str, reservation: RateReservation, headers: &HashMap<String, String>, status: u16, now: u64) {
+        self.remove_reservation(&reservation);
         let parsed = parse_rate_limits(headers);
         let host = self.hosts.entry(key.to_string()).or_default();
-        host.pending = host.pending.saturating_sub(1);
         Self::prune(host, now);
         if let Some(parsed) = &parsed {
             if let Some(policy) = parsed.get("policy").and_then(Value::as_str) {
@@ -1159,7 +1477,6 @@ impl RateCoordinator {
                 }));
             }
         }
-        persist_rate_coordinator(self);
     }
 }
 
@@ -1167,6 +1484,9 @@ impl RateCoordinator {
 fn reset_rate_limit_state() {
     let mut coordinator = rate_coordinator().lock().unwrap_or_else(|error| error.into_inner());
     coordinator.hosts.clear();
+    coordinator.pending.clear();
+    coordinator.local_pending.clear();
+    coordinator.dirty = false;
     if let Some(path) = rate_state_path() {
         let _ = std::fs::remove_file(path);
     }
@@ -1243,6 +1563,14 @@ impl LiveHttp {
         let rotated = parsed["refresh_token"].as_str().filter(|token| !token.is_empty()).map(str::to_string);
         let expires = parsed["expires_in"].as_u64().unwrap_or(3600);
         let expiry = now_secs().saturating_add(expires);
+        if let Some(file) = self.auth.saved_poe_file.clone() {
+            persist_saved_login(&file, &access, rotated.as_deref(), expiry).map_err(|error| {
+                MarketError::auth(format!(
+                    "couldn't save the refreshed Path of Exile login; use the Log in button or supply pasted/cached prices: {}",
+                    self.auth.redact(&error)
+                ))
+            })?;
+        }
         if access.len() >= 3 {
             self.auth.secrets.push(access.clone());
         }
@@ -1262,12 +1590,6 @@ impl LiveHttp {
             summary.insert("savedLoginRefreshAvailable".to_string(), json!(self.auth.saved_poe_refresh.is_some()));
             summary.insert("savedLoginRefreshed".to_string(), json!(true));
             summary.insert("savedLoginExpiresAt".to_string(), json!(expiry));
-        }
-        if let Some(file) = self.auth.saved_poe_file.clone() {
-            if let Ok(xml) = std::fs::read_to_string(&file) {
-                let updated = update_saved_login_xml(&xml, &access, rotated.as_deref(), expiry);
-                let _ = std::fs::write(&file, updated);
-            }
         }
         Ok(())
     }
@@ -1349,17 +1671,28 @@ impl HttpTransport for LiveHttp {
             && self.auth.use_saved_poe
             && self.auth.saved_poe_refresh.is_some()
         {
-            self.refresh_saved_login().map_err(|error| {
-                error
+            if let Err(error) = self.refresh_saved_login() {
+                rate_coordinator()
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .release(reservation);
+                return Err(error
                     .with_url(url)
                     .with_auth(Some(self.auth.summary.clone()))
-                    .with_provider("pathofexile")
-            })?;
-            request_headers = self.auth.headers_for_url(url).map_err(|error| {
-                error
-                    .with_url(url)
-                    .with_auth(Some(self.auth.summary.clone()))
-            })?;
+                    .with_provider("pathofexile"));
+            }
+            request_headers = match self.auth.headers_for_url(url) {
+                Ok(headers) => headers,
+                Err(error) => {
+                    rate_coordinator()
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .release(reservation);
+                    return Err(error
+                        .with_url(url)
+                        .with_auth(Some(self.auth.summary.clone())));
+                }
+            };
             response = match self.send_once(method, url, body, &request_headers) {
                 Ok(response) => response,
                 Err(error) => {
@@ -4989,6 +5322,20 @@ mod tests {
             .collect()
     }
 
+    fn temp_rate_state_path(label: &str) -> PathBuf {
+        static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+        std::env::temp_dir().join(format!(
+            "path-of-slop-{label}-{}-{}.json",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn cleanup_rate_state(path: &Path) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(rate_lock_path(path));
+    }
+
     #[test]
     fn rate_limit_headers_are_structured() {
         let parsed = parse_rate_limits(&headers(&[
@@ -6540,6 +6887,197 @@ mod tests {
         assert_eq!(parsed.token, "new-access");
         assert_eq!(parsed.refresh_token.as_deref(), Some("new-refresh"));
         assert!(!parsed.expired);
+    }
+
+    #[test]
+    fn shared_rate_state_coordinates_live_reservations_and_retry_state() {
+        let path = temp_rate_state_path("shared-rate-state");
+        let now = now_secs();
+        let host_key = "https://www.pathofexile.com:443";
+        let mut seed = RateCoordinator::default();
+        seed.hosts.insert(
+            host_key.to_string(),
+            HostRateState {
+                policy: Some("trade-search".to_string()),
+                buckets: vec![CoordBucket {
+                    rule: "ip".to_string(),
+                    window: 60,
+                    limit: Some(2),
+                    used: 0,
+                    remaining: Some(2),
+                    reset_at: now.saturating_add(60),
+                    penalty_timeout: 60,
+                }],
+                retry_at: None,
+                pending: 0,
+                last_rate: Some(json!({ "policy": "trade-search" })),
+            },
+        );
+        assert!(save_rate_state_to(&path, &seed));
+
+        let mut first = RateCoordinator::default();
+        let mut second = RateCoordinator::default();
+        let one = first
+            .acquire_at(host_key, Some(&path))
+            .expect("first coordinator reserves a slot");
+        let two = second
+            .acquire_at(host_key, Some(&path))
+            .expect("second coordinator sees the first reservation and takes the remaining slot");
+        let blocked = first
+            .acquire_at(host_key, Some(&path))
+            .expect_err("third in-flight request is blocked across coordinators");
+        let detail = blocked.to_value();
+        assert_eq!(detail["kind"], "rate_limited");
+        assert_eq!(detail["status"], 429);
+        assert_eq!(detail["blockedBeforeSend"], true);
+        assert_eq!(
+            load_rate_state_from(&path).unwrap().pending.get(host_key).map(Vec::len),
+            Some(2)
+        );
+
+        first.release_at(one, Some(&path));
+        let three = first
+            .acquire_at(host_key, Some(&path))
+            .expect("releasing one reservation frees the slot in the shared file");
+        first.release_at(three, Some(&path));
+
+        let response_headers = headers(&[
+            ("x-rate-limit-policy", "trade-search-request-limit"),
+            ("x-rate-limit-rules", "Ip"),
+            ("x-rate-limit-ip", "2:60:60"),
+            ("x-rate-limit-ip-state", "2:60:60"),
+            ("retry-after", "30"),
+        ]);
+        let recorded_now = now_secs();
+        second.record_at(host_key, two, &response_headers, 429, recorded_now, Some(&path));
+
+        let disk = load_rate_state_from(&path).expect("shared state saved");
+        let host = disk.hosts.get(host_key).expect("host state kept");
+        assert_eq!(host.policy.as_deref(), Some("trade-search-request-limit"));
+        assert!(host.retry_at.unwrap_or(0) > recorded_now);
+        let bucket = host
+            .buckets
+            .iter()
+            .find(|bucket| bucket.rule == "ip" && bucket.window == 60)
+            .expect("penalty bucket kept");
+        assert_eq!(bucket.remaining, Some(0));
+        assert_eq!(bucket.penalty_timeout, 60);
+        assert_eq!(disk.pending.get(host_key).map(Vec::len).unwrap_or(0), 0);
+
+        let mut fresh = RateCoordinator::default();
+        let error = fresh
+            .acquire_at(host_key, Some(&path))
+            .expect_err("fresh coordinator observes the shared retry window");
+        let detail = error.to_value();
+        assert_eq!(detail["kind"], "rate_limited");
+        assert_eq!(detail["status"], 429);
+        assert_eq!(detail["blockedBeforeSend"], true);
+        assert_eq!(detail["retryAt"], json!(host.retry_at));
+        assert_eq!(detail["rateLimit"]["policy"], "trade-search-request-limit");
+        assert_eq!(detail["rateLimit"]["rules"]["ip"]["exhausted"], true);
+        cleanup_rate_state(&path);
+    }
+
+    #[test]
+    fn shared_rate_state_serializes_concurrent_coordinators_and_prunes_abandoned_reservations() {
+        let path = temp_rate_state_path("concurrent-rate-state");
+        let now = now_secs();
+        let host_key = "https://poe.ninja:443";
+        let mut seed = RateCoordinator::default();
+        seed.hosts.insert(
+            host_key.to_string(),
+            HostRateState {
+                policy: None,
+                buckets: vec![CoordBucket {
+                    rule: "ip".to_string(),
+                    window: 60,
+                    limit: Some(1),
+                    used: 0,
+                    remaining: Some(1),
+                    reset_at: now.saturating_add(60),
+                    penalty_timeout: 0,
+                }],
+                retry_at: None,
+                pending: 0,
+                last_rate: None,
+            },
+        );
+        assert!(save_rate_state_to(&path, &seed));
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let mut handles = Vec::new();
+        for _ in 0..2 {
+            let path = path.clone();
+            let barrier = barrier.clone();
+            handles.push(std::thread::spawn(move || {
+                let mut coordinator = RateCoordinator::default();
+                barrier.wait();
+                coordinator.acquire_at(host_key, Some(&path))
+            }));
+        }
+        let results: Vec<Result<RateReservation, MarketError>> = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(results.iter().filter(|result| result.is_err()).count(), 1);
+        assert_eq!(
+            load_rate_state_from(&path).unwrap().pending.get(host_key).map(Vec::len),
+            Some(1)
+        );
+        cleanup_rate_state(&path);
+
+        let stale_path = temp_rate_state_path("stale-rate-state");
+        let stale_now = now_secs();
+        let mut stale = seed;
+        stale.pending.insert(
+            host_key.to_string(),
+            vec![PendingReservation {
+                id: 7,
+                acquired_at: stale_now.saturating_sub(RATE_RESERVATION_TTL_SECS + 1),
+            }],
+        );
+        assert!(save_rate_state_to(&stale_path, &stale));
+        let mut recovered = RateCoordinator::default();
+        let reservation = recovered
+            .acquire_at(host_key, Some(&stale_path))
+            .expect("abandoned reservation is pruned instead of blocking forever");
+        let saved = load_rate_state_from(&stale_path).unwrap();
+        let pending = saved.pending.get(host_key).expect("new reservation persisted");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, reservation.id);
+        cleanup_rate_state(&stale_path);
+    }
+
+    #[test]
+    fn saved_login_persistence_replaces_safely_and_surfaces_failures() {
+        let dir = std::env::temp_dir().join(format!("path-of-slop-saved-login-{}", std::process::id()));
+        let settings_dir = dir.join("Path of Building (PoE2)");
+        std::fs::create_dir_all(&settings_dir).unwrap();
+        let settings = settings_dir.join("Settings.xml");
+        std::fs::write(
+            &settings,
+            r#"<PathOfBuilding2><Accounts lastToken="old" lastRefreshToken="old-refresh" tokenExpiry="100" /></PathOfBuilding2>"#,
+        )
+        .unwrap();
+        persist_saved_login(&settings, "new-access", Some("new-refresh"), 9999).unwrap();
+        let saved = std::fs::read_to_string(&settings).unwrap();
+        assert!(saved.contains("lastToken=\"new-access\""));
+        assert!(saved.contains("lastRefreshToken=\"new-refresh\""));
+        assert!(saved.contains("tokenExpiry=\"9999\""));
+
+        let before = std::fs::read_to_string(&settings).unwrap();
+        let error = replace_file_with(&settings, "damaged", &mut |_, _| {
+            Err(std::io::Error::new(std::io::ErrorKind::Other, "disk full"))
+        })
+        .unwrap_err();
+        assert!(error.contains("disk full") || error.contains("can't save"));
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+
+        let missing = settings_dir.join("Missing.xml");
+        let error = persist_saved_login(&missing, "access", None, 1).unwrap_err();
+        assert!(error.contains("can't read"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

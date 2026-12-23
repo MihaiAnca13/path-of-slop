@@ -1162,6 +1162,211 @@ describe("Engine analysis", function()
 		assert.is_nil(unfunded.executableTotals.perSkill.unfunded)
 	end)
 
+	it("applies quality-derived retain-40% Glory chance as deterministic expected consumption", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nTest Spear\nHardwood Spear\nImplicits: 0", slot = "Weapon 1" })
+		ok({ cmd = "skills.setGem", group = "new", slot = 1, gemId = "Metadata/Items/Gems/SkillGemSpearOfSolaris", level = 20 })
+		local spearGroup
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			local gem = group.gemList and group.gemList[1]
+			local name = gem and ((gem.gemData and gem.gemData.name) or gem.nameSpec)
+			if name == "Spear of Solaris" then spearGroup = index end
+		end
+		assert.is_number(spearGroup)
+		ok({ cmd = "skills.gem", group = spearGroup, slot = 1, quality = 20 })
+
+		local result = Analysis.Encounter(build, {
+			duration = 2,
+			initialGlory = 20,
+			maxGlory = 100,
+			actions = { { skill = spearGroup, at = 0, duration = 1, occupancy = 0.5, uses = 1, name = "solaris" } },
+		})
+		assert.is_true(result.timelineValidation.executable)
+		assert.are.equal(20, result.actions[1].requiresGlory)
+		assert.are.equal(25, result.actions[1].gloryRetain40ChancePercent)
+		assert.are.equal(0, result.actions[1].gloryNotConsumeChancePercent)
+		local row = result.executableActions[1]
+		assert.is_true(close(row.glorySpent, 18), "25% chance to retain 40% of 20 Glory is expected cost 18")
+		assert.is_true(close(row.gloryRetainedByChance, 2))
+		assert.is_true(close(result.glory.spent, 18))
+		assert.is_true(close(result.glory.retainedByChance, 2))
+		assert.is_true(close(result.glory.ending, 2))
+		assert.is_true(close(result.glory.start - result.glory.spent, 2))
+		assert.are.equal(1, #result.glory.consumption)
+		assert.are.equal(false, result.glory.consumption[1].sampled)
+		assert.is_truthy(table.concat(result.assumed, " "):find("deterministic expected value", 1, true))
+		assert.is_truthy(table.concat(result.assumed, " "):find("random rolls are not sampled", 1, true))
+		local gloryMechanic
+		for _, mechanic in ipairs(result.mechanics) do
+			if mechanic.id == "glory" then gloryMechanic = mechanic end
+		end
+		assert.is_truthy(gloryMechanic)
+		local evidence = table.concat(gloryMechanic.evidence, " ")
+		assert.is_truthy(evidence:find("chance_to_retain_40%_of_glory_on_use_%", 1, true))
+		assert.is_truthy(evidence:find("buildSkillInstanceStats", 1, true))
+		assert.is_truthy(table.concat(gloryMechanic.missingEvidence, " "):find("pool/cap", 1, true))
+	end)
+
+	it("applies alternate quality not-consume Glory chance only with GemlingQuality", function()
+		ok({ cmd = "items.equip", raw = "Rarity: RARE\nTest Club\nWooden Club\nImplicits: 0", slot = "Weapon 1" })
+		ok({ cmd = "skills.setGem", group = "new", slot = 1, gemId = "Metadata/Items/Gems/SkillGemHammerOfTheGods", level = 20 })
+		local hammerGroup
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			local gem = group.gemList and group.gemList[1]
+			local name = gem and ((gem.gemData and gem.gemData.name) or gem.nameSpec)
+			if name == "Hammer of the Gods" then hammerGroup = index end
+		end
+		assert.is_number(hammerGroup)
+		ok({ cmd = "skills.gem", group = hammerGroup, slot = 1, quality = 20 })
+
+		local withoutFlag = Analysis.Encounter(build, {
+			duration = 2,
+			initialGlory = 20,
+			maxGlory = 100,
+			actions = { { skill = hammerGroup, at = 0, duration = 1, occupancy = 0.5, uses = 1, name = "hammer" } },
+		})
+		assert.are.equal(0, withoutFlag.actions[1].gloryNotConsumeChancePercent)
+		assert.is_true(close(withoutFlag.glory.spent, 20))
+		assert.is_true(close(withoutFlag.glory.ending, 0))
+
+		-- Advanced Thaumaturgy (Gemling Legionnaire) sets GemlingQuality, the flag PoB uses for altQualityStats.
+		local node = build.spec.nodes[14429]
+		assert.is_not_nil(node)
+		node.alloc = true
+		build.spec.allocNodes[node.id] = node
+		build.buildFlag = true
+		build.modFlag = true
+		runCallback("OnFrame")
+		assert.is_true(build.calcsTab.mainEnv.useAltGemQualityStats)
+
+		local withFlag = Analysis.Encounter(build, {
+			duration = 2,
+			initialGlory = 20,
+			maxGlory = 100,
+			actions = { { skill = hammerGroup, at = 0, duration = 1, occupancy = 0.5, uses = 1, name = "hammer" } },
+		})
+		assert.are.equal(20, withFlag.actions[1].gloryNotConsumeChancePercent)
+		assert.is_true(close(withFlag.executableActions[1].glorySpent, 16),
+			"20% chance to not consume 20 Glory is expected cost 16")
+		assert.is_true(close(withFlag.glory.spent, 16))
+		assert.is_true(close(withFlag.glory.retainedByChance, 4))
+		assert.is_true(close(withFlag.glory.ending, 4))
+		assert.is_truthy(table.concat(withFlag.assumed, " "):find("chance_to_not_consume_glory_%", 1, true))
+	end)
+
+	it("reports Chariot banner aura metadata and cites unmodeled obstacle geometry", function()
+		-- Liberator's Chariot is granted by the Knight tree node Glorious Entrance
+		-- (TreeData/1_0 node 7040, AscendancyDuelist2Notable5) in a 1.0-tree build.
+		ok({ cmd = "load", file = "../spec/System/fixtures/SlopData1_0/duelist_swords.xml", name = "Chariot" })
+		ok({ cmd = "build.ascendancy", name = "Knight" })
+		ok({ cmd = "tree.alloc", id = 7040 })
+		local chariotGroup
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			for _, gem in ipairs(group.gemList or { }) do
+				local name = (gem.gemData and gem.gemData.name) or gem.nameSpec
+				if name == "Liberator's Chariot" then chariotGroup = index end
+			end
+		end
+		assert.is_number(chariotGroup)
+		local result = Analysis.Encounter(build, {
+			duration = 5,
+			initialGlory = 100,
+			maxGlory = 200,
+			actions = { { skill = chariotGroup, at = 0, duration = 3, occupancy = 3, distance = 1, uses = 1, collision = true, name = "charge" } },
+		})
+		local banner
+		for _, event in ipairs(result.triggerEvents) do
+			if event.kind == "banner_placed" then banner = event end
+		end
+		assert.is_truthy(banner)
+		assert.are.equal(45, banner.radius)
+		assert.is_true(close(banner.radiusMeters, 4.5))
+		assert.are.equal(10, banner.durationSeconds)
+		assert.is_false(banner.applied)
+		assert.is_table(banner.grants)
+		assert.are.equal(10, banner.grants.movementSpeedPercent)
+		assert.are.equal(50, banner.grants.stunThresholdPercent)
+		assert.are.equal(50, banner.grants.stunBuildupPercent)
+		assert.are.equal(4.5, result.actions[1].bannerAura.radiusMeters)
+		local chariotMechanic
+		for _, mechanic in ipairs(result.mechanics) do
+			if mechanic.id == "chariot" then chariotMechanic = mechanic end
+		end
+		assert.is_truthy(chariotMechanic)
+		local missing = table.concat(chariotMechanic.missingEvidence, " ")
+		assert.is_truthy(missing:find("Obstacle geometry", 1, true))
+		assert.is_truthy(missing:find("Banner aura effect recalculation", 1, true))
+		assert.is_truthy(missing:find("mounted_charge_banner_", 1, true))
+		local evidence = table.concat(chariotMechanic.evidence, " ")
+		assert.is_truthy(evidence:find("mounted_charge_banner_stun_threshold_+%", 1, true))
+	end)
+
+	it("reports Squire companion equipment, minion output and revival duration from PoB", function()
+		local file = assert(io.open("../spec/System/fixtures/LiveSync/char_base.json", "r"))
+		local text = file:read("*a")
+		file:close()
+		local char = dkjson.decode(text)
+		char.character.squire = {
+			{
+				inventoryId = "MercenaryCompanionWeapon", id = "squire-analysis-club", name = "",
+				typeLine = "Wooden Club", baseType = "Wooden Club", frameType = 0, ilvl = 1, identified = true,
+				explicitMods = { { description = "Adds 100 to 200 Physical Damage" } },
+			},
+			{
+				inventoryId = "MercenaryCompanionHelm", id = "squire-analysis-helm", name = "Leer Cast",
+				typeLine = "Hooded Mask", baseType = "Hooded Mask", frameType = 3, rarity = "Unique", ilvl = 1, identified = true,
+				explicitMods = { { description = "+46 to maximum Life" }, { description = "25% reduced Damage" } },
+			},
+		}
+		char.character.skills[#char.character.skills + 1] = {
+			typeLine = "Summon Squire", baseType = "Summon Squire", support = false,
+			socketedItems = { { typeLine = "Armour Breaker", baseType = "Armour Breaker", support = false, properties = { } } },
+			properties = { { name = "Level", values = { { "17", 0 } } } },
+		}
+		ok({ cmd = "character.apply", character = char, preserve = false })
+		local squireGroup
+		for index, group in ipairs(build.skillsTab.socketGroupList) do
+			for _, gem in ipairs(group.gemList or { }) do
+				local name = gem.nameSpec or (gem.gemData and gem.gemData.name)
+				if name == "Summon Squire" then squireGroup = index end
+			end
+		end
+		assert.is_number(squireGroup)
+		local result = Analysis.Encounter(build, {
+			duration = 3,
+			actions = { { skill = squireGroup, at = 0, duration = 1, occupancy = 0.5 } },
+		})
+		local companion = result.companion
+		assert.is_truthy(companion)
+		assert.is_true(companion.present)
+		assert.is_number(companion.level)
+		assert.is_truthy(companion.levelSource:find("character level - 1", 1, true))
+		local equipmentNames = { }
+		for _, row in ipairs(companion.equipment) do equipmentNames[row.name] = true end
+		assert.is_true(equipmentNames["Wooden Club"])
+		assert.is_true(equipmentNames["Leer Cast, Hooded Mask"])
+		local hasArmourBreaker = false
+		for _, name in ipairs(companion.socketedSkills) do
+			if name == "Armour Breaker" then hasArmourBreaker = true end
+		end
+		assert.is_true(hasArmourBreaker)
+		assert.is_table(companion.minion)
+		assert.is_true(companion.minion.CombinedDPS > 0)
+		assert.is_number(companion.reviveSeconds)
+		-- char_base allocates the Witch node 17973 option "Minions Revive 15% faster", so PoB's
+		-- MinionRevivalSpeed is CompanionRevivalTimeBase 15s / 1.15 = 13.04347826087s.
+		assert.is_true(close(companion.reviveSeconds, 15 / 1.15),
+			"PoB MinionRevivalSpeed includes the fixture's +15% MinionRevivalSpeed modifier")
+		assert.is_truthy(companion.reviveSource:find("MinionRevivalSpeed", 1, true))
+		local squireMechanic
+		for _, mechanic in ipairs(result.mechanics) do
+			if mechanic.id == "squire" then squireMechanic = mechanic end
+		end
+		assert.is_truthy(squireMechanic)
+		local missing = table.concat(squireMechanic.missingEvidence, " ")
+		assert.is_truthy(missing:find("AI decision timing", 1, true))
+		assert.is_truthy(missing:find("Revive events", 1, true))
+	end)
+
 	it("auto-triggers Anchor Drop from a rare heavy-stun event and enforces cooldown and enemy rarity", function()
 		ok({ cmd = "items.equip", raw = "Rarity: UNIQUE\nTidebreaker\nPointed Maul\nImplicits: 1\nGrants Skill: Level 20 Anchor Drop\nTrigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies", slot = "Weapon 1" })
 		local function encounter(enemy, actions)
@@ -1842,6 +2047,18 @@ describe("Engine analysis", function()
 		assert.is_truthy(table.concat(mitigated.assumptions, " "):find("CalcDefence.takenHitFromDamage", 1, true))
 		assert.is_truthy(table.concat(mitigated.assumptions, " "):find("1 mitigated", 1, true))
 		assert.is_truthy(table.concat(unmitigated.assumptions, " "):find("1 deducted unmitigated", 1, true))
+		assert.are.equal(1, #mitigated.incomingHits)
+		local hit = mitigated.incomingHits[1]
+		assert.are.equal(1000, hit.rawAmount)
+		assert.is_true(hit.mitigated)
+		assert.is_table(hit.rollChances)
+		assert.is_false(hit.rollChances.sampled)
+		assert.is_false(hit.rollChances.applied)
+		assert.is_table(hit.rollChances.chances)
+		assert.is_number(hit.rollChances.chances.EvadeChance)
+		local assumptionText = table.concat(mitigated.assumptions, " ")
+		assert.is_truthy(assumptionText:find("rollChances", 1, true))
+		assert.is_truthy(assumptionText:find("not sampled", 1, true))
 	end)
 
 	it("rejects overlapping sustained action windows and charges discrete single-cast costs upfront", function()
@@ -1887,6 +2104,48 @@ describe("Engine analysis", function()
 		assert.are.equal("insufficient_mana", manaRows.cast2.failure)
 		assert.is_true(mana.executableTotals.manaSpent >= cost)
 		assert.is_true(mana.executableTotals.manaSpent < cost * 2)
+	end)
+
+	it("keeps explicit hit damage independent of cooldown and honors stored charges", function()
+		local plain = Analysis.Encounter(build, {
+			duration = 1,
+			actions = { { skill = 1, at = 0, duration = 1, occupancy = 0.1, hits = 2, name = "hits" } },
+		})
+		local withCooldown = Analysis.Encounter(build, {
+			duration = 1,
+			actions = { { skill = 1, at = 0, duration = 1, occupancy = 0.1, hits = 2, cooldown = 2, name = "hits" } },
+		})
+		assert.is_true(plain.timelineValidation.validated)
+		assert.is_true(withCooldown.timelineValidation.validated)
+		assert.is_true(plain.executableTotals.damage > 0)
+		assert.is_true(close(plain.executableTotals.damage, withCooldown.executableTotals.damage))
+
+		local charged = Analysis.Encounter(build, {
+			duration = 1,
+			actions = {
+				{ skill = 1, at = 0, duration = 0.1, occupancy = 0.05, hits = 1, cooldown = 2, storedUses = 2, name = "first" },
+				{ skill = 1, at = 0.2, duration = 0.1, occupancy = 0.05, hits = 1, cooldown = 2, storedUses = 2, name = "second" },
+			},
+		})
+		assert.is_true(charged.timelineValidation.executable)
+		assert.is_true(charged.timelineValidation.cooldownsValid)
+		assert.is_true(charged.timelineValidation.validated)
+		assert.are.equal(0, #charged.failedActions)
+		local rows = { }
+		for _, row in ipairs(charged.executableActions) do rows[row.name] = row end
+		assert.are.equal("executed", rows.first.status)
+		assert.are.equal("executed", rows.second.status)
+
+		local multiUse = Analysis.Encounter(build, {
+			duration = 1,
+			actions = {
+				{ skill = 1, at = 0, duration = 0.5, occupancy = 0.05, uses = 2, cooldown = 2, storedUses = 2, name = "two" },
+			},
+		})
+		assert.is_true(multiUse.timelineValidation.executable)
+		assert.is_true(multiUse.timelineValidation.cooldownsValid)
+		assert.is_true(multiUse.timelineValidation.validated)
+		assert.are.equal(0, #multiUse.failedActions)
 	end)
 
 	it("enforces all/average/any per-state constraints in analysis search and replay", function()

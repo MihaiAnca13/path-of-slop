@@ -4,6 +4,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 pub mod assistant_state;
+pub mod comparison;
+pub mod engine;
 pub mod market;
 pub mod provenance;
 
