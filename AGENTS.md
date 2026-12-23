@@ -71,6 +71,9 @@ or anything the user asked for. Preserve saved builds, settings and unrelated lo
 - Prefer the project's data tables and engine commands for modifier and game-data lookups over many ad-hoc search calls.
 - Batch engine requests or call the local assistant endpoint directly instead of spawning `pob-engine` once per lookup.
 - Run live trade or market searches only when prices affect the answer, and do not wait serially on rate limits for data that will not change the recommendation.
+- Only recommend support gems available in Path of Exile 2 1.0. PoB's gem table includes retired/placeholder supports such as Bleed I-IV; verify against the current gemcutting/trade list before suggesting one.
+- If the local assistant endpoint is not running, start Vite (`cd app && npm run dev`) and the debug app under Xvfb (`DISPLAY=:99 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 app/target/debug/path-of-slop`); the release binary can be stale. Read the app PID's listening port and call it with `app/target/debug/pob-engine tool --url http://127.0.0.1:<port> ...`.
+- For gear upgrades, work target-first: fix free build/main-skill settings, use PoB to choose slot priorities and stat thresholds, run tight live trade searches per slot (poe.ninja first for bulk prices), simulate only the shortlist with `evaluate_many`, then search again only for the winner's missing gap (res/rune/anoint). Avoid broad search-first sweeps.
 
 ## Project rules
 
