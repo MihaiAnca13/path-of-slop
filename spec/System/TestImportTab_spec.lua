@@ -158,6 +158,7 @@ describe("ImportTab", function()
 					frameType = 1,
 					name = "",
 					typeLine = "Ruby",
+					baseType = "Ruby",
 					inventoryId = "PassiveJewels",
 					x = #spec.tree.jewelSlots,
 					ilvl = 84,
@@ -169,6 +170,7 @@ describe("ImportTab", function()
 					frameType = 1,
 					name = "",
 					typeLine = "Ruby",
+					baseType = "Ruby",
 					inventoryId = "PassiveJewels",
 					x = 0,
 					ilvl = 84,
@@ -276,6 +278,7 @@ describe("ImportTab", function()
 			frameType = 0,
 			name = "",
 			typeLine = "Runeforged Sentinel Greathelm",
+			baseType = "Runeforged Sentinel Greathelm",
 			inventoryId = "Helm",
 			ilvl = 52,
 			properties = { { name = "[Ward|Runic Ward]", values = { { "180", 0 } } } },
@@ -372,6 +375,42 @@ describe("ImportTab", function()
 		end
 		suffixDrop:SetSel(suffixDrop.selIndex == 2 and 3 or 2)
 		assert.True(displayItem.suffixes[1].crafted)
+	end)
+
+	it("keeps the radius prefix and separate lines of Time-Lost jewel mods", function()
+		build.importTab:ImportItem({
+			id = "time-lost-jewel-test",
+			frameType = 2,
+			name = "Loath Bliss",
+			typeLine = "Time-Lost Emerald",
+			inventoryId = "PassiveJewels",
+			x = 0,
+			ilvl = 80,
+			properties = { { name = "Radius", values = { { "Small", 0 } } } },
+			mods = {
+				explicit = {
+					{ id = "JewelRadiusPoisonDamage", stats = { ["base_poison_effect_+%"] = 6 } },
+					{ id = "JewelRadiusHazardRearmChance", stats = { ["hazard_rearm_surpassing_%_chance"] = 3 } },
+					{ id = "JewelRadiusNotableEffectNew", stats = { ["local_jewel_notable_passive_in_radius_effect_+%"] = 22 } },
+				},
+			},
+		})
+		local _, jewel = next(build.itemsTab.items)
+		local lines = { }
+		for _, modLine in ipairs(jewel.explicitModLines) do
+			lines[itemLib.formatModLine(modLine):gsub("%^x%x%x%x%x%x%x", "")] = true
+		end
+		assert.are.same({
+			["Notable Passive Skills in Radius also grant 6% increased Magnitude of Poison you inflict"] = true,
+			["Notable Passive Skills in Radius also grant Hazards have 3% Surpassing Chance to Rearm"] = true,
+			["22% increased Effect of Notable Passive Skills in Radius"] = true,
+		}, lines)
+		-- The mods are recognised as affixes that can be recrafted
+		assert.are.equals("JewelRadiusPoisonDamage", jewel.prefixes[1].modId)
+		assert.are.equals("JewelRadiusHazardRearmChance", jewel.suffixes[1].modId)
+
+		-- An unsupported line must not be combined with the effect line below it
+		assert.is_nil((modLib.parseMod("Unsupported line 22% increased Effect of Notable Passive Skills in Radius")))
 	end)
 
 	it("names stats that are indexes or hashes into game data", function()

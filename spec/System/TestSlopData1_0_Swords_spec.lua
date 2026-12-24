@@ -147,25 +147,25 @@ describe("1.0 sword skills", function()
 	end)
 
 	it("Worldcutter: its own attack time, stages and Blood Ground", function()
-		-- Strike: Attack Damage 290%, "Maximum 3 Stages", "150% more Damage per additional Stage", "This Skill has its own
+		-- Strike: Attack Damage 333%, "Maximum 3 Stages", "150% more Damage per additional Stage", "This Skill has its own
 		-- Attack time", "Attack Time: 2.67 sec" (2.666 in the export), not the Claymore's
 		local output, flags = calculate("Worldcutter", { set = 1 })
 		assert.is_true(flags.multiStage)
-		hit(output, "Physical", 194, 264)
+		hit(output, "Physical", 223, 303)
 		near(1 / 2.666, output.Speed, "attack speed")
-		-- At 3 Stages: 300% more, 67 to 91 times 2.9 times 4
+		-- At 3 Stages: 300% more, 67 to 91 times 3.33 times 4
 		output = calculate("Worldcutter", { set = 1, stages = 3 })
-		hit(output, "Physical", 777, 1056)
-		-- Blood-Enhanced: "Deals (28.2-126.3) Physical damage per second"
+		hit(output, "Physical", 892, 1212)
+		-- Blood-Enhanced: 1.0.1 export raises its Physical damage per second (1.0 was 126.3 at level 20)
 		output = calculate("Worldcutter", { set = 2 })
-		near(126.3, output.TotalDot, "Blood Ground", 0.05)
+		near(176.8667, output.TotalDot, "Blood Ground", 0.05)
 	end)
 
 	it("Cyclone and Skewer: both weapons Hit while dual wielding", function()
-		-- Cyclone: Attack Damage 56%, "Attack Speed: 330% of base", "While Dual Wielding, both weapons hit with 35% less
+		-- Cyclone: Attack Damage 72%, "Attack Speed: 330% of base", "While Dual Wielding, both weapons hit with 35% less
 		-- attack speed"
 		local output = calculate("Cyclone")
-		hit(output, "Physical", 32, 49)
+		hit(output, "Physical", 42, 63)
 		near(1.35 * 3.3 * 0.65, output.Speed, "attack speed")
 		near(output.AverageDamage * output.Speed * 2, output.TotalDPS, "DPS")
 		-- Skewer: Attack Damage 281%, 30% more damage while dual wielding (active_skill_damage_+%_final_while_dual_wielding)

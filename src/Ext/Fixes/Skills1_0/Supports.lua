@@ -203,12 +203,12 @@ local function statMaps(mod, flag, skill)
 		},
 	})
 
-	-- Multitrap: "Supported Skills throw an additional Trap", "Supported Skills deal 30% less Damage"
+	-- Multitrap (1.0.1): "throw two additional Traps", "have one less Cooldown use", "deal 20% less Damage"
 	add("SupportMultiTrapPlayer", {
 		["base_number_of_additional_traps_to_attempt_to_throw"] = {
 			mod("TrapThrowCount", "BASE", nil),
 		},
-		["support_clustertrap_damage_+%_final"] = {
+		["support_multithrow_damage_+%_final"] = {
 			mod("Damage", "MORE", nil),
 		},
 	})

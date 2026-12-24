@@ -172,14 +172,14 @@ describe("1.0 dagger skills", function()
 		assert.is_true(enemy.modDB:Flag(nil, "Condition:Blinded"))
 	end)
 
-	it("chains Cobra Lash 6 more times when Ambushing", function()
+	it("chains Cobra Lash 6 more times after Hitting a Poisoned target", function()
 		dualKnives()
 		local player = useSkill("Cobra Lash 20/0  1")
 		local chains = player.output.ChainMax
-		-- "Chains +(4-6) times when Ambushing": 6 at level 20
-		player = setConfig({ conditionAmbushing = true })
+		-- "Chains +(4-6) times after Hitting a Poisoned target": 6 at level 20 (1.0 had it when Ambushing)
+		player = setConfig({ conditionEnemyPoisoned = true })
 		assert.are.equals(chains + 6, player.output.ChainMax)
-		player = setConfig({ multiplierDarknessExpended = 10 })
+		player = setConfig({ conditionAmbushing = true, multiplierDarknessExpended = 10 })
 		near(1.2, more(player, "Damage"), "10 Darkness")
 	end)
 

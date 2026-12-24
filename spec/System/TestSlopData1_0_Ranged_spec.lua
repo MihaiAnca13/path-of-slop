@@ -83,14 +83,13 @@ describe("1.0 Bow and Crossbow skills", function()
 
 	describe("Crossbow", function()
 		it("Rapid Shot pays its mana cost on each shot", function()
-			-- "Crossbow Ammo Skills now pay their costs on skill use (previously on reload)": Cost 10 Mana, 100 bolts,
-			-- Attack Speed 550% of base, Attack Damage 94%
+			-- 1.0.1 export: Cost 5 Mana (was 10 in 1.0), 100 bolts, Attack Speed 550% of base, Attack Damage 94%
 			local output, mainSkill = calc("Makeshift Crossbow", "Rapid Shot")
 			assert.are.equals("RapidShotPlayer", mainSkill.activeEffect.grantedEffect.id)
 			local speed = 100 / (100 / (1.6 * 5.5) + 0.8)
 			near(speed, output.Speed)
-			assert.are.equals(10, output.ManaCost)
-			near(10 * speed, output.ManaPerSecondCost)
+			assert.are.equals(5, output.ManaCost)
+			near(5 * speed, output.ManaPerSecondCost)
 			-- 60% of the 6-11 x 94% converts to Fire
 			assert.are.equals(2, output.MainHand.PhysicalMin)
 			assert.are.equals(4, output.MainHand.PhysicalMax)
@@ -111,13 +110,13 @@ describe("1.0 Bow and Crossbow skills", function()
 			near(data.misc.IgniteDurationBase / 3, output.IgniteDuration)
 		end)
 
-		it("Galvanic Rounds, new in 1.0, hits without area damage and costs 18 mana a shot", function()
-			-- Attack Damage 109%, 19 bolts per clip, "20% less Reload speed", Attack Speed 400% of base
+		it("Galvanic Rounds, new in 1.0, hits without area damage and costs 7 mana a shot", function()
+			-- 1.0.1 export: Attack Damage 109%, 19 bolts per clip, "20% less Reload speed", Attack Speed 400% of base
 			local output, mainSkill = calc("Makeshift Crossbow", "Galvanic Rounds", "Projectile")
 			assert.are.equals("GalvanicRoundsPlayer", mainSkill.activeEffect.grantedEffect.id)
 			assert.is_falsy(mainSkill.activeEffect.statSet.skillFlags.area)
 			near(19 / (19 / (1.6 * 4) + 0.8 / 0.8), output.Speed)
-			assert.are.equals(18, output.ManaCost)
+			assert.are.equals(7, output.ManaCost)
 		end)
 	end)
 end)

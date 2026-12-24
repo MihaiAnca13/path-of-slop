@@ -72,11 +72,11 @@ return {
 		-- enemies within a wide swathe"
 		baseMods("BladeOfNightPlayer", 2, { flag("Condition:Ambushing") })
 
-		-- Cobra Lash: "Chains +(4-6) times when Ambushing". "Each Projectile's first Hit against a target affected by
-		-- non-Necrotic Poison removes that Poison" and replaces it with Necrotic Poison from Cobra Lash's own Hit;
-		-- "Cannot otherwise inflict Poison".
-		map("CobraLashPlayer", 1, "number_of_additional_chains_when_ambushing", function()
-			return { mod("ChainCountMax", "BASE", nil, 0, 0, { type = "Condition", var = "Ambushing" }) }
+		-- Cobra Lash (1.0.1): "Chains +(4-6) times after Hitting a Poisoned target". 1.0 had this when Ambushing.
+		-- "Each Projectile's first Hit against a target affected by non-Necrotic Poison removes that Poison" and
+		-- replaces it with Necrotic Poison from Cobra Lash's own Hit; "Cannot otherwise inflict Poison".
+		map("CobraLashPlayer", 1, "number_of_additional_chains_to_add_after_hitting_the_first_poisoned_target", function()
+			return { mod("ChainCountMax", "BASE", nil, 0, 0, { type = "ActorCondition", actor = "enemy", var = "Poisoned" }) }
 		end)
 
 		-- Whirling Blades: "Fires 1 additional Projectiles per Darkness expended when Ambushing". The Configuration's
