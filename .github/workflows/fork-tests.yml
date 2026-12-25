@@ -40,12 +40,7 @@ jobs:
           # (TestEngine*, TestLiveSync*, TestSlopFix*). Add the cause next to each entry.
           # - TestSkills_spec ("Test corrupted blood config", "Flame Breath attack speed scales DPS and is not
           #   capped by its channel cooldown"): fails in upstream's own CI on dev at 3d6df1a66 (2026-12-14, PoB 0.26.0).
-          # - TestPassiveSpec_spec ("saves and restores multiple-choice variant overrides"): still expects Path
-          #   Seeker to be a variant; the 1.0 tree now uses separate choice nodes. Reproduced on clean upstream
-          #   dev at 2e216b11f (2026-12-19), without the fork's extensions.
-          # - TestTreeTab_spec (the variant popup and its tooltip): the same obsolete Path Seeker fixture
-          #   passes no variants to ModifyVariantPopup. Both errors reproduced on clean upstream 2e216b11f.
-          known_broken="spec/System/TestTreeTab_spec.lua spec/System/TestPassiveSpec_spec.lua spec/System/TestSkills_spec.lua"
+          known_broken="spec/System/TestSkills_spec.lua"
           index=0
           found=0
           for spec in $(find spec/System -name '*_spec.lua' | sort); do
