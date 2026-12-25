@@ -277,11 +277,9 @@ return {
 			addBaseMods(sets[2], { skill("showAverage", true) })
 		end)
 
-		-- Eviscerate: "Consumes your Frenzy Charges to teleport to enemies around you and Strike them"
-		tune("EvisceratePlayer", function(sets)
-			-- "Strikes 3 times per Frenzy Charge Consumed, with 480% more Attack Speed": every Strike is made at that speed
-			statMap(sets[1])["eviscerate_attack_speed_+%_final_while_flickering"] = { mod("Speed", "MORE", nil, ModFlag.Attack) }
-		end)
+		-- Eviscerate: its Strikes and 480% more Attack Speed while flickering are in its preDamageFunc;
+		-- only the shared "Both weapons Hit separately while Dual Wielding" stat is unmapped.
+		tune("EvisceratePlayer")
 
 		-- Worldcutter: "Each Stage increases the area and damage of Strike"; "3 maximum Stages"; "150% more Damage per
 		-- additional Stage"
