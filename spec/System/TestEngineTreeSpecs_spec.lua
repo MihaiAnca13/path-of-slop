@@ -121,6 +121,77 @@ describe("Engine saved passive trees", function()
 		assert.is_false(jewel().active)
 	end)
 
+	it("switches the skill, item and config sets saved under the tree's name, and only those", function()
+		build.treeTab.specList[1].title = "Early"
+		-- PoB puts the version of an older tree before its name, and the sets carry that name
+		local early = build.treeTab:GetSpecList()[1]
+		local late = early:gsub("Early$", "Late")
+		build.itemsTab.itemSets[build.itemsTab.activeItemSetId].title = early
+		build.skillsTab.skillSets[build.skillsTab.activeSkillSetId].title = early
+		build.configTab.configSets[build.configTab.activeConfigSetId].title = early
+		local _, items, skills, config = build:CopyLoadout(early, "Late")
+		items.title, skills.title, config.title = late, late, late
+		build.treeTab:CopyTree(1, "Tree only")
+		ok({ cmd = "load", xml = ok({ cmd = "save" }).xml, name = "Loadouts fixture" })
+		local function active()
+			return {
+				build.treeTab.specList[build.treeTab.activeSpec].title,
+				build.itemsTab.itemSets[build.itemsTab.activeItemSetId].title,
+				build.skillsTab.skillSets[build.skillsTab.activeSkillSetId].title,
+				build.configTab.configSets[build.configTab.activeConfigSetId].title,
+			}
+		end
+		switch(1)
+		assert.are.same({ "Early", early, early, early }, active())
+		switch(2)
+		assert.are.same({ "Late", late, late, late }, active())
+		switch(3)
+		assert.are.same({ "Tree only", late, late, late }, active())
+	end)
+
+	it("calculates a tree at its own automatic level", function()
+		build.characterLevelAutoMode = true
+		build.treeTab:CopyTree(1, "Start")
+		build.treeTab.specList[2]:ResetNodes()
+		switch(2)
+		switch(1)
+		local first = ok({ cmd = "summary" }).summary
+		build.buildFlag = true
+		runCallback("OnFrame")
+		assert.are.same(first, ok({ cmd = "summary" }).summary)
+	end)
+
+	it("keeps a focus beside a staff when only the new tree allows it", function()
+		newBuild()
+		build.spec:SelectClass(7)
+		build.spec:SelectAscendClass(3)
+		build.treeTab:CopyTree(1, "Focus")
+		local spec = build.treeTab.specList[2]
+		for _, id in ipairs({ 35880, 20701 }) do
+			spec:AllocNode(spec.nodes[id])
+		end
+		build.treeTab.specList[1].title = "Staff"
+		build.itemsTab.itemSets[1].title = "Staff"
+		build.itemsTab:NewItemSet(2, "Focus")
+		for _, base in ipairs({ "Chiming Staff", "Twig Focus" }) do
+			build.itemsTab:CreateDisplayItemFromRaw("New Item\n"..base)
+			build.itemsTab:AddDisplayItem(true)
+		end
+		local set = build.itemsTab.itemSets[2]
+		for id, item in pairs(build.itemsTab.items) do
+			set[item.type == "Staff" and "Weapon 1" or "Weapon 2"].selItemId = id
+		end
+		runCallback("OnFrame")
+		local focus = set["Weapon 2"].selItemId
+		assert.is_true(focus > 0)
+		switch(2)
+		assert.are.equal("Focus", build.itemsTab.activeItemSet.title)
+		assert.are.equal(focus, build.itemsTab.slots["Weapon 2"].selItemId)
+		switch(1)
+		switch(2)
+		assert.are.equal(focus, build.itemsTab.slots["Weapon 2"].selItemId)
+	end)
+
 	it("exports new node positions and ascendancy state when trees use different ascendancies", function()
 		local original = ok({ cmd = "tree" })
 		local second = build.treeTab:CopyTree(1, "No ascendancy")

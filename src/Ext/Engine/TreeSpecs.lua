@@ -17,7 +17,21 @@ function TreeSpecs.Select(build, index)
 	if index == build.treeTab.activeSpec then
 		return false
 	end
-	build.treeTab:SetActiveSpec(index)
+	-- A tree saved as a PoB loadout brings the skill, item and config sets of the same name with it.
+	local title = build.treeTab:GetSpecList()[index]
+	build:SyncLoadouts()
+	local loadout = isValueInArray(build.controls.buildLoadouts.list, title) and build:GetLoadoutByName(title)
+	-- The last tree's result must not judge this tree's gear (a focus beside a staff needs Instruments of Power).
+	-- Without one PoB lets the gear in, and checks it again after calculating.
+	build.calcsTab.mainEnv = nil
+	if loadout and loadout.specId == index then
+		build:SetActiveLoadout(loadout)
+	else
+		build.treeTab:SetActiveSpec(index)
+	end
+	-- An automatic level follows the points spent. PoB updates it after calculating, which would leave this tree's
+	-- gems and gear judged at the last tree's level.
+	build:EstimatePlayerProgress()
 	runCallback("OnFrame")
 	return true
 end

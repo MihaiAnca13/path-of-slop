@@ -98,7 +98,7 @@ What it does today:
   node names and text.
 - **Switches between saved passive trees.** When a build has more than one, the Tree list in the tree's
   toolbar selects one by name. Switching updates the tree and every pane, and keeps each tree's edits and
-  jewels. Undo and redo start again when switching. Save As keeps every tree and the selected one.
+  jewels. Skill, item and config sets saved under the tree's name (a PoB loadout) switch with it. Undo and redo start again when switching. Save As keeps every tree and the selected one.
 - **Puts the build's ascendancy in the middle of the tree.** Once the build has an ascendancy, its nodes are
   drawn in the centre circle and the other ascendancies are hidden.
 - **Ranks nodes by what they would add when asked** (PoB's node power, like its "Show Node Power"). It is off
