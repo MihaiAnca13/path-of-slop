@@ -67,7 +67,7 @@ or anything the user asked for. Preserve saved builds, settings and unrelated lo
 ## Answering app queries
 
 - For new build ideas, start from a skill's limit (cooldown, cost, charges, targets, condition) and look for what removes it across skills, supports, passives, ascendancies, runes and uniques; do not start from a list of strong or cheap items.
-- Before calling an idea original, search for existing builds and link any you find. Then pitch the loop, its pieces and the cheapest in-game test in a few lines, and get the user's interest before optimizing trees or gear.
+- Judge build ideas by how strong they look and how well they play, not by novelty; link any existing build you borrow from. Pitch the loop, its pieces and the cheapest in-game test in a few lines, and get the user's interest before optimizing trees or gear.
 - A modifier PoB does not parse is unknown, not worthless: report it as a lead and estimate it separately. Compare ideas with a control at the same level, points, budget and enemy settings.
 - Before optimizing gear or quoting build performance, establish the operating loop: resource generation/spending, buff uptime, damage sources, boss rotation and recovery. Check that it works against a lone boss without on-kill effects.
 - Discover and use existing engine/encounter tools to validate burst and sustained performance. Distinguish damage per hit/combo from DPS; label assumed uptime and unsupported interactions rather than treating enabled conditions as sustainable.
