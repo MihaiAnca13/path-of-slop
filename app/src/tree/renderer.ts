@@ -177,7 +177,10 @@ class Scene {
 
 export class TreeRenderer {
   private readonly gl: WebGL2RenderingContext | null;
+  private readonly glCanvas: HTMLCanvasElement;
+  private readonly baseCanvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly baseCtx: CanvasRenderingContext2D;
   private textures: ArtTextures | null = null;
   private program: WebGLProgram | null = null;
   private uniforms: { center: WebGLUniformLocation; scale: WebGLUniformLocation; size: WebGLUniformLocation } | null = null;
@@ -190,6 +193,11 @@ export class TreeRenderer {
   private marks: Marks = { hover: null, focus: null, path: new Set(), search: new Set(), top: [] };
   private baseStale = true;
   private litStale = true;
+  /** The base picture is drawn off screen only when the tree or the camera changes, not on hover. */
+  private baseDirty = true;
+  private drawnX = NaN;
+  private drawnY = NaN;
+  private drawnScale = NaN;
 
   // The tree point at the centre of the canvas, and CSS pixels per tree unit
   private centerX = 0;
@@ -214,14 +222,18 @@ export class TreeRenderer {
   private ratio = 0;
   private fitLater: (() => void) | null = null;
 
-  /** `picture` gets the artwork, `overlay` (on top of it) the marks and the pointer. */
-  constructor(private readonly picture: HTMLCanvasElement, private readonly overlay: HTMLCanvasElement, private readonly loadArt: ArtLoader, private readonly callbacks: Callbacks) {
+  /** `base` gets the art, `overlay` (on top of it) the marks and the pointer; WebGL draws into a canvas of its own. */
+  constructor(baseElement: HTMLCanvasElement, private readonly overlay: HTMLCanvasElement, private readonly loadArt: ArtLoader, private readonly callbacks: Callbacks) {
     this.ctx = overlay.getContext("2d")!;
-    this.gl = picture.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
+    this.baseCanvas = baseElement;
+    this.baseCtx = baseElement.getContext("2d")!;
+    // Off screen: a hover redraws only the small lit scene, never the big picture the window shows.
+    this.glCanvas = baseElement.ownerDocument.createElement("canvas");
+    this.gl = this.glCanvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
     if (this.gl) this.setUp(this.gl);
     else callbacks.onProblem("This computer's web view has no WebGL 2, which the tree's artwork needs.");
-    picture.addEventListener("webglcontextlost", this.onContextLost);
-    picture.addEventListener("webglcontextrestored", this.onContextRestored);
+    this.glCanvas.addEventListener("webglcontextlost", this.onContextLost);
+    this.glCanvas.addEventListener("webglcontextrestored", this.onContextRestored);
 
     this.home = overlay.ownerDocument.defaultView ?? window;
     this.observer = new this.home.ResizeObserver(() => this.resize());
@@ -267,6 +279,7 @@ export class TreeRenderer {
     if (!this.gl) return;
     this.setUp(this.gl);
     this.baseStale = this.litStale = true;
+    this.baseDirty = true;
     this.invalidate();
   };
 
@@ -291,7 +304,10 @@ export class TreeRenderer {
     };
     this.base = new Scene(gl, gl.createVertexArray()!);
     this.lit = new Scene(gl, gl.createVertexArray()!);
-    this.textures = new ArtTextures(gl, this.loadArt, () => this.invalidate(), (text) => this.callbacks.onProblem(text));
+    this.textures = new ArtTextures(gl, this.loadArt, () => {
+      this.baseDirty = true;
+      this.invalidate();
+    }, (text) => this.callbacks.onProblem(text));
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
@@ -300,8 +316,8 @@ export class TreeRenderer {
     this.observer.disconnect();
     this.home.cancelAnimationFrame(this.frame);
     this.home.cancelAnimationFrame(this.glide);
-    this.picture.removeEventListener("webglcontextlost", this.onContextLost);
-    this.picture.removeEventListener("webglcontextrestored", this.onContextRestored);
+    this.glCanvas.removeEventListener("webglcontextlost", this.onContextLost);
+    this.glCanvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     const overlay = this.overlay;
     overlay.removeEventListener("pointerdown", this.onPointerDown);
     overlay.removeEventListener("pointermove", this.onPointerMove);
@@ -320,6 +336,7 @@ export class TreeRenderer {
     this.view = view;
     this.baseStale = true;
     this.litStale = true;
+    this.baseDirty = true;
     this.invalidate();
   }
 
@@ -424,11 +441,12 @@ export class TreeRenderer {
     this.width = box.width;
     this.height = box.height;
     this.ratio = ratio;
-    for (const canvas of [this.picture, this.overlay]) {
+    for (const canvas of [this.baseCanvas, this.overlay, this.glCanvas]) {
       canvas.width = Math.round(this.width * ratio);
       canvas.height = Math.round(this.height * ratio);
     }
     this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.baseDirty = true;
     const fit = this.fitLater;
     this.fitLater = null;
     fit?.();
@@ -669,28 +687,51 @@ export class TreeRenderer {
     return [lines, icons, frames];
   }
 
+  private clearGl(colour: [number, number, number], alpha: number): void {
+    const gl = this.gl!;
+    gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
+    gl.clearColor(colour[0], colour[1], colour[2], alpha);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  private drawScene(scene: Scene | null): void {
+    if (!scene) return;
+    const gl = this.gl!;
+    gl.useProgram(this.program!);
+    gl.uniform2f(this.uniforms!.center, this.centerX, this.centerY);
+    gl.uniform1f(this.uniforms!.scale, this.scale);
+    gl.uniform2f(this.uniforms!.size, this.width, this.height);
+    gl.activeTexture(gl.TEXTURE0);
+    scene.draw(this.textures!);
+  }
+
   private draw(): void {
+    if (this.centerX !== this.drawnX || this.centerY !== this.drawnY || this.scale !== this.drawnScale) {
+      this.drawnX = this.centerX;
+      this.drawnY = this.centerY;
+      this.drawnScale = this.scale;
+      this.baseDirty = true;
+    }
     const gl = this.gl;
-    if (gl && this.program && this.uniforms && this.base && this.lit && this.textures) {
+    const glReady = !!(gl && this.program && this.uniforms && this.base && this.lit && this.textures);
+    if (glReady) {
       if (this.model && this.view) {
-        if (this.baseStale) this.base.set(this.buildBase(this.model, this.view));
-        if (this.litStale) this.lit.set(this.buildLit(this.model, this.view));
+        if (this.baseStale) this.base?.set(this.buildBase(this.model, this.view));
+        if (this.litStale) this.lit?.set(this.buildLit(this.model, this.view));
         this.baseStale = this.litStale = false;
       }
-      gl.viewport(0, 0, this.picture.width, this.picture.height);
-      gl.clearColor(BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      if (this.model && this.view) {
-        gl.useProgram(this.program);
-        gl.uniform2f(this.uniforms.center, this.centerX, this.centerY);
-        gl.uniform1f(this.uniforms.scale, this.scale);
-        gl.uniform2f(this.uniforms.size, this.width, this.height);
-        gl.activeTexture(gl.TEXTURE0);
-        this.base.draw(this.textures);
-        this.lit.draw(this.textures);
+      if (this.baseDirty) {
+        this.clearGl(BACKGROUND, 1);
+        if (this.model && this.view) this.drawScene(this.base);
+        this.baseCtx.drawImage(this.glCanvas, 0, 0);
+        this.baseDirty = false;
       }
+    } else if (this.baseDirty) {
+      this.baseCtx.fillStyle = "#080c11";
+      this.baseCtx.fillRect(0, 0, this.baseCanvas.width, this.baseCanvas.height);
+      this.baseDirty = false;
     }
-    this.drawOverlay();
+    this.drawOverlay(glReady);
   }
 
   // What the fork adds on top ---------------------------------------------------------------------------------
@@ -739,11 +780,16 @@ export class TreeRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawOverlay(): void {
+  private drawOverlay(glReady: boolean): void {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
     const model = this.model, view = this.view;
     if (!model || !view) return;
+    if (glReady) {
+      this.clearGl([0, 0, 0], 0);
+      this.drawScene(this.lit);
+      ctx.drawImage(this.glCanvas, 0, 0, this.width, this.height);
+    }
 
     // Seen from far away the art of the lines is thinner than a pixel, so the build's path is drawn over it
     const far = Math.min(1, Math.max(0, (FAR_SCALE - this.scale) / (FAR_SCALE * 0.3)));
