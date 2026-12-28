@@ -96,6 +96,10 @@ return function(lists)
 		["projectiles have (%d+)%% additional chance to chain"] = function(num) return {
 			mod("ChainChance", "BASE", num, nil, ModFlag.Projectile),
 		} end,
+		-- Levinstone (1.0.1): the game's lightning_skill_additional_chains. PoB's cache has no result for it.
+		["lightning skills chain %+(%d+) times"] = function(num) return {
+			mod("ChainCountMax", "BASE", num, nil, 0, KeywordFlag.Lightning),
+		} end,
 		-- Master at Arms "Weapon Mastery: Determination", and Killstreak's 400 milestone. Like upstream's "intimidate
 		-- enemies on block" lines, the enemy is Intimidated when you have Killed Recently.
 		["intimidate enemies in your presence on kill"] = {

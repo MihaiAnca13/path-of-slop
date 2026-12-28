@@ -1058,7 +1058,13 @@ and `tools/notices.py`, which lists everything a build is made from.
 Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. Git's merge history records the integrated
 parent PRs and upstream revisions. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
 Torchoak Step's totem ignite is calculated as a skill of its own (`src/Ext/Fixes/TotemIgnite1_0.lua`); it assumes that
-modifiers to Fire damage scale it, as they do Radiance's ignite.
+modifiers to Fire damage scale it, as they do Radiance's ignite. Levinstone's "Lightning Skills Chain +1 times" is
+read in `src/Ext/Fixes/ModParser1_0.lua` so Lightning skills, Spark included, get its extra chain. Orb of Storms is
+calculated per bolt in `src/Ext/Fixes/Skills1_0/Elemental.lua`: its timer, nearby spell casts (the Configuration's
+"Spells cast per second near the Orb"), 6-bolt limit, duration and Limit (Overabundance and orb-limit passives).
+Coursing Current's triggered projectile (`src/Ext/Fixes/CoursingCurrent1_0.lua`) is estimated from the supported
+skill's hit rate and chance to Shock, with an optional trigger-rate override; "Is the enemy Drenched?" adds Drenched's
+50% more chance to Shock and 25% more Freeze buildup.
 The old exported overlay is no longer loaded. The updater checks this fork's releases. Signed release publishing
 needs an update signing key; unattended upstream sync needs a suitable credential, as described in `RELEASE.md`
 and `.github/workflows/fork-sync.yml`.

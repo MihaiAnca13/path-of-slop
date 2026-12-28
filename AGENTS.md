@@ -1,7 +1,9 @@
 # AGENTS.md
 
 Path of Slop is our fork of Path of Building 2, with a React/Tauri window in `app/`.
-Read the relevant code and [app/README.md](app/README.md) before changing a feature.
+Start with [docs/howTo.md](docs/howTo.md) for where to look first. If you spent a long time on something that
+should have been straightforward and it isn't covered there, add generic advice to that doc — not notes about
+one build. Read the relevant code and [app/README.md](app/README.md) before changing a feature.
 
 ## Taste — the Zen of Python (PEP 20)
 

@@ -697,6 +697,8 @@ end
 ---@field allowTriggered boolean? Skills that are themselves triggered can trigger it
 ---@field chanceFromMods boolean? Chance to trigger comes from TriggerChance modifiers, such as ones that need an Ignited enemy
 ---@field sourceRate (fun(env: Env, actor: Actor, sourceData: CachedSkillData): number, string[])? Triggering events per second when they aren't the source's uses or hits, with breakdown lines
+---@field chanceFromSource (fun(env: Env, actor: Actor, sourceData: CachedSkillData): number?, string[]?)? Chance per source event to satisfy the trigger, in percent, with breakdown lines
+---@field ignoreHitChance boolean? Don't multiply the trigger chance by the source's Hit Chance (when chanceFromSource already includes it)
 
 -- Whether a skill is supported by a gem instance, such as the support gem that grants a triggered skill
 ---@param skill ActiveSkill
@@ -899,7 +901,7 @@ local function defaultTriggerHandler(env, actor, config)
 		-- Accuracy or Critical Hit chance. Unlike PoB1, Critical Hit chance already includes the hit check,
 		-- so it replaces hit chance instead of stacking with it
 		local onCrit = skillData.triggerOnCrit or skillModList:Flag(skillCfg, "TriggerOnCrit")
-		if (source.skillTypes[SkillType.Melee] or source.skillTypes[SkillType.Attack] or onCrit) and not config.triggerOnUse then
+		if (source.skillTypes[SkillType.Melee] or source.skillTypes[SkillType.Attack] or onCrit) and not config.triggerOnUse and not config.ignoreHitChance then
 			if onCrit then
 				chanceToTrigger = chanceToTrigger or skillData.chanceToTriggerOnCrit or sourceData.Env.player.mainSkill.skillData.chanceToTriggerOnCrit
 			end
@@ -923,6 +925,18 @@ local function defaultTriggerHandler(env, actor, config)
 			triggerChance = triggerChance * chanceToTrigger / 100
 			if breakdown then
 				t_insert(triggerChanceBreakdown, s_format("x %.2f%% ^8(chance to trigger)", chanceToTrigger))
+			end
+		end
+
+		if config.chanceFromSource then
+			local sourceChance, sourceChanceBreakdown = config.chanceFromSource(env, actor, sourceData)
+			if sourceChance then
+				triggerChance = triggerChance * sourceChance / 100
+				if breakdown and sourceChanceBreakdown then
+					for _, line in ipairs(sourceChanceBreakdown) do
+						t_insert(triggerChanceBreakdown, line)
+					end
+				end
 			end
 		end
 
@@ -1180,6 +1194,8 @@ local configTable = {
 	["TriggeredBrambleslamPlayer"] = { fromSupport = true, triggerOnUse = true, allowTriggered = true },
 	["TriggeredCraterPlayer"] = { fromSupport = true, triggerOnUse = true, allowTriggered = true },
 }
+
+LoadModule("Ext/Fixes/Fixes").TriggerConfigs(configTable) -- Path of Slop: Coursing Current
 
 -- Results of these skills depend on other skills, so they can't be cached by their own mods
 ---@param skill ActiveSkill

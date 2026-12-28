@@ -52,6 +52,13 @@ function Fixes.SkipTrapThrowingTime(activeSkill, skillFlags)
 	return Traps.isThrownByAttack(activeSkill, skillFlags) -- #60
 end
 
+-- Modules/CalcTriggers.lua, after its table of triggers by granted effect id
+function Fixes.TriggerConfigs(configTable)
+	for id, config in pairs(LoadModule("Ext/Fixes/CoursingCurrent1_0").configs()) do
+		configTable[id] = config
+	end
+end
+
 -- Modules/CalcOffence.lua, once the skill's attack or cast rate and its cooldown are known. calcAreaMod,
 -- calcRadius and calcRadiusBreakpoints are CalcOffence's own helpers.
 function Fixes.OffenceSpeedKnown(activeSkill, skillFlags, output, breakdown, calcAreaMod, calcRadius, calcRadiusBreakpoints)
