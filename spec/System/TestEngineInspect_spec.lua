@@ -324,6 +324,28 @@ describe("Engine inspect", function()
 		end)
 	end)
 
+	it("finds what needs, produces and removes something, following named buffs and flagging unparsed lines", function()
+		local function find(name, query, role, category, unparsed)
+			local answer = Inspect.SearchData(build, { query = query, role = role, categories = { category }, unparsed = unparsed, limit = 200 })
+			for _, row in ipairs(answer.rows) do
+				if row.name:find(name, 1, true) then return row.matches[1] end
+			end
+		end
+		assert.is_truthy(find("Engage", "Parried", "needs", "skills"))
+		assert.is_truthy(find("Eviscerate", "Frenzy Charge", "needs", "skills"))
+		assert.is_true(find("Greentusk", "Parried", "removes", "uniques", true).unparsed)
+		assert.is_nil(find("Keelhaul", "charges per Second", "removes", "uniques"))
+		-- Duality only says "Gain Finality"; the keyword popup says it skips to the Final Strike
+		local duality = find("Duality", "Final Strike", "removes", "uniques")
+		assert.are.equal("Finality", duality.buff)
+		assert.is_truthy(duality.buffText:find("skip to their Final Strike", 1, true))
+		-- The threshold line belongs to the version before 1.0; the current item grants Executioner
+		assert.are.equal("Executioner", find("Myris Uxor", "Culling Strike", "produces", "uniques").buff)
+		assert.is_nil(Inspect.SearchData(build, { query = "Fireball", categories = { "skills" } }).rows[1].matches)
+		assert.has_error(function() Inspect.SearchData(build, { query = "x", role = "breaks" }) end)
+		assert.has_error(function() Inspect.SearchData(build, { query = "x", unparsed = "yes" }) end)
+	end)
+
 	it("lists metrics with honest labels, units and kinds", function()
 		local answer = Inspect.Metrics(build, {})
 		assert.are.equal("Fireball", answer.skill.name)

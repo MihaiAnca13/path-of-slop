@@ -232,7 +232,8 @@ What it does today:
     node power, gem rankings and unique comparisons; the Config pane's uptimes are averaged into all three.
   - **Assistant** shows the local-only HTTP/MCP endpoint (`GET /build`, `POST /experiment`, `POST /cancel`, `POST /mcp`)
     that lets an assistant inspect the open build's structured data; discover tools, metrics and data with
-    `get_capabilities`, `get_build`, `get_checks`, `get_metrics`, `explain_stat` and `search_game_data`; pull your
+    `get_capabilities`, `get_build`, `get_checks`, `get_metrics`, `explain_stat` and `search_game_data` (its `role`
+    filter finds what needs, produces, removes or converts something, and `unparsed` what PoB cannot calculate); pull your
     latest Path of Exile 2 character read-only with `pull_character` (or experiment on it in an isolated copy); and
     explore on isolated scratch engines with immutable snapshots and the persistent workspace (`create_snapshot`,
     `release_snapshot`, `evaluate_changes`/`experiment`, `evaluate_many`, `compare_snapshots`, `apply_changes`,

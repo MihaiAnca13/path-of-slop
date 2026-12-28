@@ -268,8 +268,10 @@ fn tool_definitions() -> Vec<Value> {
         tool("get_checks", "Structured warnings, unsupported mechanics, unmet requirements and affected sources for the open build or a snapshot. Read-only.", json!({
             "snapshot": snap()
         }), &[]),
-        tool("search_game_data", "Search skills, supports, passives, uniques, bases, runes and modifiers. Returns stable ids, properties, applicability and source version.", json!({
+        tool("search_game_data", "Search skills, supports, passives, uniques, bases, runes and modifiers. Returns stable ids, properties, applicability and source version. For build ideas, set role to find what needs, produces, removes a limit on or converts the query (e.g. query 'Parried', role 'removes'): it reads descriptions, stat lines and the buffs they name, and returns the matching lines. Roles come from wording, so read the lines before relying on them.", json!({
             "query": { "type": "string" }, "categories": { "type": "array", "items": { "type": "string" } },
+            "role": { "type": "string", "enum": ["needs", "produces", "removes", "converts"] },
+            "unparsed": { "type": "boolean", "description": "Only lines PoB does not turn into numbers, so its DPS under-reports them" },
             "limit": { "type": "number" }, "snapshot": snap()
         }), &["query"]),
         tool("get_metrics", "Discover measurements available for this build and skill, including labels, units, kind (average_hit, rate, total_damage, pool, resistance, attribute, time, cost, recovery, other) and availability. Values are for the build's main skill in the currently configured state (not an average across combat/uptime states); an Average Damage mode skill reports CombinedDPS as damage per use and metrics.list warnings explain it. Read-only.", json!({

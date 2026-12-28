@@ -1501,7 +1501,7 @@ local COMMAND_DEFS = {
 	{ "capabilities", "Inspect", true, "{ includeSchemas? }" },
 	{ "schema.get", "Inspect", true, "{ name? | names? | all?, includeResponse? }" },
 	{ "build.inspect", "Inspect", true, "{ sections?, detail? }" },
-	{ "data.search", "Inspect", true, "{ query, categories?, limit? }" },
+	{ "data.search", "Inspect", true, "{ query, categories?, role?, unparsed?, limit? }" },
 	{ "metrics.list", "Inspect", true, "{ skill?, scope? }" },
 	{ "metrics.values", "Inspect", true, "{ metrics }" },
 	{ "stat.explain", "Inspect", true, "{ stat, source?, detail? }" },
@@ -3128,9 +3128,12 @@ local REQUEST_SPECS = {
 		query = sStr("Case-insensitive substring to search."),
 		categories = sArr(sEnum({ "skills", "supports", "passives", "uniques", "bases", "runes", "modifiers" }, "Category."), "Categories to search; aliases like skill/support/mod are accepted.",
 			{ uniqueItems = true }),
+		role = sEnum({ "needs", "produces", "removes", "converts" }, "Only entries with a line that mentions the query and, by its wording, needs, produces, removes a limit on or converts something. Rows then carry the matching lines."),
+		unparsed = sBool("Only entries with a line mentioning the query that PoB does not turn into numbers."),
 		limit = sInt("Maximum rows, default 50, capped at 200.", { minimum = 1, maximum = 200 }),
 	}, { "query" }, {
 		{ cmd = "data.search", query = "Fireball", categories = { "skills" }, limit = 5 },
+		{ cmd = "data.search", query = "Frenzy Charge", role = "produces" },
 	}, {
 		unsupported("missing query or non-string", "data.search requires a string query."),
 		unsupported("empty or unknown categories", "categories must be a non-empty list of valid category names."),
@@ -5186,6 +5189,137 @@ local function modLineTexts(mod)
 	return lines
 end
 
+-- What a sentence of game text says about the thing it mentions, by its verbs.
+-- shortcut: wording only, so it finds leads to read and not proven interactions; tag by stat id if it misses too much.
+local ROLE_PATTERNS = {
+	needs = { "consum", "expend", "requir", "can only", "while ", "if you", "if they", "that has been", "that have been",
+		"when you", "against ", "primed for", "per ", "target an? ", "targets an? " },
+	produces = { "gain", "grant", "generat", "inflict", "appl[yi]", "creat", "summon", "trigger", "chance to", "recover", "spawn",
+		"build", "leav" },
+	removes = { "ignor", "bypass", "skip", "not expend", "not consume", "do not", "does not", "cannot", "can't", "no longer", "without", "counts? as", "treated as",
+		"^no ", " no ", "fewer", "reset", "restor", "additional cooldown use", "instead of", "threshold", "regardless" },
+	converts = { "convert", "instead", "as extra", "as though", "counts? as", "treated as", "also appl", "equal to" },
+}
+local SEARCH_ROLES = { "needs", "produces", "removes", "converts" }
+
+local function lineRoles(line)
+	local text, roles = line:lower(), { }
+	for _, role in ipairs(SEARCH_ROLES) do
+		for _, pattern in ipairs(ROLE_PATTERNS[role]) do
+			if text:find(pattern) then
+				roles[#roles + 1] = role
+				break
+			end
+		end
+	end
+	return roles
+end
+
+-- True when PoB does not (fully) turn this modifier into numbers, so a build using it is under-reported.
+local function isUnparsed(line)
+	local list, extra = modLib.parseMod((itemLib.applyRange(line, 1)))
+	return not list or extra ~= nil
+end
+
+-- Game text often only names a buff ("Gain Finality for 0.5 seconds"); the game's keyword popup says what it does.
+-- The popup sentences that answer this search, so an entry naming the buff can be found by what the buff does.
+local function buffSentences(queryLower, role)
+	local found = { }
+	for _, id in ipairs(sortedKeys(data.keywordPopups or { })) do
+		local popup = data.keywordPopups[id]
+		local name, text = popup.name or "", popup.description or ""
+		local isBuff = text:find("[Buff", 1, true) or text:find("[Debuff", 1, true) or text:find(" grants ", 1, true)
+		if name ~= "" and isBuff and not name:lower():find(queryLower, 1, true) then
+			text = text:gsub("%[([^%]|]+)%]", "%1"):gsub("%[[^%]|]+|([^%]]+)%]", "%1")
+			for sentence in (text:gsub("[\r\n]+", "\n") .. "\n"):gsub("%. ", ".\n"):gmatch("([^\n]+)\n") do
+				local roles = lineRoles(sentence)
+				if sentence:lower():find(queryLower, 1, true) and (not role or isValueInArray(roles, role)) then
+					found[#found + 1] = { name = name, line = sentence, roles = roles }
+				end
+			end
+		end
+	end
+	return found
+end
+
+-- Whether an entry answers the search. With role or unparsed, one of its lines must both mention the query and fit;
+-- those lines come back as the reason.
+local function matchEntry(state, queryLower, searchText, getLines)
+	if not state.byLine then
+		return searchText:lower():find(queryLower, 1, true) ~= nil
+	end
+	local matches = { }
+	for _, line in ipairs(getLines()) do
+		local text = type(line) == "table" and line.text or line
+		local answers = { }
+		if text:lower():find(queryLower, 1, true) then
+			local roles = lineRoles(text)
+			if not state.role or isValueInArray(roles, state.role) then
+				answers[1] = { line = text, roles = roles }
+			end
+		end
+		for _, buff in ipairs(state.buffs) do
+			if text:find(buff.name, 1, true) then
+				answers[#answers + 1] = { line = text, roles = buff.roles, buff = buff.name, buffText = buff.line }
+			end
+		end
+		if #answers > 0 then
+			local unparsed
+			if type(line) == "table" then unparsed = line.unparsed else unparsed = isUnparsed(line) end
+			if not state.unparsed or unparsed then
+				for _, answer in ipairs(answers) do
+					answer.roles, answer.unparsed = jsonArray(copyList(answer.roles)), unparsed
+					matches[#matches + 1] = answer
+				end
+			end
+		end
+	end
+	return #matches > 0, jsonArray(matches)
+end
+
+-- A gem's own words: its description by sentence, then its level 20 stats with normal and alternate quality.
+-- Description sentences carry no unparsed mark: PoB never reads them.
+local gemLineCache = { }
+local function gemLines(id, gemData)
+	if gemLineCache[id] then return gemLineCache[id] end
+	local lines, seen = { }, { }
+	local function add(text, unparsed)
+		text = StripEscapes(text)
+		if text:match("%S") and not seen[text] then
+			seen[text] = true
+			lines[#lines + 1] = { text = text, unparsed = unparsed }
+		end
+	end
+	local effects = { gemData.grantedEffect }
+	for _, effect in ipairs(gemData.additionalGrantedEffects or { }) do effects[#effects + 1] = effect end
+	for _, effect in ipairs(effects) do
+		for sentence in ((effect.description or "") .. " "):gmatch("(.-%.)%s") do add(sentence) end
+		for _, statSet in ipairs(effect.statSets or { }) do
+			local level = effect.levels[20] and 20 or 1
+			local stats = calcLib.buildSkillInstanceStats({ level = level, quality = 20 }, effect, statSet, true)
+			local described, lineMap = data.describeStats(stats, statSet.statDescriptionScope)
+			for _, line in ipairs(described) do
+				local stat = lineMap[line]
+				add(line, not (stat and statSet.statMap and statSet.statMap[stat]))
+			end
+		end
+	end
+	gemLineCache[id] = lines
+	return lines
+end
+
+local function itemLines(item)
+	local lines = { }
+	for _, field in ipairs({ "implicitModLines", "explicitModLines", "enchantModLines", "runeModLines" }) do
+		for _, line in ipairs(item[field] or { }) do
+			if line.line and item:CheckModLineVariant(line) then
+				lines[#lines + 1] = line.line
+			end
+		end
+	end
+	return lines
+end
+
 local function copyItemModTexts(item)
 	local texts = { implicit = { }, explicit = { }, enchant = { }, rune = { } }
 	local lists = {
@@ -5231,7 +5365,8 @@ local function searchGems(state, build, categoriesWanted, queryLower)
 				tostring(kind), table.concat(tags, " "), tostring(gemData.tagString or ""),
 				tostring(gemData.gemType or ""), tostring(gemData.gemFamily or ""),
 			}, " ")
-			if searchText:lower():find(queryLower, 1, true) then
+			local found, matches = matchEntry(state, queryLower, searchText, function() return gemLines(id, gemData) end)
+			if found then
 				state.total = state.total + 1
 				if #state.rows < state.limit then
 				local properties = {
@@ -5266,6 +5401,7 @@ local function searchGems(state, build, categoriesWanted, queryLower)
 					kind = category == "supports" and "support" or "skill",
 					id = id,
 					name = gemData.name,
+					matches = matches,
 					properties = properties,
 					applicable = not (effect.legacy and true) or false,
 					sourceVersion = dataRevision(),
@@ -5308,11 +5444,13 @@ local function searchPassives(state, build, queryLower)
 			local searchText = table.concat({
 				tostring(name), tostring(id), tostring(node.type or ""), tostring(node.ascendancyName or ""), statText,
 			}, " ")
-			if searchText:lower():find(queryLower, 1, true) then
+			local found, matches = matchEntry(state, queryLower, searchText, function() return stats end)
+			if found then
 				state.total = state.total + 1
 				if #state.rows < state.limit then
 					state.rows[#state.rows + 1] = {
 						kind = "passive",
+						matches = matches,
 						id = node.id or id,
 						name = tostring(name),
 						properties = {
@@ -5352,7 +5490,8 @@ local function searchUniques(state, queryLower)
 			end
 		end
 		local searchText = table.concat(searchParts, " ")
-		if searchText:lower():find(queryLower, 1, true) then
+		local found, matches = matchEntry(state, queryLower, searchText, function() return itemLines(item) end)
+		if found then
 			state.total = state.total + 1
 			if #state.rows < state.limit then
 				local properties = Sheet.ItemFields(item)
@@ -5365,6 +5504,7 @@ local function searchUniques(state, queryLower)
 				properties.uniqueId = item.uniqueID
 				state.rows[#state.rows + 1] = {
 					kind = "unique",
+					matches = matches,
 					id = item.uniqueID or name,
 					name = item.name or name,
 					properties = properties,
@@ -5386,7 +5526,8 @@ local function searchBases(state, queryLower)
 			tostring(base.name or ""), tostring(id), tostring(base.type or ""), tostring(base.subType or ""),
 			table.concat(tags, " "), tostring(base.implicit or ""),
 		}, " ")
-		if searchText:lower():find(queryLower, 1, true) then
+		local found, matches = matchEntry(state, queryLower, searchText, function() return base.implicit and { base.implicit } or { } end)
+		if found then
 			state.total = state.total + 1
 			if #state.rows < state.limit then
 				local properties = safeCopy(base) or { }
@@ -5401,6 +5542,7 @@ local function searchBases(state, queryLower)
 				properties.hidden = base.hidden and true or false
 				state.rows[#state.rows + 1] = {
 					kind = "base",
+					matches = matches,
 					id = id,
 					name = base.name or id,
 					properties = properties,
@@ -5417,19 +5559,21 @@ local function searchRunes(state, queryLower)
 	local names = sortedKeys(runes)
 	for _, name in ipairs(names) do
 		local slots = runes[name]
-		local searchParts = { tostring(name) }
+		local searchParts, runeLines = { tostring(name) }, { }
 		for slotName, slotData in pairs(slots) do
 			searchParts[#searchParts + 1] = tostring(slotName)
 			searchParts[#searchParts + 1] = tostring(slotData.type or "")
 			for _, line in ipairs(modLineTexts(slotData)) do
 				searchParts[#searchParts + 1] = line
+				runeLines[#runeLines + 1] = line
 			end
 			for _, tag in ipairs(slotData.modTags or { }) do
 				searchParts[#searchParts + 1] = tostring(tag)
 			end
 		end
 		local searchText = table.concat(searchParts, " ")
-		if searchText:lower():find(queryLower, 1, true) then
+		local found, matches = matchEntry(state, queryLower, searchText, function() return runeLines end)
+		if found then
 			state.total = state.total + 1
 			if #state.rows < state.limit then
 				local properties = { name = name, slots = { } }
@@ -5455,6 +5599,7 @@ local function searchRunes(state, queryLower)
 				end
 				state.rows[#state.rows + 1] = {
 					kind = "rune",
+					matches = matches,
 					id = name,
 					name = name,
 					properties = properties,
@@ -5497,7 +5642,8 @@ local function searchModifiers(state, queryLower)
 					tostring(modId), tostring(listName), tostring(mod.type or ""), tostring(mod.affix or ""),
 					tostring(mod.group or ""), table.concat(lines, " "), table.concat(tags, " "),
 				}, " ")
-				if searchText:lower():find(queryLower, 1, true) then
+				local found, matches = matchEntry(state, queryLower, searchText, function() return lines end)
+				if found then
 					state.total = state.total + 1
 					if #state.rows < state.limit then
 						local tradeHashes = { }
@@ -5526,6 +5672,7 @@ local function searchModifiers(state, queryLower)
 						}
 						state.rows[#state.rows + 1] = {
 							kind = "modifier",
+							matches = matches,
 							id = listName .. ":" .. modId,
 							name = lines[1] or mod.affix or modId,
 							properties = properties,
@@ -5552,11 +5699,21 @@ function Inspect.SearchData(build, request)
 	if limit > 200 then
 		limit = 200
 	end
+	if request.role ~= nil and not isValueInArray(SEARCH_ROLES, request.role) then
+		error("unknown data.search role '" .. tostring(request.role) .. "'; roles are " .. table.concat(SEARCH_ROLES, ", "), 0)
+	end
+	if request.unparsed ~= nil and type(request.unparsed) ~= "boolean" then
+		error("data.search unparsed is true or false", 0)
+	end
 	local current = build or getBuild()
 	local wanted = { }
 	for _, category in ipairs(categories) do wanted[category] = true end
-	local state = { rows = { }, total = 0, limit = limit }
+	local state = { rows = { }, total = 0, limit = limit, role = request.role, unparsed = request.unparsed,
+		byLine = request.role ~= nil or request.unparsed == true }
 	local queryLower = request.query:lower()
+	if state.byLine then
+		state.buffs = buffSentences(queryLower, state.role)
+	end
 	if wanted.skills or wanted.supports then
 		searchGems(state, current, wanted, queryLower)
 	end
