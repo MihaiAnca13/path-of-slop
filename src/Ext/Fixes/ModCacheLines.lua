@@ -35,6 +35,9 @@ return function(cache)
 	for pattern, mods in pairs(LoadModule("Ext/Fixes/Traps").modLines(none, none)) do
 		lists.specialModList[pattern] = mods
 	end
+	for pattern, mods in pairs(LoadModule("Ext/Fixes/TotemIgnite1_0").modLines(none)) do
+		lists.specialModList[pattern] = mods
+	end
 	-- The parser looks for names as plain text, and for the rest as Lua patterns
 	local names, patterns = { }, { }
 	for name in pairs(lists.modNameList) do

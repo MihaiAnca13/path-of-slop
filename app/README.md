@@ -1056,6 +1056,8 @@ and `tools/notices.py`, which lists everything a build is made from.
 
 Use `MihaiAnca13/path-of-slop` for this fork's builds and releases. Git's merge history records the integrated
 parent PRs and upstream revisions. The engine uses upstream 1.0 data, with the remaining skill fixes in `src/Ext/Fixes/Skills1_0/`.
+Torchoak Step's totem ignite is calculated as a skill of its own (`src/Ext/Fixes/TotemIgnite1_0.lua`); it assumes that
+modifiers to Fire damage scale it, as they do Radiance's ignite.
 The old exported overlay is no longer loaded. The updater checks this fork's releases. Signed release publishing
 needs an update signing key; unattended upstream sync needs a suitable credential, as described in `RELEASE.md`
 and `.github/workflows/fork-sync.yml`.

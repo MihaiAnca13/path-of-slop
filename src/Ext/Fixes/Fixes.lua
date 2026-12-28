@@ -13,6 +13,7 @@ local Fixes = { }
 -- Fixes that upstream code calls many times are loaded once, here
 local Traps = LoadModule("Ext/Fixes/Traps") -- #60
 local Squire = LoadModule("Ext/Fixes/Squire")
+local TotemIgnite = LoadModule("Ext/Fixes/TotemIgnite1_0")
 
 -- Lines upstream's generated cache doesn't carry yet (most from the 1.0 unique and tree data): parsed once and kept
 -- here so engines don't spend seconds parsing them on every start.
@@ -41,6 +42,9 @@ function Fixes.SpecialMods(specialModList, mod, flag)
 	for line, mods in pairs(Traps.modLines(mod, flag)) do -- #60
 		specialModList[line] = mods
 	end
+	for line, mods in pairs(TotemIgnite.modLines(mod)) do
+		specialModList[line] = mods
+	end
 end
 
 -- Modules/CalcOffence.lua, where PoB works out PoE1's trap throwing time: true leaves it out for the skill
@@ -51,6 +55,7 @@ end
 -- Modules/CalcOffence.lua, once the skill's attack or cast rate and its cooldown are known. calcAreaMod,
 -- calcRadius and calcRadiusBreakpoints are CalcOffence's own helpers.
 function Fixes.OffenceSpeedKnown(activeSkill, skillFlags, output, breakdown, calcAreaMod, calcRadius, calcRadiusBreakpoints)
+	TotemIgnite.setBaseDamage(activeSkill)
 	if Traps.isThrownByAttack(activeSkill, skillFlags) then -- #60
 		Traps.throwing(activeSkill, output, breakdown, calcAreaMod, calcRadius, calcRadiusBreakpoints)
 	end

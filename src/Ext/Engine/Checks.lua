@@ -101,12 +101,13 @@ function Checks.Run(build)
 		local activeSkills = activeSkillsOf(build, group)
 		local label = group.displayLabel or group.label or ("Group " .. groupIndex)
 		for slot, gem in ipairs(group.gemList or { }) do
-			if not gem.gemData then
+			-- A skill an item grants can have no gem: PoB knows it by its granted effect
+			if not gem.gemData and not gem.grantedEffect then
 				add(rows, "warning", "gem.unknown." .. groupIndex .. "." .. slot,
 					"PoB doesn't know " .. nameOfGem(gem),
 					("In %s. It counts for nothing until PoB has its data."):format(label),
 					{ group = groupIndex })
-			elseif gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
+			elseif gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
 				if gem.enabled and #activeSkills > 0 then
 					local supports = false
 					for _, active in ipairs(activeSkills) do

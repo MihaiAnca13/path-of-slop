@@ -20,6 +20,7 @@ local TUNES = {
 	"Primal",
 	"Supports",
 	"Squire",
+	"TorchoakStep",
 }
 
 local tunes = { }
