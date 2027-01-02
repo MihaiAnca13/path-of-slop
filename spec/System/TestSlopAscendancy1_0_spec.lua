@@ -84,7 +84,7 @@ describe("TestSlopAscendancy1_0", function()
 	it("leaves a cached line alone when upstream reads all of it or no pattern matches it", function()
 		local read = { { name = "Life", type = "BASE", value = 1 } }
 		local cache = {
-			-- upstream left text over, and a pattern matches: PoB is to parse it
+			-- upstream left text over, and no fork pattern matches it: leave it alone
 			["20% increased Damage with Ambushing Skills"] = { { { name = "Damage", type = "INC", value = 20 } }, "  with Ambushing Skills " },
 			["12% increased Impale Magnitude"] = { { }, " Impale Magnitude " },
 			["Non-Instant Skills with Cooldowns have +1 Cooldown Use"] = { nil, "Non-Instant Skills with Cooldowns have +1 Cooldown Use " },
@@ -102,7 +102,7 @@ describe("TestSlopAscendancy1_0", function()
 			table.insert(left, line)
 		end
 		table.sort(left)
-		assert.are.same({ "+10 to maximum Life", "30% increased Damage with Ambushing Skills", "Some line nothing reads" }, left)
+		assert.are.same({ "+10 to maximum Life", "20% increased Damage with Ambushing Skills", "30% increased Damage with Ambushing Skills", "Some line nothing reads" }, left)
 	end)
 
 	it("reads the lines it didn't read before", function()
@@ -130,12 +130,13 @@ describe("TestSlopAscendancy1_0", function()
 		end)
 
 		it("Ambush Damage applies to Ambushing Attacks, set in the Configuration", function()
-			assert.is_false(shown("conditionAmbushing"))
+			assert.is_false(shown("conditionInStealth"))
 			local env = allocate("Assassin", "Ambush Damage")
-			assert.is_true(shown("conditionAmbushing"))
-			assert.are.equal(0, env.player.modDB:Sum("INC", nil, "Damage"))
-			env = setConfig("conditionAmbushing", true)
-			assert.are.equal(20, env.player.modDB:Sum("INC", nil, "Damage"))
+			assert.is_true(shown("conditionInStealth"))
+			local attackCfg = { skillTypes = { [SkillType.Attack] = true } }
+			assert.are.equal(0, env.player.modDB:Sum("INC", attackCfg, "Damage"))
+			env = setConfig("conditionInStealth", true)
+			assert.are.equal(20, env.player.modDB:Sum("INC", attackCfg, "Damage"))
 		end)
 
 		it("Soul Collector gives Killstreak's milestones for the Killstreak set in the Configuration", function()

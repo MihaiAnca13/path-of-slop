@@ -34,9 +34,6 @@ return function(lists)
 	modNameList["maximum darkness"] = "Darkness"
 
 	-- Conditions
-	-- Assassin "Ambush Damage": "20% increased Damage with Ambushing Skills", and the Shadow's tree nodes like it.
-	-- An Attack is Ambushing if it is used while in Stealth and breaks Stealth.
-	modTagList["with ambushing skills"] = { tag = { type = "Condition", var = "Ambushing" } }
 	-- Infiltrator "Expert Planning": "Non-Instant Skills with Cooldowns have +1 Cooldown Use".
 	preFlagList["^non%-instant skills with cooldowns have "] = { tagList = {
 		{ type = "SkillType", skillType = SkillType.Cooldown },
