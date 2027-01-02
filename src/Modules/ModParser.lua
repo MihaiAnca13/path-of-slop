@@ -951,6 +951,7 @@ local modNameList = {
 	["weapon swap speed"] = "WeaponSwapSpeed",
 	["to chain an additional time from terrain"] = "TerrainChainChance",
 	["to pierce an enemy"] = "PierceChance",
+	["surpassing chance to pierce a target"] = "PierceChance",
 	["to chain an additional time"] = "ChainChance",
 	["penalty to accuracy rating at range"] = "AccuracyPenalty",
 	["when you reload a crossbow to be immediate"] = "InstantReloadChance",
@@ -1185,6 +1186,7 @@ local modFlagList = {
 	["with chaos skills"] = { keywordFlags = KeywordFlag.Chaos },
 	["with physical skills"] = { keywordFlags = KeywordFlag.Physical },
 	["with channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
+	["with ambushing skills"] = { tagList = { { type = "Condition", var = "InStealth" }, { type = "SkillType", skillType = SkillType.Attack } } },
 	["with non-channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel, neg = true } },
 	["channelling"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
 	["channelling skills"] = { tag = { type = "SkillType", skillType = SkillType.Channel } },
@@ -2844,6 +2846,10 @@ local specialModList = {
 	["exerted attacks have (%d+)%% chance to deal double damage"] = function(num) return { mod("ExertDoubleDamageChance", "BASE", num, nil, ModFlag.Attack, 0) } end,
 	-- Empowered Attacks
 	["empowered attacks deal (%d+)%% increased damage"] = function(num) return { mod("EmpoweredIncrease", "INC", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "Empowered"}) } end,
+	-- Lunaris Boosted
+	["ambushing strikes are lunaris boosted"] = {
+		flag("Condition:LunarisBoosted", { type = "SkillType", skillType = SkillType.Strike }, { type = "Condition", var = "InStealth" }),
+	},
 	-- Ancestrally Boosted
 	["ancestrally boosted attacks deal (%d+)%% increased damage"] = function(num) return { mod("AncestralBoostDamage", "INC", num, nil, ModFlag.Attack, 0) } end,
 	["(%d+)%% increased area of effect of ancestrally boosted attacks"] = function(num) return { mod("AncestralBoostAreaOfEffect", "INC", num, nil, ModFlag.Attack, 0) } end,
@@ -4481,6 +4487,13 @@ local specialModList = {
 	["damage with hits is lucky against heavy stunned enemies"] = { mod("LuckyHitsChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "HeavyStunned" }) },
 	["damage with hits is lucky against enemies that are on low life"] = { mod("LuckyHitsChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "LowLife" }) },
 	["your damage with hits is lucky"] = { mod("LuckyHitsChance", "BASE", 100) },
+	["damage of ambushing hits with this weapon is lucky"] = { mod("LuckyHitsChance", "BASE", 100, nil, 0, { type = "Condition", var = "{Hand}Attack" }, { type = "Condition", var = "InStealth" }, { type = "SkillType", skillType = SkillType.Attack }) },
+	["ambushing hits with this weapon inflict bleeding"] = { mod("BleedChance", "BASE", 100, nil, ModFlag.Hit, { type = "Condition", var = "{Hand}Attack" }, { type = "Condition", var = "InStealth" }, { type = "SkillType", skillType = SkillType.Attack }) },
+	-- Lunaris Boosted: Strikes convert Physical to Cold, inflict increased Freeze buildup (extra Freeze consumptions are not modelled)
+	["ambushing strikes are lunaris boosted"] = {
+		mod("PhysicalDamageConvertToCold", "BASE", data.gameConstants["LunarisBoostPhysicalDamagePercentToConvertToCold"], nil, 0, 0, { type = "Condition", var = "InStealth" }, { type = "SkillType", skillType = SkillType.Strike }),
+		mod("EnemyFreezeBuildup", "INC", data.gameConstants["LunarisBoostFreezeBuildupPluspercent"], nil, 0, 0, { type = "Condition", var = "InStealth" }, { type = "SkillType", skillType = SkillType.Strike }),
+	},
 	["(physical|fire|cold|lightning|chaos) damage with hits is lucky"] = function(_, damageType) return { mod(firstToUpper(damageType).."LuckyHitsChance", "BASE", 100) } end,
 	["(%w+) damage with hits is lucky"] = function(_, damageType)
 		local validTypes = {
@@ -4567,7 +4580,7 @@ local specialModList = {
 	["you are at maximum chance to block attack damage if you have not blocked recently"] = { flag("MaxBlockIfNotBlockedRecently", { type = "Condition", var = "BlockedRecently", neg = true }) },
 	["you are at maximum chance to block spell damage if you have not blocked recently"] = { flag("MaxSpellBlockIfNotBlockedRecently", { type = "Condition", var = "BlockedRecently", neg = true }) },
 	["%+(%d+)%% chance to block attack damage if you have not blocked recently"] = function(num) return { mod("BlockChance", "BASE", num, { type = "Condition", var = "BlockedRecently", neg = true }) } end,
-	["chance to block damage is lucky"] = { flag("BlockChanceIsLucky") },
+	["chance to block damage is lucky"] = { flag("BlockChanceIsLucky"), flag("ProjectileBlockChanceIsLucky"),flag("SpellBlockChanceIsLucky"), flag("SpellProjectileBlockChanceIsLucky") },
 	["y?o?u?r? ?chance to block is lucky"] = { flag("BlockChanceIsLucky"), flag("ProjectileBlockChanceIsLucky"),flag("SpellBlockChanceIsLucky"), flag("SpellProjectileBlockChanceIsLucky") },
 	["y?o?u?r? ?chance to block is unlucky"] = { flag("BlockChanceIsUnlucky"), flag("ProjectileBlockChanceIsUnlucky"), flag("SpellBlockChanceIsUnlucky"), flag("SpellProjectileBlockChanceIsUnlucky") },
 	["chance to block attack or spell damage is lucky if you've blocked recently"] = {
@@ -5804,6 +5817,7 @@ local specialModList = {
 		mod("FlaskChargesGained", "MORE", num / 100, nil, nil, { type = "Multiplier", var = "AvgCharmChargesUsed"} )
 	} end,
 	["charms applied to you have (%d+)%% increased effect"] = function(num) return { mod("CharmEffect", "INC", num, { type = "ActorCondition", actor = "player"}) } end,
+	["charms applied to you have (%d+)%% increased effect per empty charm slot"] = function(num) return { mod("CharmEffect", "INC", num, { type = "ActorCondition", actor = "player"}, { type = "PerStat", stat = "EmptyCharms"}) } end,
 	-- Jewels
 	["non%-keystone passive skills in ([%a ]+) radius of allocated keystone passive skills can be allocated without being connected to your tree"] = function(_, radius)
 		for index, info in ipairs(data.jewelRadius) do
@@ -6519,6 +6533,7 @@ local specialModList = {
 		mod("JewelData", "LIST", { key = "conqueredBy", value = { id = num, conqueror = conquerorList[name:lower()] } })
 	} end,
 	["passives in radius are conquered by the (%D+)"] = { },
+	["one conquered notable passive skill becomes (.+)"] = function(_, name) return { mod("ConqueredNotableOverride", "LIST", name) } end,
 	["historic"] = { },
 	-- Display-only modifiers
 	["extra gore"] = { },
